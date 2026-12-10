@@ -113,13 +113,15 @@ Singleton {
         return root.items[0].id
     }
 
-    function addLauncher(screenName, position, edgeOffset, scale) {
+    function addLauncher(screenName, position, edgeOffset, scale, orientation) {
         if (!root.loaded)
             return ""
         const home = EditMode.homeScreen(typeof screenName === "string" ? screenName : "")
         const autoPlace = LBM.pickNewPlacement(root.items, home)
         const pos = (typeof position === "string" && LBM.POSITIONS.indexOf(position) >= 0)
             ? position : autoPlace.position
+        const orient = (typeof orientation === "string" && LBM.ORIENTATIONS.indexOf(orientation) >= 0)
+            ? orientation : LBM.defaultOrientation(pos)
         const off = (typeof edgeOffset === "number" && isFinite(edgeOffset))
             ? edgeOffset : autoPlace.edgeOffset
         const sc = (typeof scale === "number" && scale > 0) ? scale : 0
@@ -127,6 +129,7 @@ Singleton {
             id: LBM.newId(),
             screen: home,
             position: pos,
+            orientation: orient,
             edgeOffset: off,
             scale: sc
         })
@@ -164,7 +167,10 @@ Singleton {
         const old = root.byId[id]
         if (!old || !patch || typeof patch !== "object")
             return false
-        const next = LBM.normalize(Object.assign({}, old, patch, { id: id }))
+        const merged = Object.assign({}, old, patch, { id: id })
+        if (patch.position !== undefined && patch.position !== old.position && patch.orientation === undefined)
+            merged.orientation = LBM.defaultOrientation(patch.position)
+        const next = LBM.normalize(merged)
         if (!next)
             return false
         root.commit(root.items.map(r => r.id === id ? next : r), false)

@@ -18,6 +18,7 @@ DockCard {
 
     readonly property real menuW: 256
     readonly property string curPos: root.rec ? root.rec.position : "left"
+    readonly property string curOrientation: root.rec ? root.rec.orientation : LBM.defaultOrientation(root.curPos)
     readonly property string curHide: root.rec ? root.rec.hideMode : "off"
     readonly property string curStyle: root.rec ? root.rec.style : "float"
     readonly property bool curLocked: root.rec ? root.rec.locked : false
@@ -290,6 +291,31 @@ DockCard {
             ChoiceChip {
                 width: parent.cw; label: "Right"; active: root.curPos === "right"
                 onClicked: root.patch({ position: "right", edgeOffset: -1 })
+            }
+        }
+
+        // Orientation: Vertical / Horizontal
+        Text {
+            x: 8
+            text: "Orientation"
+            color: mt.inkSub
+            font.family: mt.fontFamily
+            font.pixelSize: 11
+            font.weight: Font.ExtraBold
+        }
+
+        Row {
+            width: root.menuW
+            spacing: 4
+            readonly property real cw: Math.floor((root.menuW - 4) / 2)
+
+            ChoiceChip {
+                width: parent.cw; label: "Vertical"; active: root.curOrientation === "vertical"
+                onClicked: root.patch({ orientation: "vertical" })
+            }
+            ChoiceChip {
+                width: parent.cw; label: "Horizontal"; active: root.curOrientation === "horizontal"
+                onClicked: root.patch({ orientation: "horizontal" })
             }
         }
 

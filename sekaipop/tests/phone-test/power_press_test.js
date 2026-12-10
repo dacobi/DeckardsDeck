@@ -12,12 +12,12 @@ assert.ok(/Easing\.OutBack/.test(P.split('Behavior on powerPress')[1].slice(0, 3
 const hold = +P.match(/id: powerHoldTimer\s*\n\s*interval: (\d+)/)[1]
 assert.ok(hold >= 80 && hold <= 200, 'the hold is short (' + hold + ' ms)')
 
-// 2.5D: only the Power button's copies take the shorter depth; the broad lower button does not
+// 2.5D: only the functional Power button sits on the right edge (no decorative lower button)
 const stack = P.split('// The Power button\'s own copies')
 assert.strictEqual(stack.length, 2, 'the power copies are their own repeater')
 assert.ok(/root\.powerStickNow \/ root\.buttonSlices/.test(stack[1]), 'their depth is the pressed depth')
-assert.ok(!/powerSlice/.test(stack[0]), 'the shared stack no longer holds the power button')
-assert.ok(/root\.buttonStick \/ root\.buttonSlices/.test(stack[0]) && !/powerStickNow/.test(stack[0]), 'the lower button keeps its full depth')
+assert.ok(!/powerSlice/.test(stack[0]), 'no duplicate power button before its repeater')
+assert.ok(!/y:\s*704/.test(P) && !/872/.test(P), 'the non-functional lower right-side button is removed')
 const keep = +P.match(/powerKeep: ([\d.]+)/)[1]
 assert.ok(keep > 0 && keep < 0.5, 'a little of the button stays out so its side shows')
 assert.ok(/powerStickNow: root\.buttonStick \* \(1 - \(1 - root\.powerKeep\) \* root\.powerPress\)/.test(P))

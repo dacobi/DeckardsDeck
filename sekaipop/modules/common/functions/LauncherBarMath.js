@@ -5,6 +5,7 @@
 // kept free of QML/Quickshell so unit tests can run directly under Node.
 
 var POSITIONS = ["left", "right", "top", "bottom"]
+var ORIENTATIONS = ["vertical", "horizontal"]
 var STYLES = ["float", "bar", "capsule", "transparent"]
 var HIDE_MODES = ["off", "auto", "smart"]
 
@@ -36,8 +37,29 @@ function newId() {
     return "lb" + Date.now().toString(36) + Math.floor(Math.random() * 46656).toString(36)
 }
 
-function isVertical(position) {
+function isEdgeVertical(position) {
     return position === "left" || position === "right"
+}
+
+function defaultOrientation(position) {
+    return isEdgeVertical(position) ? "vertical" : "horizontal"
+}
+
+function isVertical(position, orientation) {
+    if (orientation === "vertical")
+        return true
+    if (orientation === "horizontal")
+        return false
+    return isEdgeVertical(position)
+}
+
+// When oriented perpendicular to the docked screen edge on the right or bottom
+// side, place the Anchor Strip at the far (docked) end so icons grow inward and
+// the anchor stays stationary as slots expand or collapse.
+function isAnchorAtEnd(position, orientation) {
+    var orient = pick(ORIENTATIONS, orientation, defaultOrientation(position))
+    return (position === "right" && orient === "horizontal")
+        || (position === "bottom" && orient === "vertical")
 }
 
 // Cyberpunk anchor strip length along the launcher's main axis:
@@ -72,6 +94,7 @@ function defaults(id) {
         id: id || newId(),
         screen: "",
         position: "left",
+        orientation: "vertical",
         edgeOffset: -1,
         scale: 0,
         iconSize: DEFAULT_ICON_SIZE,
@@ -111,10 +134,13 @@ function normalize(raw) {
         rawHide = "off"
         reserve = true
     }
+    var pos = pick(POSITIONS, raw.position, d.position)
+    var orient = pick(ORIENTATIONS, raw.orientation, defaultOrientation(pos))
     return {
         id: id,
         screen: typeof raw.screen === "string" ? raw.screen : d.screen,
-        position: pick(POSITIONS, raw.position, d.position),
+        position: pos,
+        orientation: orient,
         edgeOffset: num(raw.edgeOffset, d.edgeOffset),
         scale: Math.max(0, num(raw.scale, d.scale)),
         iconSize: Math.round(clamp(num(raw.iconSize, d.iconSize), MIN_ICON_SIZE, MAX_ICON_SIZE)),
@@ -196,7 +222,8 @@ function nearestEdge(cx, cy, roomW, roomH) {
     if (dBottom < bestD) { best = "bottom"; bestD = dBottom }
     return {
         position: best,
-        edgeOffset: isVertical(best) ? Math.round(y) : Math.round(x)
+        orientation: defaultOrientation(best),
+        edgeOffset: isEdgeVertical(best) ? Math.round(y) : Math.round(x)
     }
 }
 
@@ -230,7 +257,7 @@ function pickNewPlacement(existingItems, screenName) {
     var order = ["left", "right", "top", "bottom"]
     for (var j = 0; j < order.length; j++) {
         if (!used[order[j]])
-            return { position: order[j], edgeOffset: -1 }
+            return { position: order[j], orientation: defaultOrientation(order[j]), edgeOffset: -1 }
     }
     // All four edges have at least one launcher: pick the least crowded and stagger offset.
     var bestPos = "left"
@@ -241,7 +268,7 @@ function pickNewPlacement(existingItems, screenName) {
             bestPos = order[k]
         }
     }
-    return { position: bestPos, edgeOffset: 80 + minC * 120 }
+    return { position: bestPos, orientation: defaultOrientation(bestPos), edgeOffset: 80 + minC * 120 }
 }
 
 // ===== App / Window Class Matching =====

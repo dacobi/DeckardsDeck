@@ -411,8 +411,6 @@ Item {
         } else {
             const stick = root.buttonStick
             boxes = [[W, root.powerY, -T * 0.68, W + stick, root.powerY + root.powerH, -T * 0.24]]
-            if (!root.plain)
-                boxes.push([W, 704, -T * 0.68, W + root.buttonStick, 872, -T * 0.24])
         }
         return PM.silhouette(W, root.faceHeight, (root.flat || root.faceDirect) ? 0 : T,
                              root.cornerRadius, base, boxes)
@@ -713,8 +711,8 @@ Item {
             width: root.width
             height: root.height
 
-            // ===== right edge: two buttons =====
-            // The base of both buttons, flat on the side wall...
+            // ===== right edge: Power button =====
+            // The base of the Power button, flat on the side wall...
             Item {
                 visible: !root.landscape && !root.faceDirect && !root.flat
                 width: root.thickness
@@ -741,62 +739,14 @@ Item {
                     border.color: root.wallDark
                     antialiasing: true
                 }
-
-                // Lower: broad (the 2D design has no second button: it would pop up on the
-                // side wall while the phone turns to the Settings and back)
-                Rectangle {
-                    visible: !root.plain
-                    x: root.thickness * 0.24
-                    y: 704
-                    width: root.thickness * 0.44
-                    height: 168
-                    radius: width / 2
-                    color: root.wallMid
-                    border.width: 2
-                    border.color: root.wallDark
-                    antialiasing: true
-                }
             }
 
-            // ...and the part that stands out of it: the same two shapes again, each
-            // copy moved a little further out of the wall (the way the thickness is
+            // ...and the part that stands out of it: the Power button's own copies,
+            // each moved a little further out of the wall (the way the thickness is
             // built, a stack of copies). The last copy is the button's face: light,
             // outlined, and it is the one that takes the mouse (so the click lands on
-            // what you see). The ones under it are its side.
-            Repeater {
-                model: !root.landscape && !root.faceDirect && !root.flat && !root.plain ? root.buttonSlices : 0
-
-                delegate: Item {
-                    id: slice
-
-                    required property int index
-                    readonly property bool face: index === root.buttonSlices - 1
-
-                    width: root.thickness
-                    height: root.faceHeight
-                    transform: Matrix4x4 {
-                        matrix: root.matrix([0, 0, 0, root.faceWidth + (slice.index + 1) * root.buttonStick / root.buttonSlices,
-                                             0, 1, 0, 0,
-                                             -1, 0, 0, 0,
-                                             0, 0, 0, 1])
-                    }
-
-                    Rectangle {
-                        x: root.thickness * 0.24
-                        y: 704
-                        width: root.thickness * 0.44
-                        height: 168
-                        radius: width / 2
-                        color: slice.face ? root.wallLight : root.wallMid
-                        border.width: slice.face ? 2 : 0
-                        border.color: root.wallDark
-                        antialiasing: true
-                    }
-                }
-            }
-
-            // The Power button's own copies: the same stack as above, but with its own
-            // depth, so pressing it moves just this button (`powerPress`).
+            // what you see). Pressing it moves the stack in (`powerPress`).
+            // The Power button's own copies:
             Repeater {
                 model: !root.landscape && !root.faceDirect && !root.flat ? root.buttonSlices : 0
 

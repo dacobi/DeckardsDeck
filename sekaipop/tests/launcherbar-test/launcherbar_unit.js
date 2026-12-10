@@ -28,7 +28,7 @@ const presetSrc = read("services/PresetWidgets.qml");
 
 // 1. LauncherBarMath pure helpers
 ok(/^\.pragma library/.test(mathSrc), "LauncherBarMath is a QML JS library");
-for (const fn of ["anchorThickness", "normalize", "migrateState", "nearestEdge", "clampEdgeOffset", "matchesApp"]) {
+for (const fn of ["anchorThickness", "defaultOrientation", "isEdgeVertical", "isAnchorAtEnd", "normalize", "migrateState", "nearestEdge", "clampEdgeOffset", "matchesApp"]) {
     ok(new RegExp("function\\s+" + fn + "\\s*\\(").test(mathSrc), "LauncherBarMath defines " + fn + "()");
 }
 
@@ -43,6 +43,7 @@ for (const fn of [
     ok(new RegExp("function\\s+" + fn + "\\s*\\(").test(svcSrc), "LauncherBarService defines " + fn + "()");
 }
 ok(/property var items:/.test(svcSrc) && /property var ids:/.test(svcSrc), "LauncherBarService stores multi-instance items & ids");
+ok(/LBM\.defaultOrientation\(patch\.position\)/.test(svcSrc), "LauncherBarService auto-matches orientation on position change");
 
 // 3. AppDragService multi-target & Dock handoff support
 ok(/^pragma Singleton/.test(dragSrc), "AppDragService is a singleton");
@@ -56,6 +57,8 @@ for (const fn of ["registerTarget", "unregisterTarget", "toScreenPoint", "startD
 ok(/LBM\.anchorThickness\(launcherWin\.pillThickness\)/.test(barSrc), "LauncherBar sizes Anchor Strip to 1/3 bar thickness");
 ok(/id:\s*anchorStrip/.test(barSrc) && /LauncherAnchorMenu/.test(barSrc), "LauncherBar renders cyberpunk Anchor Strip with right-click settings popup");
 ok(/id:\s*addRevealTimer/.test(barSrc) && /interval:\s*launcherWin\.addHoverDelayMs/.test(barSrc), "LauncherBar hides '+' until Anchor Strip hovered for configurable delay");
+ok(/HoverHandler\s*\{\s*id:\s*anchorHover/.test(barSrc) && /HoverHandler\s*\{\s*id:\s*actionHover/.test(barSrc), "LauncherBar uses HoverHandler for anchor and action hover so BarTip never steals hover");
+ok(/function\s+axisCoord\(/.test(barSrc) && /function\s+distFromAnchor\(/.test(barSrc) && /LBM\.isAnchorAtEnd\(/.test(barSrc), "LauncherBar supports perpendicular orientation and far-end Anchor Strip positioning");
 ok(/actionSlotIsRemove \? "close" : "add"/.test(barSrc), "LauncherBar transforms '+' into 'X' removal field on drag to Anchor Strip");
 ok(/!launcherWin\.locked/.test(barSrc) && /LauncherBarService\.removeAppAt\(launcherWin\.launcherId, from\)/.test(barSrc), "LauncherBar respects lock and removes via drag-to-X");
 ok(/DockRunDot/.test(barSrc) && /runningInfoForApp/.test(barSrc) && /LauncherBarService\.ownerLauncherForClass/.test(barSrc), "LauncherBar displays running-app indicators & controls for owned apps");
@@ -64,7 +67,7 @@ ok(/EditChrome \{/.test(barSrc) && /id:\s*resizeHandle/.test(barSrc) && /id:\s*a
 ok(/AppDragService\.registerTarget\(launcherWin\)/.test(barSrc), "LauncherBar registers with AppDragService");
 
 // 5. LauncherAnchorMenu controls
-ok(/Lock Launcher/.test(menuSrc) && /Always on top/.test(menuSrc) && /Smart/.test(menuSrc) && /\+ Hover delay/.test(menuSrc) && /Delete Launcher/.test(menuSrc), "LauncherAnchorMenu exposes Lock, Alignment, Hiding, Always on Top, Hover Delay, and Delete");
+ok(/Lock Launcher/.test(menuSrc) && /Orientation/.test(menuSrc) && /Always on top/.test(menuSrc) && /Smart/.test(menuSrc) && /\+ Hover delay/.test(menuSrc) && /Delete Launcher/.test(menuSrc), "LauncherAnchorMenu exposes Lock, Alignment, Orientation, Hiding, Always on Top, Hover Delay, and Delete");
 
 // 6. Dock integration (suppresses Launcher-owned open apps & drags open apps to Launcher)
 ok(/!LauncherBarService\.ownsRunningClass\(cls\)/.test(dockSrc), "Dock suppresses unpinned open-app icons owned by a Launcher");

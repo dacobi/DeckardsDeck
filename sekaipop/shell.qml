@@ -717,6 +717,10 @@ ShellRoot {
             if ((edge === "left" || edge === "right" || edge === "top" || edge === "bottom") && LauncherBarService.ids.length > 0)
                 LauncherBarService.updateLauncher(LauncherBarService.ids[0], { position: edge, edgeOffset: -1 }, true)
         }
+        function orientation(dir: string): void {
+            if ((dir === "vertical" || dir === "horizontal") && LauncherBarService.ids.length > 0)
+                LauncherBarService.updateLauncher(LauncherBarService.ids[0], { orientation: dir }, true)
+        }
         function style(name: string): void {
             if ((name === "float" || name === "bar" || name === "capsule" || name === "transparent") && LauncherBarService.ids.length > 0)
                 LauncherBarService.updateLauncher(LauncherBarService.ids[0], { style: name }, true)
