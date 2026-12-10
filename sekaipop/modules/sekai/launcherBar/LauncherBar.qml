@@ -1,147 +1,540 @@
 import QtQuick
 import QtQuick.Effects
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Widgets
 import Quickshell.Wayland
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.sekai.bar
+import qs.modules.sekai.dock
 import qs.modules.sekai.editMode
 import qs.modules.sekai.launcher
+import "../../common/functions/LauncherBarMath.js" as LBM
 
-// The "Launcher" widget: a hybrid between the Dock and the Bar, anchored to a
-// screen edge. Its sole purpose is holding application icons that you drag onto
-// it (from the Cyberdeck Apps screen or from a file manager), launching them on
-// click, reordering them by dragging along the strip, and removing them by
-// dragging them off the strip (or right-clicking).
+// One instance of the redesigned "Launcher" widget: a screen-edge docked
+// (Up / Down / Left / Right), placeable, resizable, erasable cyberpunk launcher
+// bar with a 1/3-thickness cyberpunk Anchor Strip at its start end, hover-delayed
+// "+" add button that transforms into an "X" delete target on icon drag, Dock-parity
+// hiding/layer modes (Always on Top, Auto-hide, Smart hide, Reserve space), and
+// running-app ownership so apps belonging to this Launcher show their open state
+// here instead of in the Dock.
 PanelWindow {
     id: launcherWin
 
     readonly property var mt: Theme.of(screen)
 
-    // { screen, position, perMonitor }
-    required property var modelData
-    screen: modelData.screen
+    // The Launcher instance ID from Variants (LauncherBarService.ids).
+    required property string modelData
+    readonly property string launcherId: launcherWin.modelData
+    readonly property string widgetId: "launcherbar:" + launcherWin.launcherId
+    readonly property var rec: LauncherBarService.byId[launcherWin.launcherId] ?? null
 
-    // QuickPanel reference from shell.qml so the "+" key can open the Apps screen.
+    // QuickPanel reference from shell.qml so "+" opens the Apps screen.
     property var quickPanel: null
 
-    readonly property string position: modelData.position
-    readonly property bool vertical: launcherWin.position === "left" || launcherWin.position === "right"
-    readonly property string look: {
-        const v = SettingsService.get("launcherbar.style")
-        return (v === "bar" || v === "transparent" || v === "capsule") ? v : "float"
-    }
+    readonly property string wantedScreen: launcherWin.rec ? launcherWin.rec.screen : ""
+    screen: Quickshell.screens.find(s => s.name === launcherWin.wantedScreen) ?? DesktopMonitors.fallbackScreen
+
+    // ===== per-launcher settings =====
+    readonly property string position: launcherWin.rec ? launcherWin.rec.position : "left"
+    readonly property bool vertical: LBM.isVertical(launcherWin.position)
+    readonly property string look: launcherWin.rec ? launcherWin.rec.style : "float"
     readonly property bool fullBar: launcherWin.look === "bar"
     readonly property bool capKeys: launcherWin.look === "capsule"
-    readonly property string hideMode: {
-        const m = SettingsService.get("launcherbar.hideMode")
-        return (m === "auto" || m === "reserve") ? m : "off"
-    }
+    readonly property string hideMode: launcherWin.rec ? launcherWin.rec.hideMode : "off"
+    readonly property bool alwaysOnTop: launcherWin.rec ? launcherWin.rec.alwaysOnTop : true
+    readonly property bool reserveSpace: launcherWin.rec ? launcherWin.rec.reserveSpace : false
+    readonly property bool locked: launcherWin.rec ? launcherWin.rec.locked : false
+    readonly property int addHoverDelayMs: launcherWin.rec ? launcherWin.rec.addHoverDelayMs : LBM.DEFAULT_HOVER_DELAY_MS
+    readonly property var apps: launcherWin.rec ? launcherWin.rec.apps : []
 
     readonly property real uiScale: ShellScale.forScreen(launcherWin.screen)
-    readonly property real screenW: (launcherWin.screen ? launcherWin.screen.width : 1920) / launcherWin.uiScale
-    readonly property real screenH: (launcherWin.screen ? launcherWin.screen.height : 1080) / launcherWin.uiScale
+    readonly property real fullW: launcherWin.screen ? launcherWin.screen.width : 1920
+    readonly property real fullH: launcherWin.screen ? launcherWin.screen.height : 1080
+    readonly property real screenW: launcherWin.fullW / launcherWin.uiScale
+    readonly property real screenH: launcherWin.fullH / launcherWin.uiScale
 
-    readonly property int iconSize: Math.max(24, Math.min(64, Math.round(SettingsService.get("launcherbar.iconSize"))))
+    // Live resize in Edit Desktop overrides iconSize while dragging resize handle.
+    property bool sizing: false
+    property int liveIconSize: LBM.DEFAULT_ICON_SIZE
+    readonly property int iconSize: launcherWin.sizing
+        ? launcherWin.liveIconSize
+        : (launcherWin.rec ? launcherWin.rec.iconSize : LBM.DEFAULT_ICON_SIZE)
     readonly property int keySize: launcherWin.iconSize + 14
     readonly property int iconGap: 10
-    readonly property int padAlong: 14
-    readonly property int padAcross: 10
-    readonly property int edgeMargin: launcherWin.fullBar ? 0 : 8
+    readonly property int padAcross: 12
+    readonly property int anchorGap: 8
+    readonly property int padEnd: 12
+    readonly property real barClearance: (BarPositionService.position === launcherWin.position && SettingsService.flag("bar.visible"))
+        ? BarPositionService.thickness : 0
+    readonly property real edgeMargin: (launcherWin.fullBar ? 0 : 8) + launcherWin.barClearance
 
-    readonly property var apps: LauncherBarService.apps
-    readonly property bool showAddKey: SettingsService.flag("launcherbar.addButton") || launcherWin.apps.length === 0
+    // Cyberpunk Anchor Strip: 1/3 the cross-axis thickness of the launcher bar itself.
+    readonly property real pillThickness: launcherWin.keySize + launcherWin.padAcross * 2
+    readonly property real anchorLength: LBM.anchorThickness(launcherWin.pillThickness)
 
-    // ===== internal drag (reorder or drag off to remove) =====
+    // ===== Anchor Strip hover -> delayed "+" button, and drag-to-"X" removal =====
+    property bool addRevealed: false
+    property bool anchorHovered: false
+    property bool actionHovered: false
+    property real anchorCharge: 0
+
+    // Internal drag (reorder or drag to anchor strip / X to remove)
     property bool dragging: false
     property int dragIdx: -1
     property real dragAlong: 0
     property int dragTarget: -1
-    property bool dragRemove: false
-    readonly property real removeDistance: 52
+    property bool dragNearAnchor: false
+    readonly property bool dragRemoveZoneOpen: launcherWin.dragging && !launcherWin.locked && launcherWin.dragNearAnchor
+    readonly property bool dragRemove: launcherWin.dragRemoveZoneOpen
 
-    // ===== incoming drag (from Cyberdeck Apps screen or external DropArea) =====
+    // The "+" / "X" dynamic slot immediately adjacent to the Anchor Strip.
+    readonly property bool actionSlotVisible: launcherWin.addRevealed || launcherWin.dragRemoveZoneOpen
+    readonly property bool actionSlotIsRemove: launcherWin.dragRemoveZoneOpen
+
+    Timer {
+        id: addRevealTimer
+        interval: launcherWin.addHoverDelayMs
+        onTriggered: {
+            if (launcherWin.anchorHovered && !launcherWin.dragging && !launcherWin.anchorMenuOpen)
+                launcherWin.addRevealed = true
+        }
+    }
+
+    Timer {
+        id: addGraceTimer
+        interval: 420
+        onTriggered: {
+            if (!launcherWin.anchorHovered && !launcherWin.actionHovered)
+                launcherWin.addRevealed = false
+        }
+    }
+
+    NumberAnimation {
+        id: chargeAnim
+        target: launcherWin
+        property: "anchorCharge"
+        from: 0
+        to: 1
+        duration: launcherWin.addHoverDelayMs
+        easing.type: Easing.Linear
+    }
+
+    function updateAnchorHover() {
+        if (launcherWin.anchorHovered && !launcherWin.dragging && !launcherWin.anchorMenuOpen && !launcherWin.editing) {
+            addGraceTimer.stop()
+            if (!launcherWin.addRevealed) {
+                addRevealTimer.interval = launcherWin.addHoverDelayMs
+                addRevealTimer.restart()
+                chargeAnim.duration = launcherWin.addHoverDelayMs
+                chargeAnim.restart()
+            }
+        } else {
+            addRevealTimer.stop()
+            chargeAnim.stop()
+            launcherWin.anchorCharge = 0
+            if (launcherWin.addRevealed && !launcherWin.actionHovered)
+                addGraceTimer.restart()
+        }
+    }
+
+    onAnchorHoveredChanged: launcherWin.updateAnchorHover()
+    onActionHoveredChanged: {
+        if (launcherWin.actionHovered)
+            addGraceTimer.stop()
+        else if (launcherWin.addRevealed && !launcherWin.anchorHovered)
+            addGraceTimer.restart()
+    }
+    onDraggingChanged: {
+        if (launcherWin.dragging) {
+            addRevealTimer.stop()
+            addGraceTimer.stop()
+            chargeAnim.stop()
+            launcherWin.anchorCharge = 0
+            launcherWin.addRevealed = false
+            launcherWin.closePopups()
+        }
+    }
+
+    // ===== popup menus (Anchor Settings & App Context Menu) =====
+    property bool anchorMenuOpen: false
+    property bool appMenuOpen: false
+    property int appMenuIdx: -1
+    property var appMenuRows: []
+    property real appMenuAnchorX: 0
+    property real appMenuAnchorY: 0
+
+    function closePopups() {
+        launcherWin.anchorMenuOpen = false
+        launcherWin.appMenuOpen = false
+        launcherWin.appMenuIdx = -1
+    }
+
+    HyprlandFocusGrab {
+        windows: [launcherWin]
+        active: launcherWin.anchorMenuOpen || launcherWin.appMenuOpen
+        onCleared: launcherWin.closePopups()
+    }
+
+    // ===== incoming drag (from Dock, Cyberdeck Apps, or external DropArea) =====
     property bool externalDragOver: false
     property int externalInsertIdx: -1
 
-    readonly property bool editing: launcherWin.screen !== null && EditMode.editing(launcherWin.screen.name)
-    property bool peeked: false
+    // ===== running windows (Dock-parity running state owned by this Launcher) =====
+    readonly property bool usingLua: Hyprland.usingLua !== false
 
+    function toplevelClass(t) {
+        return t.wayland?.appId
+            || t.lastIpcObject?.class
+            || t.lastIpcObject?.initialClass
+            || ""
+    }
+
+    function addWin(map, cls, t) {
+        const wsId = t.workspace?.id ?? null
+        const min = DockService.isMinimized(t)
+        let e = map[cls]
+        if (!e) {
+            e = { address: t.address, workspaceId: wsId, count: 0, minCount: 0, min: min, toplevel: t, wins: [] }
+            map[cls] = e
+        }
+        e.count += 1
+        if (min)
+            e.minCount += 1
+        e.wins.push({ address: t.address, workspaceId: wsId, active: t.activated === true, min: min, toplevel: t })
+        if (t.activated || (e.min && !min)) {
+            e.address = t.address
+            e.workspaceId = wsId
+            e.min = min
+            e.toplevel = t
+        }
+    }
+
+    readonly property var runningMaps: {
+        const rev = LauncherBarService.ownershipRev
+        const all = {}
+        let focused = ""
+        for (const t of Hyprland.toplevels.values) {
+            const cls = launcherWin.toplevelClass(t)
+            if (cls === "")
+                continue
+            launcherWin.addWin(all, cls, t)
+            if (t.activated)
+                focused = cls
+        }
+        return { all: all, focused: focused }
+    }
+
+    // Finds the aggregated running window info for `app` if owned by this Launcher.
+    function runningInfoForApp(app) {
+        const rev = LauncherBarService.ownershipRev
+        if (!app)
+            return null
+        const all = launcherWin.runningMaps.all
+        const focusedCls = launcherWin.runningMaps.focused
+        let combined = null
+        let isFocused = false
+        for (const cls in all) {
+            if (LauncherBarService.ownerLauncherForClass(cls) !== launcherWin.launcherId)
+                continue
+            if (!LauncherBarService.matchesWindowClass(cls, app))
+                continue
+            const info = all[cls]
+            if (!combined) {
+                combined = {
+                    address: info.address,
+                    workspaceId: info.workspaceId,
+                    count: info.count,
+                    minCount: info.minCount,
+                    min: info.min,
+                    toplevel: info.toplevel,
+                    wins: info.wins.slice()
+                }
+            } else {
+                combined.count += info.count
+                combined.minCount += info.minCount
+                combined.wins = combined.wins.concat(info.wins)
+                if (combined.min && !info.min) {
+                    combined.address = info.address
+                    combined.workspaceId = info.workspaceId
+                    combined.min = info.min
+                    combined.toplevel = info.toplevel
+                }
+            }
+            if (focusedCls === cls) {
+                isFocused = true
+                combined.address = info.address
+                combined.workspaceId = info.workspaceId
+                combined.min = info.min
+                combined.toplevel = info.toplevel
+            }
+        }
+        if (combined)
+            combined.focused = isFocused
+        return combined
+    }
+
+    function focusWin(w) {
+        if (!w || !w.address)
+            return
+        if (w.min === true) {
+            DockService.restore(w.toplevel, true)
+            return
+        }
+        DockService.focusAddress(w.address, w.workspaceId)
+    }
+
+    function minimizeAll(info) {
+        if (!info)
+            return
+        for (const w of info.wins)
+            if (!w.min)
+                DockService.minimize(w.toplevel)
+    }
+
+    function restoreAll(info) {
+        if (!info)
+            return
+        let first = true
+        for (const w of info.wins) {
+            if (w.min) {
+                DockService.restore(w.toplevel, first)
+                first = false
+            }
+        }
+    }
+
+    function closeWin(rawAddress) {
+        const address = DockService.hexAddr(rawAddress)
+        if (address === "")
+            return
+        Hyprland.dispatch(launcherWin.usingLua
+            ? "hl.dsp.window.close({ window = \"address:" + address + "\" })"
+            : "closewindow address:" + address)
+    }
+
+    function closeAll(info) {
+        if (!info)
+            return
+        for (const w of info.wins)
+            launcherWin.closeWin(w.address)
+    }
+
+    function cycleWindows(info, dir) {
+        if (!info || !info.wins || info.wins.length < 2)
+            return
+        const n = info.wins.length
+        let cur = info.wins.findIndex(w => w.active)
+        if (cur < 0)
+            cur = dir > 0 ? -1 : 0
+        launcherWin.focusWin(info.wins[(cur + dir + n) % n])
+    }
+
+    function activateApp(app, info) {
+        if (info && info.count > 0) {
+            if (info.focused && !info.min && SettingsService.flag("dock.clickMinimizes")) {
+                DockService.minimize(info.toplevel)
+            } else {
+                launcherWin.focusWin(info)
+            }
+        } else {
+            LauncherBarService.launch(launcherWin.launcherId, app)
+        }
+    }
+
+    function openAppMenu(idx, slotItem) {
+        const app = launcherWin.apps[idx]
+        if (!app || !slotItem)
+            return
+        const info = launcherWin.runningInfoForApp(app)
+        const rows = []
+        rows.push({ header: app.name || app.id })
+        rows.push({ id: "open", label: info ? "New window" : "Open", icon: "open_in_new" })
+        if (info) {
+            if (info.count - info.minCount > 0)
+                rows.push({ id: "minimize", label: "Minimize", icon: "minimize" })
+            if (info.minCount > 0)
+                rows.push({ id: "restore", label: "Show windows", icon: "open_in_full" })
+            rows.push({ id: "closeall", label: info.count > 1 ? "Close all windows" : "Close window", icon: "close", danger: true })
+        }
+        if (!launcherWin.locked) {
+            rows.push({ sep: true })
+            rows.push({ id: "remove", label: "Remove from Launcher", icon: "keep_off", danger: true })
+        }
+        launcherWin.closePopups()
+        const pt = slotItem.mapToItem(overlay, slotItem.width / 2, slotItem.height / 2)
+        launcherWin.appMenuAnchorX = pt.x
+        launcherWin.appMenuAnchorY = pt.y
+        launcherWin.appMenuIdx = idx
+        launcherWin.appMenuRows = rows
+        launcherWin.appMenuOpen = true
+    }
+
+    function appMenuPicked(actionId) {
+        const idx = launcherWin.appMenuIdx
+        const app = (idx >= 0 && idx < launcherWin.apps.length) ? launcherWin.apps[idx] : null
+        launcherWin.appMenuOpen = false
+        launcherWin.appMenuIdx = -1
+        if (!app)
+            return
+        const info = launcherWin.runningInfoForApp(app)
+        if (actionId === "open")
+            LauncherBarService.launch(launcherWin.launcherId, app)
+        else if (actionId === "minimize")
+            launcherWin.minimizeAll(info)
+        else if (actionId === "restore")
+            launcherWin.restoreAll(info)
+        else if (actionId === "closeall")
+            launcherWin.closeAll(info)
+        else if (actionId === "remove")
+            LauncherBarService.removeAppAt(launcherWin.launcherId, idx)
+    }
+
+    // ===== Dock-parity hiding (Always shown / Auto-hide / Smart hide) =====
+    readonly property bool editing: launcherWin.screen !== null && EditMode.editing(launcherWin.screen.name)
+    readonly property bool autoHideOn: launcherWin.hideMode !== "off" && !launcherWin.reserveSpace
+    readonly property bool smartOn: launcherWin.hideMode === "smart" && !launcherWin.reserveSpace
+
+    property string holdKey: ""
+    onSmartOnChanged: {
+        if (launcherWin.holdKey !== "")
+            DockService.hold(launcherWin.holdKey, launcherWin.smartOn)
+    }
+
+    property bool peeked: false
     Timer {
         id: peekTimer
         interval: 2200
         onTriggered: launcherWin.peeked = false
     }
-
     function peek() {
         launcherWin.peeked = true
         peekTimer.restart()
     }
 
-    readonly property bool revealed: launcherWin.hideMode !== "auto"
+    readonly property var smartRect: {
+        const s = launcherWin.screen
+        if (!s)
+            return { x: 0, y: 0, w: 0, h: 0 }
+        const sc = launcherWin.uiScale
+        const bx = Math.round(launcherWin.baseX * sc)
+        const by = Math.round(launcherWin.baseY * sc)
+        const bw = Math.ceil(launcherWin.pillW * sc)
+        const bh = Math.ceil(launcherWin.pillH * sc)
+        const pad = Math.round(launcherWin.edgeMargin * sc) + 4
+        if (launcherWin.position === "left")
+            return { x: 0, y: by, w: bw + pad, h: bh }
+        if (launcherWin.position === "right")
+            return { x: Math.max(0, s.width - bw - pad), y: by, w: bw + pad, h: bh }
+        if (launcherWin.position === "top")
+            return { x: bx, y: 0, w: bw, h: bh + pad }
+        return { x: bx, y: Math.max(0, s.height - bh - pad), w: bw, h: bh + pad }
+    }
+    readonly property bool smartCovered: launcherWin.smartOn && launcherWin.screen
+        ? DockService.covers(launcherWin.screen.name, launcherWin.smartRect) : false
+    readonly property bool wantsHidden: launcherWin.hideMode === "auto" || launcherWin.smartCovered
+
+    Timer {
+        id: hideGrace
+        interval: 400
+    }
+    readonly property bool anyHover: stripHover.hovered || edgeHover.hovered || anchorMenu.hovered || appMenu.hovered
+    onAnyHoverChanged: {
+        if (!launcherWin.anyHover && launcherWin.autoHideOn)
+            hideGrace.restart()
+    }
+
+    readonly property bool revealed: !launcherWin.autoHideOn
+        || !launcherWin.wantsHidden
         || launcherWin.editing
         || launcherWin.peeked
         || launcherWin.dragging
         || launcherWin.externalDragOver
         || AppDragService.active
         || dropArea.containsDrag
-        || stripHover.hovered
-        || edgeHover.hovered
+        || hotDrop.containsDrag
+        || launcherWin.anyHover
+        || hideGrace.running
+        || launcherWin.anchorMenuOpen
+        || launcherWin.appMenuOpen
+
+    property bool animReady: false
+    Timer {
+        interval: 450
+        running: launcherWin.visible && !launcherWin.animReady
+        onTriggered: launcherWin.animReady = true
+    }
 
     property real hideSlide: launcherWin.revealed ? 0 : 1
     Behavior on hideSlide {
+        enabled: launcherWin.animReady
         NumberAnimation {
-            duration: 240
+            duration: 220
             easing.type: launcherWin.revealed ? Easing.OutCubic : Easing.InCubic
         }
     }
+    readonly property bool tucked: launcherWin.autoHideOn && !launcherWin.revealed && launcherWin.hideSlide > 0.95
 
     // ===== geometry =====
-    // Slot count includes the dragged-in preview gap when an external app is hovering over the strip.
     readonly property int appCount: launcherWin.apps.length
-    readonly property bool hasInsertGap: (launcherWin.externalDragOver || dropArea.containsDrag) && launcherWin.externalInsertIdx >= 0
+    readonly property bool hasInsertGap: (launcherWin.externalDragOver || dropArea.containsDrag)
+        && launcherWin.externalInsertIdx >= 0 && !launcherWin.locked
     readonly property int visualAppSlots: launcherWin.appCount + (launcherWin.hasInsertGap ? 1 : 0)
-    readonly property int totalSlots: launcherWin.visualAppSlots + (launcherWin.showAddKey ? 1 : 0)
 
-    readonly property real contentLength: Math.max(launcherWin.keySize,
-        launcherWin.totalSlots * launcherWin.keySize + Math.max(0, launcherWin.totalSlots - 1) * launcherWin.iconGap)
+    readonly property real appBlockLength: launcherWin.visualAppSlots > 0
+        ? (launcherWin.visualAppSlots * launcherWin.keySize + (launcherWin.visualAppSlots - 1) * launcherWin.iconGap)
+        : 0
+    readonly property real actionBlockLength: launcherWin.actionSlotVisible
+        ? (launcherWin.keySize + (launcherWin.visualAppSlots > 0 ? launcherWin.iconGap : 0))
+        : 0
+    readonly property bool hasAnySlots: launcherWin.visualAppSlots > 0 || launcherWin.actionSlotVisible
+
+    readonly property real naturalLength: launcherWin.hasAnySlots
+        ? (launcherWin.anchorLength + launcherWin.anchorGap + launcherWin.actionBlockLength + launcherWin.appBlockLength + launcherWin.padEnd)
+        : (launcherWin.anchorLength + 6)
     readonly property real pillLength: launcherWin.fullBar
         ? (launcherWin.vertical ? launcherWin.screenH : launcherWin.screenW)
-        : (launcherWin.contentLength + launcherWin.padAlong * 2)
-    readonly property real pillThickness: launcherWin.keySize + launcherWin.padAcross * 2
+        : launcherWin.naturalLength
 
     readonly property real pillW: launcherWin.vertical ? launcherWin.pillThickness : launcherWin.pillLength
     readonly property real pillH: launcherWin.vertical ? launcherWin.pillLength : launcherWin.pillThickness
 
-    // Where the pill sits in design pixels on the screen.
-    readonly property real baseX: {
-        if (launcherWin.position === "left")
-            return launcherWin.edgeMargin
-        if (launcherWin.position === "right")
-            return launcherWin.screenW - launcherWin.pillW - launcherWin.edgeMargin
-        return Math.round((launcherWin.screenW - launcherWin.pillW) / 2)
+    // Saved offset along the docked edge, converted to current uiScale.
+    readonly property real scaledEdgeOffset: {
+        if (!launcherWin.rec || launcherWin.rec.edgeOffset < 0)
+            return -1
+        if (launcherWin.rec.scale > 0 && launcherWin.uiScale > 0)
+            return launcherWin.rec.edgeOffset * (launcherWin.rec.scale / launcherWin.uiScale)
+        return launcherWin.rec.edgeOffset
     }
-    readonly property real baseY: {
-        if (launcherWin.position === "top")
-            return launcherWin.edgeMargin
-        if (launcherWin.position === "bottom")
-            return launcherWin.screenH - launcherWin.pillH - launcherWin.edgeMargin
-        return Math.round((launcherWin.screenH - launcherWin.pillH) / 2)
-    }
+    readonly property real edgeLen: launcherWin.vertical ? launcherWin.screenH : launcherWin.screenW
+    readonly property real clampedEdgeOffset: launcherWin.fullBar
+        ? 0 : LBM.clampEdgeOffset(launcherWin.scaledEdgeOffset, launcherWin.pillLength, launcherWin.edgeLen)
 
-    readonly property real slideDist: launcherWin.pillThickness + launcherWin.edgeMargin + 10
+    readonly property real edgeFixedX: launcherWin.position === "left"
+        ? launcherWin.edgeMargin
+        : (launcherWin.position === "right" ? launcherWin.screenW - launcherWin.pillW - launcherWin.edgeMargin : 0)
+    readonly property real edgeFixedY: launcherWin.position === "top"
+        ? launcherWin.edgeMargin
+        : (launcherWin.position === "bottom" ? launcherWin.screenH - launcherWin.pillH - launcherWin.edgeMargin : 0)
+
+    readonly property real baseX: launcherWin.vertical ? launcherWin.edgeFixedX : launcherWin.clampedEdgeOffset
+    readonly property real baseY: launcherWin.vertical ? launcherWin.clampedEdgeOffset : launcherWin.edgeFixedY
+
+    readonly property real slideDist: launcherWin.pillThickness + launcherWin.edgeMargin + 12
     readonly property real slideDx: launcherWin.position === "left" ? -launcherWin.slideDist * launcherWin.hideSlide
         : (launcherWin.position === "right" ? launcherWin.slideDist * launcherWin.hideSlide : 0)
     readonly property real slideDy: launcherWin.position === "top" ? -launcherWin.slideDist * launcherWin.hideSlide
         : (launcherWin.position === "bottom" ? launcherWin.slideDist * launcherWin.hideSlide : 0)
 
-    // Offset inside `pill` where the icon row starts (centered when `fullBar` is true).
-    readonly property real rowStartOffset: Math.round((launcherWin.pillLength - launcherWin.contentLength) / 2)
+    // Where slots start inside `pillBox` along the main axis (right after Anchor Strip).
+    readonly property real actionStartOffset: launcherWin.anchorLength + launcherWin.anchorGap
+    readonly property real appRowStartOffset: launcherWin.actionStartOffset + launcherWin.actionBlockLength
 
     function slotOffset(visualSlot) {
-        return launcherWin.rowStartOffset + visualSlot * (launcherWin.keySize + launcherWin.iconGap)
+        return launcherWin.appRowStartOffset + visualSlot * (launcherWin.keySize + launcherWin.iconGap)
     }
 
     function visualSlotForIndex(i) {
@@ -166,30 +559,37 @@ PanelWindow {
         if (n <= 0)
             return 0
         for (let i = 0; i < n; i++) {
-            const center = launcherWin.rowStartOffset + i * (launcherWin.keySize + launcherWin.iconGap) + launcherWin.keySize / 2
+            const center = launcherWin.appRowStartOffset + i * (launcherWin.keySize + launcherWin.iconGap) + launcherWin.keySize / 2
             if (along < center)
                 return i
         }
         return n
     }
 
-    // Called by AppDragService during an in-shell drag from the Cyberdeck Apps screen.
+    // Called by AppDragService during a drag from Dock or Cyberdeck Apps.
     function testAppDrag(screenX, screenY) {
+        if (!launcherWin.rec)
+            return { hit: false, index: -1, launcherId: launcherWin.launcherId, locked: false }
         const dx = screenX / launcherWin.uiScale
         const dy = screenY / launcherWin.uiScale
         const margin = 44
         const hitX = dx >= (launcherWin.baseX - margin) && dx <= (launcherWin.baseX + launcherWin.pillW + margin)
         const hitY = dy >= (launcherWin.baseY - margin) && dy <= (launcherWin.baseY + launcherWin.pillH + margin)
         if (hitX && hitY) {
+            if (launcherWin.locked) {
+                launcherWin.externalDragOver = false
+                launcherWin.externalInsertIdx = -1
+                return { hit: true, index: -1, launcherId: launcherWin.launcherId, locked: true }
+            }
             const along = launcherWin.vertical ? (dy - launcherWin.baseY) : (dx - launcherWin.baseX)
             const idx = launcherWin.indexFromAlong(along)
             launcherWin.externalDragOver = true
             launcherWin.externalInsertIdx = idx
-            return { hit: true, index: idx }
+            return { hit: true, index: idx, launcherId: launcherWin.launcherId, locked: false }
         }
         launcherWin.externalDragOver = false
         launcherWin.externalInsertIdx = -1
-        return { hit: false, index: -1 }
+        return { hit: false, index: -1, launcherId: launcherWin.launcherId, locked: false }
     }
 
     function clearExternalDrag() {
@@ -197,30 +597,34 @@ PanelWindow {
         launcherWin.externalInsertIdx = -1
     }
 
-    Component.onCompleted: AppDragService.registerTarget(launcherWin)
-    Component.onDestruction: AppDragService.unregisterTarget(launcherWin)
-
-    // ===== internal drag helpers =====
+    // ===== internal drag helpers (reorder & drag to Anchor Strip / X to remove) =====
     function startDrag(idx, along) {
+        if (launcherWin.locked)
+            return
         launcherWin.dragging = true
         launcherWin.dragIdx = idx
         launcherWin.dragTarget = idx
         launcherWin.dragAlong = along
-        launcherWin.dragRemove = false
+        launcherWin.dragNearAnchor = false
     }
 
-    function moveDrag(along, acrossOut) {
+    function moveDrag(along) {
         if (!launcherWin.dragging)
             return
         launcherWin.dragAlong = along
-        launcherWin.dragRemove = acrossOut > launcherWin.removeDistance
-        if (launcherWin.dragRemove)
+        // Dragging onto the Anchor Strip or the revealed "X" field beside it triggers removal.
+        const removeThreshold = launcherWin.actionStartOffset + launcherWin.keySize * 0.85
+        const nearTrigger = launcherWin.dragNearAnchor
+            ? (along <= removeThreshold + 12)
+            : (along <= launcherWin.anchorLength + launcherWin.anchorGap + launcherWin.keySize * 0.45)
+        launcherWin.dragNearAnchor = nearTrigger
+        if (launcherWin.dragNearAnchor)
             return
         const n = launcherWin.appCount
         let best = launcherWin.dragIdx
         let bestDist = 1e9
         for (let i = 0; i < n; i++) {
-            const center = launcherWin.rowStartOffset + i * (launcherWin.keySize + launcherWin.iconGap) + launcherWin.keySize / 2
+            const center = launcherWin.appRowStartOffset + i * (launcherWin.keySize + launcherWin.iconGap) + launcherWin.keySize / 2
             const d = Math.abs(along - center)
             if (d < bestDist) {
                 bestDist = d
@@ -239,73 +643,139 @@ PanelWindow {
         launcherWin.dragging = false
         launcherWin.dragIdx = -1
         launcherWin.dragTarget = -1
-        launcherWin.dragRemove = false
+        launcherWin.dragNearAnchor = false
         if (remove)
-            LauncherBarService.removeAt(from)
+            LauncherBarService.removeAppAt(launcherWin.launcherId, from)
         else if (from >= 0 && to >= 0 && from !== to)
-            LauncherBarService.move(from, to)
+            LauncherBarService.moveApp(launcherWin.launcherId, from, to)
     }
 
-    // ===== Layer-shell configuration =====
-    anchors {
-        top: true
-        bottom: true
-        left: true
-        right: true
+    function commitEdgeMove() {
+        if (!launcherWin.rec || launcherWin.fullBar)
+            return
+        const off = launcherWin.vertical ? Math.round(pillBox.y) : Math.round(pillBox.x)
+        LauncherBarService.updateLauncher(launcherWin.launcherId, {
+            edgeOffset: off,
+            scale: launcherWin.uiScale,
+            screen: launcherWin.screen ? launcherWin.screen.name : launcherWin.rec.screen
+        }, true)
     }
+
+    // Sync pillBox position with baseX/baseY when not being dragged in Edit Desktop.
+    function syncPillPosition() {
+        if (chrome.gripped || deskDrag.drag.active)
+            return
+        pillBox.x = launcherWin.baseX + launcherWin.slideDx
+        pillBox.y = launcherWin.baseY + launcherWin.slideDy
+    }
+
+    onBaseXChanged: launcherWin.syncPillPosition()
+    onBaseYChanged: launcherWin.syncPillPosition()
+    onSlideDxChanged: launcherWin.syncPillPosition()
+    onSlideDyChanged: launcherWin.syncPillPosition()
+
+    Component.onCompleted: {
+        launcherWin.holdKey = DockService.newHoldKey("launcher-" + launcherWin.launcherId)
+        DockService.hold(launcherWin.holdKey, launcherWin.smartOn)
+        AppDragService.registerTarget(launcherWin)
+        launcherWin.syncPillPosition()
+    }
+    Component.onDestruction: {
+        if (launcherWin.holdKey !== "")
+            DockService.hold(launcherWin.holdKey, false)
+        AppDragService.unregisterTarget(launcherWin)
+    }
+
+    // ===== Layer-shell configuration (Dock-parity) =====
+    visible: launcherWin.rec !== null && LauncherBarService.loaded
+        && (LauncherBarService.shown || EditMode.active)
+
+    // Anchor 3 edges matching the docked side so Wayland `exclusiveZone` works natively,
+    // while keeping full-screen dimensions so EditStage & popup coordinates stay in screen space.
+    anchors {
+        left: launcherWin.position !== "right"
+        right: launcherWin.position !== "left"
+        top: launcherWin.vertical || launcherWin.position === "top"
+        bottom: launcherWin.vertical || launcherWin.position === "bottom"
+    }
+    implicitWidth: launcherWin.vertical ? launcherWin.fullW : 0
+    implicitHeight: launcherWin.vertical ? 0 : launcherWin.fullH
 
     WlrLayershell.namespace: "sekaipop-launcherbar"
-    WlrLayershell.layer: launcherWin.editing ? WlrLayer.Top : WlrLayer.Bottom
+    WlrLayershell.layer: (launcherWin.alwaysOnTop || launcherWin.autoHideOn || launcherWin.reserveSpace
+        || launcherWin.editing || launcherWin.anchorMenuOpen || launcherWin.appMenuOpen || AppDragService.active)
+        ? WlrLayer.Top : WlrLayer.Bottom
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-    exclusionMode: (launcherWin.hideMode === "reserve" && !launcherWin.editing)
+    exclusionMode: (launcherWin.reserveSpace && !launcherWin.editing)
         ? ExclusionMode.Normal : ExclusionMode.Ignore
-    exclusiveZone: (launcherWin.hideMode === "reserve" && !launcherWin.editing)
-        ? Math.round((launcherWin.pillThickness + launcherWin.edgeMargin) * launcherWin.uiScale) : 0
+    Binding {
+        target: launcherWin
+        property: "exclusiveZone"
+        value: Math.max(1, Math.round((launcherWin.pillThickness + (launcherWin.fullBar ? 0 : 8)) * launcherWin.uiScale))
+        when: launcherWin.reserveSpace && !launcherWin.editing
+        restoreMode: Binding.RestoreNone
+    }
     color: "transparent"
 
-    // Input mask: only the pill (or the 6px hot edge while auto-hidden) takes pointer input.
+    // Input mask: pill (+ EditChrome margin when editing), hot edge while hidden, and open popups.
     Item {
-        id: hitBox
-        readonly property real hotDepth: 8
-        x: {
-            if (launcherWin.editing)
-                return 0
-            if (!launcherWin.revealed && launcherWin.position === "right")
-                return Math.round((launcherWin.screenW - hitBox.hotDepth) * launcherWin.uiScale)
-            if (!launcherWin.revealed && launcherWin.position === "left")
-                return 0
-            return Math.max(0, Math.round((pillBox.x - 10) * launcherWin.uiScale))
-        }
-        y: {
-            if (launcherWin.editing)
-                return 0
-            if (!launcherWin.revealed && launcherWin.position === "bottom")
-                return Math.round((launcherWin.screenH - hitBox.hotDepth) * launcherWin.uiScale)
-            if (!launcherWin.revealed && launcherWin.position === "top")
-                return 0
-            return Math.max(0, Math.round((pillBox.y - 10) * launcherWin.uiScale))
-        }
-        width: {
-            if (launcherWin.editing)
-                return 0
-            if (!launcherWin.revealed && launcherWin.vertical)
-                return Math.round(hitBox.hotDepth * launcherWin.uiScale)
-            return Math.max(1, Math.round((pillBox.width + 20) * launcherWin.uiScale))
-        }
-        height: {
-            if (launcherWin.editing)
-                return 0
-            if (!launcherWin.revealed && !launcherWin.vertical)
-                return Math.round(hitBox.hotDepth * launcherWin.uiScale)
-            return Math.max(1, Math.round((pillBox.height + 20) * launcherWin.uiScale))
-        }
+        id: pillMask
+        readonly property real m: stage.editing ? 48 : 8
+        readonly property real k: launcherWin.uiScale * stage.scale
+        x: launcherWin.tucked ? 0 : Math.max(0, Math.round(stage.x + (pillBox.x - m) * k))
+        y: launcherWin.tucked ? 0 : Math.max(0, Math.round(stage.y + (pillBox.y - m) * k))
+        width: launcherWin.tucked ? 0 : Math.max(1, Math.ceil((pillBox.width + m * 2) * k))
+        height: launcherWin.tucked ? 0 : Math.max(1, Math.ceil((pillBox.height + m * 2) * k))
     }
+
+    Item {
+        id: hotMask
+        readonly property real d: Math.round(8 * launcherWin.uiScale)
+        x: !launcherWin.tucked ? 0 : (launcherWin.position === "right" ? launcherWin.fullW - d : (launcherWin.vertical ? 0 : Math.max(0, Math.round(launcherWin.baseX * launcherWin.uiScale))))
+        y: !launcherWin.tucked ? 0 : (launcherWin.position === "bottom" ? launcherWin.fullH - d : (!launcherWin.vertical ? 0 : Math.max(0, Math.round(launcherWin.baseY * launcherWin.uiScale))))
+        width: !launcherWin.tucked ? 0 : (launcherWin.vertical ? d : Math.max(40, Math.round(launcherWin.pillW * launcherWin.uiScale)))
+        height: !launcherWin.tucked ? 0 : (launcherWin.vertical ? Math.max(40, Math.round(launcherWin.pillH * launcherWin.uiScale)) : d)
+    }
+
+    Item {
+        id: anchorMenuMask
+        x: anchorMenu.visible ? Math.max(0, Math.round(anchorMenu.maskX * launcherWin.uiScale)) : 0
+        y: anchorMenu.visible ? Math.max(0, Math.round(anchorMenu.maskY * launcherWin.uiScale)) : 0
+        width: anchorMenu.visible ? Math.max(0, Math.ceil(anchorMenu.maskW * launcherWin.uiScale)) : 0
+        height: anchorMenu.visible ? Math.max(0, Math.ceil(anchorMenu.maskH * launcherWin.uiScale)) : 0
+    }
+
+    Item {
+        id: appMenuMask
+        x: appMenu.visible ? Math.max(0, Math.round(appMenu.maskX * launcherWin.uiScale)) : 0
+        y: appMenu.visible ? Math.max(0, Math.round(appMenu.maskY * launcherWin.uiScale)) : 0
+        width: appMenu.visible ? Math.max(0, Math.ceil(appMenu.maskW * launcherWin.uiScale)) : 0
+        height: appMenu.visible ? Math.max(0, Math.ceil(appMenu.maskH * launcherWin.uiScale)) : 0
+    }
+
+    Item {
+        id: alignToolbarMask
+        readonly property real k: launcherWin.uiScale * stage.scale
+        x: alignToolbar.visible ? Math.max(0, Math.round(stage.x + alignToolbar.x * k)) : 0
+        y: alignToolbar.visible ? Math.max(0, Math.round(stage.y + alignToolbar.y * k)) : 0
+        width: alignToolbar.visible ? Math.max(0, Math.ceil(alignToolbar.width * k)) : 0
+        height: alignToolbar.visible ? Math.max(0, Math.ceil(alignToolbar.height * k)) : 0
+    }
+
+    Item { id: fallbackHole; width: 1; height: 1 }
 
     mask: Region {
-        item: hitBox
+        item: fallbackHole
+        regions: [
+            Region { item: pillMask },
+            Region { item: hotMask },
+            Region { item: anchorMenuMask },
+            Region { item: appMenuMask },
+            Region { item: alignToolbarMask }
+        ]
     }
 
-    // Snapshot for Edit Desktop's Widgets shelf.
+    // Snapshot for Edit Desktop's Widgets shelf (first launcher supplies preview).
     EditPreview {
         widgetId: "launcherbar"
         target: pillBox
@@ -318,56 +788,82 @@ PanelWindow {
         uiScale: launcherWin.uiScale
 
         ScaleHost {
-            scale: launcherWin.uiScale
+            anchors.fill: parent
+            factor: launcherWin.uiScale
 
-            // Hot-edge hover sensor for Auto-hide mode.
+            // Hot-edge hover & drop sensor for Auto-hide / Smart hide mode.
             Item {
-                x: launcherWin.position === "right" ? launcherWin.screenW - 8 : 0
-                y: launcherWin.position === "bottom" ? launcherWin.screenH - 8 : 0
-                width: launcherWin.vertical ? 8 : launcherWin.screenW
-                height: launcherWin.vertical ? launcherWin.screenH : 8
+                id: hotEdgeSensor
+                x: launcherWin.position === "right" ? launcherWin.screenW - 8
+                    : (launcherWin.vertical ? 0 : launcherWin.baseX)
+                y: launcherWin.position === "bottom" ? launcherWin.screenH - 8
+                    : (!launcherWin.vertical ? 0 : launcherWin.baseY)
+                width: launcherWin.vertical ? 8 : Math.max(40, launcherWin.pillW)
+                height: launcherWin.vertical ? Math.max(40, launcherWin.pillH) : 8
 
-                HoverHandler {
-                    id: edgeHover
-                }
+                HoverHandler { id: edgeHover }
+                DropArea { id: hotDrop; anchors.fill: parent }
             }
 
-            // Main Launcher bar container
+            // Main Launcher Bar container (docked to its edge; constrained to glide along edge in Edit Desktop).
             Item {
                 id: pillBox
-                x: launcherWin.baseX + launcherWin.slideDx
-                y: launcherWin.baseY + launcherWin.slideDy
                 width: launcherWin.pillW
                 height: launcherWin.pillH
 
-                Behavior on width {
-                    NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                // Keep pill snapped strictly to its docked edge while dragged via EditChrome.
+                property bool clamping: false
+                onXChanged: {
+                    if (pillBox.clamping)
+                        return
+                    if (chrome.gripped || deskDrag.drag.active) {
+                        pillBox.clamping = true
+                        if (launcherWin.vertical)
+                            pillBox.x = launcherWin.edgeFixedX
+                        else
+                            pillBox.x = LBM.clamp(pillBox.x, 0, Math.max(0, launcherWin.screenW - pillBox.width))
+                        pillBox.clamping = false
+                    }
                 }
-                Behavior on height {
-                    NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
-                }
-                Behavior on x {
-                    enabled: !launcherWin.vertical
-                    NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
-                }
-                Behavior on y {
-                    enabled: launcherWin.vertical
-                    NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                onYChanged: {
+                    if (pillBox.clamping)
+                        return
+                    if (chrome.gripped || deskDrag.drag.active) {
+                        pillBox.clamping = true
+                        if (!launcherWin.vertical)
+                            pillBox.y = launcherWin.edgeFixedY
+                        else
+                            pillBox.y = LBM.clamp(pillBox.y, 0, Math.max(0, launcherWin.screenH - pillBox.height))
+                        pillBox.clamping = false
+                    }
                 }
 
-                HoverHandler {
-                    id: stripHover
+                Behavior on width {
+                    enabled: !launcherWin.sizing
+                    NumberAnimation { duration: 170; easing.type: Easing.OutCubic }
                 }
+                Behavior on height {
+                    enabled: !launcherWin.sizing
+                    NumberAnimation { duration: 170; easing.type: Easing.OutCubic }
+                }
+
+                HoverHandler { id: stripHover }
 
                 // External Wayland DropArea (.desktop files / executables from a file manager)
                 DropArea {
                     id: dropArea
                     anchors.fill: parent
                     onEntered: drag => {
+                        if (launcherWin.locked) {
+                            drag.accepted = false
+                            return
+                        }
                         const along = launcherWin.vertical ? drag.y : drag.x
                         launcherWin.externalInsertIdx = launcherWin.indexFromAlong(along)
                     }
                     onPositionChanged: drag => {
+                        if (launcherWin.locked)
+                            return
                         const along = launcherWin.vertical ? drag.y : drag.x
                         launcherWin.externalInsertIdx = launcherWin.indexFromAlong(along)
                     }
@@ -376,15 +872,17 @@ PanelWindow {
                             launcherWin.externalInsertIdx = -1
                     }
                     onDropped: drop => {
+                        if (launcherWin.locked)
+                            return
                         const along = launcherWin.vertical ? drop.y : drop.x
                         const idx = launcherWin.indexFromAlong(along)
-                        LauncherBarService.addDrop(drop, idx)
+                        LauncherBarService.addDrop(launcherWin.launcherId, drop, idx)
                         launcherWin.externalInsertIdx = -1
                         drop.accept(Qt.CopyAction)
                     }
                 }
 
-                // Background body (mix of Bar & Dock styling)
+                // Background body
                 Pill {
                     id: bodyPill
                     anchors.fill: parent
@@ -392,30 +890,184 @@ PanelWindow {
                     capRim: launcherWin.capKeys
                     flat: launcherWin.capKeys
                     cornerRadius: launcherWin.fullBar ? 0 : (mt.edgy ? mt.radiusInner : mt.radiusOuter)
-                    ringWidth: launcherWin.capKeys ? mt.capRing : (mt.edgy ? 2 : 7)
+                    ringWidth: launcherWin.capKeys ? mt.capRing : (mt.edgy ? 2 : 5)
                     fillColor: launcherWin.capKeys ? mt.capBody
                         : (mt.edgy ? mt.hudSurface : mt.barFill)
-                    ringColorTop: (launcherWin.externalDragOver || dropArea.containsDrag) ? mt.accentCyan
-                        : (launcherWin.capKeys ? mt.capRim : (mt.edgy ? mt.accentFrame : mt.ringWhite))
-                    ringColorBottom: (launcherWin.externalDragOver || dropArea.containsDrag) ? mt.accentCyan
-                        : (launcherWin.capKeys ? mt.capRim : (mt.edgy ? mt.accentFrame : mt.ringWhite))
+                    ringColorTop: launcherWin.dragRemove ? ScrapbookTheme.tapeCoral
+                        : ((launcherWin.externalDragOver || dropArea.containsDrag) ? mt.accentCyan
+                            : (launcherWin.capKeys ? mt.capRim : (mt.edgy ? mt.accentFrame : mt.ringWhite)))
+                    ringColorBottom: ringColorTop
                     shadowDx: launcherWin.fullBar ? 0 : (mt.edgy ? 2 : 0)
                     shadowDy: launcherWin.fullBar ? 0 : mt.shadowOffset
+                }
 
-                    // Cyberpunk telemetry stripes on the frame
-                    CyberStripe {
-                        visible: mt.edgy && !launcherWin.capKeys
-                        x: launcherWin.vertical ? 4 : 10
-                        y: 3
-                        width: launcherWin.vertical ? parent.width - 8 : Math.min(48, parent.width * 0.25)
-                        height: 3
-                        barWidth: 3
-                        gap: 2
-                        color: (launcherWin.externalDragOver || dropArea.containsDrag) ? mt.accentCyan : Qt.rgba(mt.accentYellow.r, mt.accentYellow.g, mt.accentYellow.b, 0.55)
+                // ===== CYBERPUNK ANCHOR STRIP (1/3 of bar thickness at start end) =====
+                Item {
+                    id: anchorStrip
+                    z: 12
+                    x: 0
+                    y: 0
+                    width: launcherWin.vertical ? pillBox.width : launcherWin.anchorLength
+                    height: launcherWin.vertical ? launcherWin.anchorLength : pillBox.height
+
+                    readonly property color accentCol: launcherWin.dragRemove
+                        ? ScrapbookTheme.tapeCoral
+                        : (launcherWin.locked ? mt.accentYellow
+                            : ((launcherWin.anchorHovered || launcherWin.anchorMenuOpen) ? mt.accentCyan : mt.accentFrame))
+
+                    // Cyberpunk metallic anchor cap
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: 2
+                        radius: launcherWin.fullBar ? 2 : (mt.edgy ? 4 : 8)
+                        color: launcherWin.dragRemove
+                            ? Qt.rgba(0.95, 0.25, 0.35, 0.35)
+                            : ((launcherWin.anchorHovered || launcherWin.anchorMenuOpen)
+                                ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.26)
+                                : Qt.darker(mt.hudSurface, 1.3))
+                        border.width: 2
+                        border.color: anchorStrip.accentCol
+                        antialiasing: true
+
+                        Behavior on border.color { ColorAnimation { duration: 120 } }
+                        Behavior on color { ColorAnimation { duration: 120 } }
+
+                        // Diagonal cyberpunk telemetry stripes across the anchor strip
+                        CyberStripe {
+                            anchors.centerIn: parent
+                            width: launcherWin.vertical ? Math.max(8, parent.width - 14) : Math.max(6, parent.width - 6)
+                            height: launcherWin.vertical ? Math.max(5, parent.height - 8) : Math.max(8, parent.height - 16)
+                            barWidth: 2
+                            gap: 2
+                            color: Qt.rgba(anchorStrip.accentCol.r, anchorStrip.accentCol.g, anchorStrip.accentCol.b, 0.7)
+                        }
+
+                        // Status LED / Lock pip
+                        Rectangle {
+                            anchors.horizontalCenter: launcherWin.vertical ? parent.horizontalCenter : undefined
+                            anchors.verticalCenter: launcherWin.vertical ? undefined : parent.verticalCenter
+                            x: launcherWin.vertical ? 0 : 4
+                            y: launcherWin.vertical ? 4 : 0
+                            width: 5
+                            height: 5
+                            radius: launcherWin.locked ? 1 : 3
+                            color: launcherWin.dragRemove ? "#ff4060"
+                                : (launcherWin.locked ? mt.accentYellow : mt.accentCyan)
+                        }
+
+                        // Hover-delay charge bar (fills along inner edge while counting down to reveal "+")
+                        Rectangle {
+                            visible: launcherWin.anchorCharge > 0.01 && !launcherWin.addRevealed && !launcherWin.dragging
+                            x: launcherWin.vertical ? 2 : parent.width - 4
+                            y: launcherWin.vertical ? parent.height - 4 : 2
+                            width: launcherWin.vertical ? (parent.width - 4) * launcherWin.anchorCharge : 3
+                            height: launcherWin.vertical ? 3 : (parent.height - 4) * launcherWin.anchorCharge
+                            radius: 1
+                            color: mt.accentCyan
+                        }
+                    }
+
+                    MouseArea {
+                        id: anchorArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        enabled: !launcherWin.editing
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        cursorShape: Qt.PointingHandCursor
+
+                        onContainsMouseChanged: launcherWin.anchorHovered = containsMouse
+
+                        onClicked: mouse => {
+                            if (mouse.button === Qt.RightButton) {
+                                const wasOpen = launcherWin.anchorMenuOpen
+                                launcherWin.closePopups()
+                                launcherWin.anchorMenuOpen = !wasOpen
+                            }
+                        }
+                    }
+
+                    BarTip {
+                        shown: anchorArea.containsMouse && !launcherWin.dragging && !launcherWin.anchorMenuOpen && !launcherWin.editing
+                        pressed: anchorArea.pressed
+                        text: launcherWin.locked
+                            ? "Locked · Right-click for settings"
+                            : "Anchor · Right-click: settings · Hold: show +"
+                        barPosition: launcherWin.position
                     }
                 }
 
-                // Drop-target insertion slot highlight when dragging an app over the Launcher
+                // ===== DYNAMIC "+" ADD / "X" REMOVE FIELD (immediately beside Anchor Strip) =====
+                Item {
+                    id: actionSlot
+                    z: 10
+                    visible: launcherWin.actionSlotVisible
+                    x: launcherWin.vertical ? launcherWin.padAcross : launcherWin.actionStartOffset
+                    y: launcherWin.vertical ? launcherWin.actionStartOffset : launcherWin.padAcross
+                    width: launcherWin.keySize
+                    height: launcherWin.keySize
+                    scale: launcherWin.actionSlotVisible ? (launcherWin.actionSlotIsRemove ? 1.08 : 1.0) : 0.4
+                    opacity: launcherWin.actionSlotVisible ? 1.0 : 0.0
+                    transformOrigin: Item.Center
+
+                    Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack; easing.overshoot: 1.8 } }
+                    Behavior on opacity { NumberAnimation { duration: 120 } }
+
+                    Pill {
+                        anchors.fill: parent
+                        flat: launcherWin.capKeys
+                        cornerRadius: mt.edgy ? 5 : 12
+                        ringWidth: launcherWin.capKeys ? mt.capDotRing : (mt.edgy ? 2 : 5)
+                        pressed: actionArea.pressed && !launcherWin.actionSlotIsRemove
+                        fillColor: launcherWin.actionSlotIsRemove
+                            ? ScrapbookTheme.tapeCoral
+                            : (actionArea.containsMouse
+                                ? (mt.edgy ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.25) : mt.accentMint)
+                                : (mt.edgy ? Qt.darker(mt.hudSurface, 1.1) : mt.chipFill))
+                        ringColorTop: launcherWin.actionSlotIsRemove
+                            ? "#ff3b5c"
+                            : (actionArea.containsMouse ? mt.accentCyan : (mt.edgy ? mt.accentFrame : mt.ringWhite))
+                        ringColorBottom: ringColorTop
+                        shadowDx: 0
+                        shadowDy: mt.edgy ? 2 : 3
+
+                        MaterialIcon {
+                            anchors.centerIn: parent
+                            name: launcherWin.actionSlotIsRemove ? "close" : "add"
+                            size: Math.round(launcherWin.iconSize * 0.72)
+                            weight: 800
+                            color: launcherWin.actionSlotIsRemove ? "#ffffff"
+                                : (mt.edgy ? mt.accentCyan : mt.chipInk)
+                        }
+                    }
+
+                    MouseArea {
+                        id: actionArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        enabled: launcherWin.actionSlotVisible && !launcherWin.actionSlotIsRemove && !launcherWin.editing
+                        cursorShape: Qt.PointingHandCursor
+
+                        onContainsMouseChanged: launcherWin.actionHovered = containsMouse
+
+                        onClicked: {
+                            if (!launcherWin.quickPanel)
+                                return
+                            if (launcherWin.quickPanel.openAppsOn)
+                                launcherWin.quickPanel.openAppsOn(launcherWin.screen)
+                            else if (launcherWin.quickPanel.openLauncher)
+                                launcherWin.quickPanel.openLauncher()
+                        }
+                    }
+
+                    BarTip {
+                        shown: actionArea.containsMouse && !launcherWin.dragging && !launcherWin.actionSlotIsRemove
+                        pressed: actionArea.pressed
+                        text: "Open Apps to drag icons here"
+                        barPosition: launcherWin.position
+                    }
+                }
+
+                // Drop-target insertion slot highlight when dragging an app over this Launcher
                 Rectangle {
                     id: insertSlotIndicator
                     visible: launcherWin.hasInsertGap
@@ -430,7 +1082,7 @@ PanelWindow {
                     border.color: mt.accentCyan
                 }
 
-                // Application Icon Keys
+                // ===== APPLICATION ICON KEYS (with running-app state) =====
                 Repeater {
                     model: launcherWin.apps
 
@@ -438,6 +1090,12 @@ PanelWindow {
                         id: keySlot
                         required property var modelData
                         required property int index
+
+                        readonly property var runInfo: launcherWin.runningInfoForApp(keySlot.modelData)
+                        readonly property bool running: keySlot.runInfo !== null && keySlot.runInfo.count > 0
+                        readonly property bool focused: keySlot.running && keySlot.runInfo.focused === true
+                        readonly property bool allMin: keySlot.running && keySlot.runInfo.minCount === keySlot.runInfo.count
+                        readonly property int winCount: keySlot.runInfo ? keySlot.runInfo.count : 0
 
                         readonly property bool isDragged: launcherWin.dragging && launcherWin.dragIdx === keySlot.index
                         readonly property int vSlot: launcherWin.visualSlotForIndex(keySlot.index)
@@ -465,24 +1123,56 @@ PanelWindow {
                             ? IconCursorService.path(keySlot.modelData.icon, true) : ""
                         readonly property bool noIcon: keySlot.iconPath === "" || keyIcon.status === Image.Error
 
+                        // Multi-window peeking sheets (same visual cue as Dock.qml)
+                        Rectangle {
+                            z: -2
+                            visible: keySlot.winCount > 2 && !keySlot.isDragged
+                            x: -3; y: -2
+                            width: keySlot.width; height: keySlot.height
+                            radius: mt.edgy ? 5 : 12
+                            color: launcherWin.capKeys ? mt.capBody : mt.surface
+                            border.width: 2
+                            border.color: mt.edgy ? mt.accentFrame : mt.line
+                            rotation: -9
+                            antialiasing: true
+                        }
+                        Rectangle {
+                            z: -1
+                            visible: keySlot.winCount > 1 && !keySlot.isDragged
+                            x: 2; y: -3
+                            width: keySlot.width; height: keySlot.height
+                            radius: mt.edgy ? 5 : 12
+                            color: launcherWin.capKeys ? mt.capBody : mt.surface
+                            border.width: 2
+                            border.color: mt.edgy ? mt.accentFrame : mt.line
+                            rotation: 6
+                            antialiasing: true
+                        }
+
                         Pill {
                             id: keyCap
                             anchors.fill: parent
                             flat: launcherWin.capKeys
                             cornerRadius: mt.edgy ? 5 : 12
                             ringWidth: launcherWin.capKeys ? mt.capDotRing : (mt.edgy ? 2 : 5)
-                            pressed: keyArea.pressed && !keySlot.isDragged
+                            pressed: (keyArea.pressed && !keySlot.isDragged) || keySlot.focused
                             fillColor: (keySlot.isDragged && launcherWin.dragRemove)
                                 ? ScrapbookTheme.tapeCoral
-                                : (keyArea.containsMouse ? (mt.edgy ? Qt.lighter(mt.hudSurface, 1.35) : mt.chipFill)
-                                                         : (mt.edgy ? Qt.darker(mt.hudSurface, 1.15) : mt.surface))
+                                : (keySlot.focused
+                                    ? (mt.edgy ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.24) : mt.chipFill)
+                                    : (keyArea.containsMouse
+                                        ? (mt.edgy ? Qt.lighter(mt.hudSurface, 1.35) : mt.chipFill)
+                                        : (mt.edgy ? Qt.darker(mt.hudSurface, 1.15) : mt.surface)))
                             ringColorTop: (keySlot.isDragged && launcherWin.dragRemove)
                                 ? ScrapbookTheme.tapeCoral
-                                : (keyArea.containsMouse ? mt.accentCyan : (mt.edgy ? mt.accentFrame : mt.ringWhite))
+                                : (keySlot.focused ? mt.accentCyan
+                                    : (keySlot.running ? (mt.edgy ? mt.accentYellow : mt.accentMint)
+                                        : (keyArea.containsMouse ? mt.accentCyan : (mt.edgy ? mt.accentFrame : mt.ringWhite))))
                             ringColorBottom: ringColorTop
                             shadowDx: 0
                             shadowDy: mt.edgy ? 2 : 3
-                            scale: keySlot.isDragged ? (launcherWin.dragRemove ? 0.85 : 1.08)
+                            opacity: (keySlot.isDragged && launcherWin.dragRemove) ? 0.55 : 1.0
+                            scale: keySlot.isDragged ? (launcherWin.dragRemove ? 0.82 : 1.08)
                                 : (keyArea.containsMouse ? 1.05 : 1.0)
 
                             Behavior on scale {
@@ -496,12 +1186,12 @@ PanelWindow {
                                 height: launcherWin.iconSize
                                 implicitSize: launcherWin.iconSize
                                 asynchronous: true
-                                visible: !keySlot.noIcon && !(keySlot.isDragged && launcherWin.dragRemove)
+                                visible: !keySlot.noIcon
                                 source: keySlot.iconPath
                             }
 
                             Loader {
-                                active: keySlot.noIcon && !(keySlot.isDragged && launcherWin.dragRemove)
+                                active: keySlot.noIcon
                                 anchors.centerIn: parent
                                 width: launcherWin.iconSize
                                 height: launcherWin.iconSize
@@ -510,30 +1200,42 @@ PanelWindow {
                                     name: keySlot.modelData ? keySlot.modelData.name : "App"
                                 }
                             }
+                        }
 
-                            MaterialIcon {
-                                visible: keySlot.isDragged && launcherWin.dragRemove
-                                anchors.centerIn: parent
-                                name: "delete"
-                                size: Math.round(launcherWin.iconSize * 0.72)
-                                color: "#ffffff"
-                            }
+                        // Running indicator diamond (on the outer edge side of the keycap)
+                        DockRunDot {
+                            visible: keySlot.running && !keySlot.isDragged
+                            z: 5
+                            x: launcherWin.position === "left" ? -10
+                                : (launcherWin.position === "right" ? keySlot.width : (keySlot.width - width) / 2)
+                            y: launcherWin.position === "bottom" ? keySlot.height
+                                : (launcherWin.position === "top" ? -10 : (keySlot.height - height) / 2)
+                            capsule: launcherWin.capKeys
+                            mode: !keySlot.running ? "none"
+                                : (keySlot.focused ? "focused" : (keySlot.allMin ? "hidden" : "running"))
                         }
 
                         MouseArea {
                             id: keyArea
                             anchors.fill: parent
                             hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            enabled: !launcherWin.editing
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                             cursorShape: keySlot.isDragged ? Qt.ClosedHandCursor : Qt.PointingHandCursor
 
                             property real pressX: 0
                             property real pressY: 0
                             property bool moved: false
+                            property real wheelAcc: 0
 
                             onPressed: mouse => {
                                 if (mouse.button === Qt.RightButton) {
-                                    LauncherBarService.removeAt(keySlot.index)
+                                    launcherWin.openAppMenu(keySlot.index, keySlot)
+                                    mouse.accepted = true
+                                    return
+                                }
+                                if (mouse.button === Qt.MiddleButton) {
+                                    LauncherBarService.launch(launcherWin.launcherId, keySlot.modelData)
                                     mouse.accepted = true
                                     return
                                 }
@@ -543,28 +1245,19 @@ PanelWindow {
                             }
 
                             onPositionChanged: mouse => {
-                                if (!(mouse.buttons & Qt.LeftButton))
+                                if (!(mouse.buttons & Qt.LeftButton) || launcherWin.locked)
                                     return
                                 const dx = mouse.x - keyArea.pressX
                                 const dy = mouse.y - keyArea.pressY
                                 const inPill = keySlot.mapToItem(pillBox, mouse.x, mouse.y)
                                 const along = launcherWin.vertical ? inPill.y : inPill.x
-                                let acrossOut = 0
-                                if (launcherWin.position === "left")
-                                    acrossOut = inPill.x - pillBox.width
-                                else if (launcherWin.position === "right")
-                                    acrossOut = -inPill.x
-                                else if (launcherWin.position === "top")
-                                    acrossOut = inPill.y - pillBox.height
-                                else
-                                    acrossOut = -inPill.y
 
                                 if (!keyArea.moved && Math.hypot(dx, dy) > 8) {
                                     keyArea.moved = true
                                     launcherWin.startDrag(keySlot.index, along)
                                 }
                                 if (keyArea.moved)
-                                    launcherWin.moveDrag(along, acrossOut)
+                                    launcherWin.moveDrag(along)
                             }
 
                             onReleased: mouse => {
@@ -574,7 +1267,7 @@ PanelWindow {
                                     launcherWin.endDrag()
                                     keyArea.moved = false
                                 } else {
-                                    LauncherBarService.launch(keySlot.modelData)
+                                    launcherWin.activateApp(keySlot.modelData, keySlot.runInfo)
                                 }
                             }
 
@@ -584,82 +1277,232 @@ PanelWindow {
                                     keyArea.moved = false
                                 }
                             }
+
+                            onWheel: wheel => {
+                                if (!keySlot.running || keySlot.winCount < 2)
+                                    return
+                                wheel.accepted = true
+                                keyArea.wheelAcc += wheel.angleDelta.y
+                                if (Math.abs(keyArea.wheelAcc) >= 120) {
+                                    launcherWin.cycleWindows(keySlot.runInfo, keyArea.wheelAcc < 0 ? 1 : -1)
+                                    keyArea.wheelAcc = 0
+                                }
+                            }
                         }
 
                         BarTip {
-                            shown: keyArea.containsMouse && (!launcherWin.dragging || keySlot.isDragged)
+                            shown: keyArea.containsMouse && (!launcherWin.dragging || keySlot.isDragged) && !launcherWin.appMenuOpen
                             pressed: keyArea.pressed && !keySlot.isDragged
                             text: (keySlot.isDragged && launcherWin.dragRemove)
-                                ? "Release to remove " + (keySlot.modelData ? keySlot.modelData.name : "")
-                                : (keySlot.modelData ? keySlot.modelData.name : "")
+                                ? "Release on X to remove " + (keySlot.modelData ? keySlot.modelData.name : "")
+                                : ((keySlot.modelData ? keySlot.modelData.name : "")
+                                    + (keySlot.winCount > 1 ? " (" + keySlot.winCount + ")" : ""))
                             barPosition: launcherWin.position
                         }
                     }
                 }
 
-                // "+" Quick-Add button (opens the Cyberdeck Apps screen so you can drag apps onto the Launcher)
+                // ===== Edit Desktop chrome (placeable along edge, selectable, right-click erasable) =====
+                EditChrome {
+                    id: chrome
+                    widgetId: launcherWin.widgetId
+                    target: pillBox
+                    roomW: launcherWin.screenW
+                    roomH: launcherWin.screenH
+                    screenName: launcherWin.screen ? launcherWin.screen.name : ""
+                    onMoved: launcherWin.commitEdgeMove()
+                    onRemoveRequested: LauncherBarService.removeLauncher(launcherWin.launcherId)
+                }
+
+                // Selected-in-Edit-Desktop or unlocked-desktop edge drag handle
+                MouseArea {
+                    id: deskDrag
+                    z: 14
+                    anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton
+                    enabled: (chrome.selected || EditMode.desktopDragAllowed) && !launcherWin.fullBar
+                    cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                    drag.target: pillBox
+                    drag.axis: launcherWin.vertical ? Drag.YAxis : Drag.XAxis
+                    drag.minimumX: launcherWin.vertical ? launcherWin.edgeFixedX : 0
+                    drag.maximumX: launcherWin.vertical ? launcherWin.edgeFixedX : Math.max(0, launcherWin.screenW - pillBox.width)
+                    drag.minimumY: launcherWin.vertical ? 0 : launcherWin.edgeFixedY
+                    drag.maximumY: launcherWin.vertical ? Math.max(0, launcherWin.screenH - pillBox.height) : launcherWin.edgeFixedY
+                    drag.onActiveChanged: {
+                        chrome.ownDrag = drag.active
+                        if (!drag.active)
+                            launcherWin.commitEdgeMove()
+                    }
+                }
+
+                // ===== Inner-Edge Resize Handle (visible when selected in Edit Desktop) =====
                 Item {
-                    id: addSlot
-                    visible: launcherWin.showAddKey
-                    readonly property real addOffset: launcherWin.slotOffset(launcherWin.visualAppSlots)
-                    x: launcherWin.vertical ? launcherWin.padAcross : addSlot.addOffset
-                    y: launcherWin.vertical ? addSlot.addOffset : launcherWin.padAcross
-                    width: launcherWin.keySize
-                    height: launcherWin.keySize
+                    id: resizeHandle
+                    z: 22
+                    visible: chrome.selected
+                    width: 34
+                    height: 34
+                    x: launcherWin.position === "left" ? pillBox.width + 6 - width / 2
+                        : (launcherWin.position === "right" ? -6 - width / 2 : (pillBox.width - width) / 2)
+                    y: launcherWin.position === "top" ? pillBox.height + 6 - height / 2
+                        : (launcherWin.position === "bottom" ? -6 - height / 2 : (pillBox.height - height) / 2)
 
-                    Behavior on x {
-                        NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
-                    }
-                    Behavior on y {
-                        NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
-                    }
-
-                    Pill {
-                        anchors.fill: parent
-                        flat: launcherWin.capKeys
-                        cornerRadius: mt.edgy ? 5 : 12
-                        ringWidth: launcherWin.capKeys ? mt.capDotRing : (mt.edgy ? 2 : 5)
-                        pressed: addArea.pressed
-                        fillColor: addArea.containsMouse
-                            ? (mt.edgy ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.22) : mt.accentMint)
-                            : (mt.edgy ? Qt.darker(mt.hudSurface, 1.1) : mt.chipFill)
-                        ringColorTop: addArea.containsMouse ? mt.accentCyan : (mt.edgy ? mt.accentFrame : mt.ringWhite)
-                        ringColorBottom: ringColorTop
-                        shadowDx: 0
-                        shadowDy: mt.edgy ? 2 : 3
-
-                        MaterialIcon {
-                            anchors.centerIn: parent
-                            name: "add"
-                            size: Math.round(launcherWin.iconSize * 0.72)
-                            weight: 700
-                            color: mt.edgy ? mt.accentCyan : mt.chipInk
-                        }
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: resizeArea.containsMouse || resizeArea.pressed ? 22 : 18
+                        height: width
+                        radius: 5
+                        rotation: 45
+                        color: mt.accentMint
+                        border.width: 3
+                        border.color: mt.colBorder
+                        antialiasing: true
+                        Behavior on width { NumberAnimation { duration: 120; easing.type: Easing.OutBack; easing.overshoot: 2 } }
                     }
 
                     MouseArea {
-                        id: addArea
+                        id: resizeArea
                         anchors.fill: parent
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (!launcherWin.quickPanel)
+                        preventStealing: true
+                        cursorShape: launcherWin.vertical ? Qt.SizeHorCursor : Qt.SizeVerCursor
+
+                        property point p0
+                        property int startSize: LBM.DEFAULT_ICON_SIZE
+
+                        onPressed: mouse => {
+                            p0 = resizeArea.mapToItem(pillBox.parent, mouse.x, mouse.y)
+                            startSize = launcherWin.iconSize
+                            launcherWin.liveIconSize = startSize
+                            launcherWin.sizing = true
+                        }
+
+                        onPositionChanged: mouse => {
+                            if (!pressed || !launcherWin.sizing)
                                 return
-                            if (launcherWin.quickPanel.openAppsOn)
-                                launcherWin.quickPanel.openAppsOn(launcherWin.screen)
-                            else if (launcherWin.quickPanel.openLauncher)
-                                launcherWin.quickPanel.openLauncher()
+                            const p = resizeArea.mapToItem(pillBox.parent, mouse.x, mouse.y)
+                            let delta = 0
+                            if (launcherWin.position === "left")
+                                delta = p.x - p0.x
+                            else if (launcherWin.position === "right")
+                                delta = p0.x - p.x
+                            else if (launcherWin.position === "top")
+                                delta = p.y - p0.y
+                            else
+                                delta = p0.y - p.y
+                            launcherWin.liveIconSize = Math.round(LBM.clamp(startSize + delta, LBM.MIN_ICON_SIZE, LBM.MAX_ICON_SIZE))
+                        }
+
+                        function finish() {
+                            if (!launcherWin.sizing)
+                                return
+                            const nextSz = launcherWin.liveIconSize
+                            launcherWin.sizing = false
+                            LauncherBarService.updateLauncher(launcherWin.launcherId, { iconSize: nextSz }, true)
+                        }
+
+                        onReleased: finish()
+                        onCanceled: finish()
+                    }
+                }
+            }
+
+            // ===== Quick Alignment Toolbar (visible when selected in Edit Desktop) =====
+            Pill {
+                id: alignToolbar
+                z: 30
+                visible: chrome.selected && launcherWin.rec !== null
+                cornerRadius: mt.edgy ? 6 : 12
+                ringWidth: 3
+                fillColor: mt.edgy ? mt.hudSurface : mt.surface
+                ringColorTop: mt.accentMint
+                ringColorBottom: mt.accentCyan
+                width: alignRow.implicitWidth + 18
+                height: 36
+
+                x: {
+                    if (launcherWin.position === "left")
+                        return Math.min(launcherWin.screenW - width - 8, pillBox.x + pillBox.width + 26)
+                    if (launcherWin.position === "right")
+                        return Math.max(8, pillBox.x - width - 26)
+                    return LBM.clamp(pillBox.x + (pillBox.width - width) / 2, 8, Math.max(8, launcherWin.screenW - width - 8))
+                }
+                y: {
+                    if (launcherWin.position === "top")
+                        return Math.min(launcherWin.screenH - height - 8, pillBox.y + pillBox.height + 26)
+                    if (launcherWin.position === "bottom")
+                        return Math.max(8, pillBox.y - height - 26)
+                    return LBM.clamp(pillBox.y + (pillBox.height - height) / 2, 8, Math.max(8, launcherWin.screenH - height - 8))
+                }
+
+                Row {
+                    id: alignRow
+                    anchors.centerIn: parent
+                    spacing: 4
+
+                    Repeater {
+                        model: [
+                            { id: "top", label: "U" },
+                            { id: "bottom", label: "D" },
+                            { id: "left", label: "L" },
+                            { id: "right", label: "R" }
+                        ]
+                        delegate: Rectangle {
+                            required property var modelData
+                            readonly property bool active: launcherWin.position === modelData.id
+                            width: 26
+                            height: 24
+                            radius: mt.edgy ? 4 : 8
+                            color: active ? mt.accentCyan : (aBtn.containsMouse ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.2) : "transparent")
+                            border.width: 1
+                            border.color: active ? mt.line : mt.surfaceDivider
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: modelData.label
+                                color: active ? mt.colBorder : mt.ink
+                                font.family: mt.fontFamily
+                                font.pixelSize: 11
+                                font.weight: Font.ExtraBold
+                            }
+                            MouseArea {
+                                id: aBtn
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: LauncherBarService.updateLauncher(launcherWin.launcherId, { position: modelData.id, edgeOffset: -1 }, true)
+                            }
                         }
                     }
+                }
+            }
 
-                    BarTip {
-                        shown: addArea.containsMouse && !launcherWin.dragging
-                        pressed: addArea.pressed
-                        text: launcherWin.appCount === 0
-                            ? "Launcher: click to open Apps and drag icons here"
-                            : "Drag apps from Apps launcher or file manager"
-                        barPosition: launcherWin.position
-                    }
+            // ===== Popups Overlay =====
+            Item {
+                id: overlay
+                anchors.fill: parent
+
+                LauncherAnchorMenu {
+                    id: anchorMenu
+                    launcherId: launcherWin.launcherId
+                    rec: launcherWin.rec
+                    position: launcherWin.position
+                    dockPill: pillBox
+                    anchorX: pillBox.x + anchorStrip.width / 2
+                    anchorY: pillBox.y + anchorStrip.height / 2
+                    open: launcherWin.anchorMenuOpen && !launcherWin.editing
+                    onCloseRequested: launcherWin.anchorMenuOpen = false
+                }
+
+                DockMenu {
+                    id: appMenu
+                    position: launcherWin.position
+                    dockPill: pillBox
+                    anchorX: launcherWin.appMenuAnchorX
+                    anchorY: launcherWin.appMenuAnchorY
+                    open: launcherWin.appMenuOpen && !launcherWin.editing
+                    rows: launcherWin.appMenuRows
+                    onPicked: id => launcherWin.appMenuPicked(id)
                 }
             }
         }

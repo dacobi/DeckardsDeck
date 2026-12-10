@@ -671,8 +671,9 @@ ShellRoot {
         }
     }
 
-    // The Launcher bar (modules/sekai/launcherBar/LauncherBar.qml): a screen-edge bar/dock
-    // hybrid whose sole purpose is holding application icons dragged onto it.
+    // The Launcher widgets (modules/sekai/launcherBar/LauncherBar.qml): multi-instance,
+    // edge-docked cyberpunk launcher bars with Anchor Strip right-click settings and
+    // running-app ownership. One window per ID in LauncherBarService.ids.
     FocusGate {
         id: launcherbarGate
         widgetId: "launcherbar"
@@ -683,35 +684,18 @@ ShellRoot {
     Variants {
         id: launcherBars
         model: {
-            const list = []
             if (GameModeService.enabled || !GameModeService.loaded || !SettingsService.loaded || !LauncherBarService.loaded)
-                return list
+                return []
             if (!LauncherBarService.shown && !EditMode.active)
-                return list
-            const every = SettingsService.flag("launcherbar.perMonitor")
-            const saved = SettingsService.get("launcherbar.position")
-            const pos = (saved === "left" || saved === "right" || saved === "top" || saved === "bottom") ? saved : "left"
-            const wantName = SettingsService.get("launcherbar.screen") || LauncherBarService.screenName
-            let only = 0
-            for (let j = 0; j < Quickshell.screens.length; j++) {
-                if (Quickshell.screens[j].name === wantName) {
-                    only = j
-                    break
-                }
-            }
-            for (let i = 0; i < Quickshell.screens.length; i++) {
-                if (!every && i !== only)
-                    continue
-                list.push({ screen: Quickshell.screens[i], position: pos, perMonitor: every })
-            }
-            return list
+                return []
+            return LauncherBarService.ids
         }
         LauncherBar {
             quickPanel: panel
         }
     }
 
-    // Floating icon ghost while dragging an app from the Cyberdeck Apps screen to the Launcher bar.
+    // Floating icon ghost while dragging an app from the Cyberdeck Apps screen or Dock to a Launcher bar.
     LazyLoader {
         active: AppDragService.active
         AppDragGhost {}
@@ -724,21 +708,22 @@ ShellRoot {
         function open(): void { LauncherBarService.setShown(true) }
         function hide(): void { LauncherBarService.setShown(false) }
         function close(): void { LauncherBarService.setShown(false) }
+        function add(): void { LauncherBarService.addLauncher("") }
         function peek(): void {
             for (const lb of launcherBars.instances)
                 lb.peek()
         }
         function position(edge: string): void {
-            if (edge === "left" || edge === "right" || edge === "top" || edge === "bottom")
-                SettingsService.set("launcherbar.position", edge)
+            if ((edge === "left" || edge === "right" || edge === "top" || edge === "bottom") && LauncherBarService.ids.length > 0)
+                LauncherBarService.updateLauncher(LauncherBarService.ids[0], { position: edge, edgeOffset: -1 }, true)
         }
         function style(name: string): void {
-            if (name === "float" || name === "bar" || name === "capsule" || name === "transparent")
-                SettingsService.set("launcherbar.style", name)
+            if ((name === "float" || name === "bar" || name === "capsule" || name === "transparent") && LauncherBarService.ids.length > 0)
+                LauncherBarService.updateLauncher(LauncherBarService.ids[0], { style: name }, true)
         }
         function hidemode(mode: string): void {
-            if (mode === "off" || mode === "auto" || mode === "reserve")
-                SettingsService.set("launcherbar.hideMode", mode)
+            if ((mode === "off" || mode === "auto" || mode === "smart") && LauncherBarService.ids.length > 0)
+                LauncherBarService.updateLauncher(LauncherBarService.ids[0], { hideMode: mode }, true)
         }
         function clear(): void { LauncherBarService.clear() }
     }

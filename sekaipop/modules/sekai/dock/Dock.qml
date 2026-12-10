@@ -444,7 +444,7 @@ PanelWindow {
     function refreshAutoSlots() {
         const live = []
         for (const cls in dockWindow.runningByClass) {
-            if (!dockWindow.pinnedClasses.includes(cls))
+            if (!dockWindow.pinnedClasses.includes(cls) && !LauncherBarService.ownsRunningClass(cls))
                 live.push(cls)
         }
         const prev = dockWindow.autoSlots
@@ -468,6 +468,11 @@ PanelWindow {
 
     onRunningByClassChanged: dockWindow.refreshAutoSlots()
     onPinnedClassesChanged: dockWindow.refreshAutoSlots()
+
+    Connections {
+        target: LauncherBarService
+        function onOwnershipRevChanged() { dockWindow.refreshAutoSlots() }
+    }
 
     // The player at the end of the dock (the bar has its own MediaSource too —
     // cheap enough not to bother sharing).
@@ -1872,6 +1877,7 @@ PanelWindow {
                 property real pressAlong: 0
                 property int pressButton: 0
                 property bool dragOk: false
+                property bool handoffActive: false
                 property real wheelAcc: 0
                 // Which part of the long media pill the press started on.
                 property string pressZone: ""
@@ -1902,8 +1908,38 @@ PanelWindow {
                     if (hit.pressed && hit.pressButton === Qt.LeftButton) {
                         if (!dockWindow.dragging && hit.dragOk && Math.abs(a - hit.pressAlong) > 8)
                             dockWindow.startDrag(hit.pressIdx)
-                        if (dockWindow.dragging)
-                            dockWindow.dragMove(a, hit.outOf(mouse.x, mouse.y))
+                        if (dockWindow.dragging) {
+                            const outDist = hit.outOf(mouse.x, mouse.y)
+                            dockWindow.dragMove(a, outDist)
+                            const dragRow = dockWindow.rowItems[dockWindow.dragIdx]
+                            const scrName = dockWindow.screen ? dockWindow.screen.name : ""
+                            const canHandoff = dragRow && dragRow.kind === "app"
+                                && LauncherBarService.shown && LauncherBarService.countOn(scrName) > 0
+                            if (canHandoff && outDist > 32) {
+                                const sp = AppDragService.toScreenPoint(hit, mouse.x, mouse.y)
+                                if (!hit.handoffActive) {
+                                    hit.handoffActive = AppDragService.startDrag({
+                                        id: dragRow.class,
+                                        wmClass: dragRow.class,
+                                        name: dragRow.displayName,
+                                        icon: dragRow.iconName,
+                                        exec: ""
+                                    }, scrName, sp.x, sp.y, "dock")
+                                } else {
+                                    AppDragService.updateDrag(sp.x, sp.y)
+                                }
+                                if (AppDragService.overLauncher || AppDragService.overLocked)
+                                    dockWindow.dragRemove = false
+                            } else if (hit.handoffActive && outDist <= 20) {
+                                AppDragService.cancelDrag()
+                                hit.handoffActive = false
+                            } else if (hit.handoffActive) {
+                                const sp = AppDragService.toScreenPoint(hit, mouse.x, mouse.y)
+                                AppDragService.updateDrag(sp.x, sp.y)
+                                if (AppDragService.overLauncher || AppDragService.overLocked)
+                                    dockWindow.dragRemove = false
+                            }
+                        }
                     } else {
                         dockWindow.hoverIdx = dockWindow.indexAt(a)
                     }
@@ -1933,6 +1969,20 @@ PanelWindow {
                 }
 
                 onReleased: (mouse) => {
+                    if (hit.handoffActive) {
+                        hit.handoffActive = false
+                        const droppedOnLauncher = AppDragService.endDrag()
+                        if (droppedOnLauncher) {
+                            dockWindow.dragging = false
+                            dockWindow.dragIdx = -1
+                            dockWindow.dragTarget = -1
+                            dockWindow.dragRemove = false
+                            dockWindow.dragFolderRow = -1
+                            hit.pressIdx = -1
+                            dockWindow.hoverIdx = -1
+                            return
+                        }
+                    }
                     if (dockWindow.dragging) {
                         dockWindow.endDrag()
                         hit.pressIdx = -1
@@ -1967,6 +2017,13 @@ PanelWindow {
                         }
                     }
                     hit.pressIdx = -1
+                }
+
+                onCanceled: {
+                    if (hit.handoffActive) {
+                        hit.handoffActive = false
+                        AppDragService.cancelDrag()
+                    }
                 }
 
                 // Wheel notches add up here (a touchpad sends many small ones). Over

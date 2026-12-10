@@ -5,6 +5,7 @@ import Quickshell.Io
 import Quickshell.Hyprland
 import qs.modules.common
 import "../modules/common/functions/ShelfDragMath.js" as SDM
+import "../modules/common/functions/LauncherBarMath.js" as LBM
 
 // Edit Desktop's state — one singleton, so every window that has to take
 // part (the wallpaper, the clock and to-do widgets, the shelf, the
@@ -356,7 +357,9 @@ Singleton {
         if (id === "lyrics")
             return LyricsService.shown
         if (id === "launcherbar")
-            return LauncherBarService.shown
+            return LauncherBarService.shown && LauncherBarService.count > 0
+        if (id.indexOf("launcherbar:") === 0)
+            return LauncherBarService.shown && LauncherBarService.rec(id.slice(12)) !== null
         if (id === "todo")
             return TodoService.shown
         if (id === "notes")
@@ -393,8 +396,13 @@ Singleton {
             return root.homeScreen(PaletteService.screenName) === root.screenName
         if (id === "lyrics")
             return root.homeScreen(LyricsService.screenName) === root.screenName
+        // The shelf's Launcher tile is a factory button like Image: clicking or dragging it adds another Launcher.
         if (id === "launcherbar")
-            return SettingsService.flag("launcherbar.perMonitor") || root.homeScreen(LauncherBarService.screenName) === root.screenName
+            return false
+        if (id.indexOf("launcherbar:") === 0) {
+            const r = LauncherBarService.rec(id.slice(12))
+            return r !== null && root.homeScreen(r.screen) === root.screenName
+        }
         if (id === "visualizer")
             return root.homeScreen(VisualizerService.screenName) === root.screenName
         // The shelf's Image tile is a button, not a widget: it is never "placed".
@@ -467,11 +475,7 @@ Singleton {
             }
             LyricsService.setShown(true)
         } else if (id === "launcherbar") {
-            if (here !== "") {
-                LauncherBarService.screenName = here
-                SettingsService.set("launcherbar.screen", here)
-            }
-            LauncherBarService.setShown(true)
+            LauncherBarService.addLauncher(here)
         } else if (id === "visualizer") {
             if (here !== "" && root.homeScreen(VisualizerService.screenName) !== here) {
                 VisualizerService.posX = -1
@@ -534,6 +538,8 @@ Singleton {
             LyricsService.setShown(false)
         else if (id === "launcherbar")
             LauncherBarService.setShown(false)
+        else if (id.indexOf("launcherbar:") === 0)
+            LauncherBarService.removeLauncher(id.slice(12))
         else if (id === "todo")
             TodoService.setShown(false)
         else if (id === "notes")
@@ -602,6 +608,12 @@ Singleton {
         if (id === "image") {
             ImageService.setShown(true)
             ImageService.addEmpty(here, cx * ui, cy * ui)
+            return
+        }
+        // The Launcher tile adds a new Launcher snapped to the nearest screen edge at the drop position.
+        if (id === "launcherbar") {
+            const edge = LBM.nearestEdge(cx, cy, roomW, roomH)
+            LauncherBarService.addLauncher(here, edge.position, edge.edgeOffset, ui)
             return
         }
         const size = root.previewSizes[id] ?? ({ w: 0, h: 0 })

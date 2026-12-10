@@ -3,38 +3,180 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.modules.common
+import "../modules/common/functions/LauncherBarMath.js" as LBM
 
-// State for the "Launcher" screen-edge bar/dock hybrid widget (LauncherBar.qml).
-// Holds the list of application icons dragged onto it, in order, and persists
-// them to ~/.local/state/sekaipop/launcher-bar.json (scripts/state/launcherbar-state.sh).
-//
-// Each entry in `apps` is:
-//   { id: "kitty", name: "Kitty", icon: "kitty", exec: "kitty" }
+// State for the multi-instance "Launcher" screen-edge widget (LauncherBar.qml).
+// Holds any number of independently configured Launcher bars (alignment, size,
+// hiding mode, always-on-top, lock, hover delay, and pinned apps), persists them
+// to ~/.local/state/sekaipop/launcher-bar.json (scripts/state/launcherbar-state.sh),
+// and tracks running-app ownership so apps belonging to a Launcher show their open
+// state in the Launcher rather than in the Dock's unpinned open-app section.
 Singleton {
     id: root
 
     property bool loaded: false
     property bool shown: false
+
+    // Multi-instance records (same pattern as ImageService.qml):
+    // `ids` is only reassigned on structural add/remove so Variants keeps live windows.
+    property var items: []
+    property var byId: ({})
+    property var ids: []
+    readonly property int count: root.items.length
+
+    // Bumped whenever apps, shown state, or launch claims change so Dock.qml
+    // refreshes its unpinned open-app slots immediately.
+    property int ownershipRev: 0
+
+    // Maps normalized window/app class key -> launcherId when an app is launched
+    // from a specific Launcher (breaks ties when the same app lives in 2+ Launchers).
+    property var launchClaims: ({})
+
+    // True a moment after startup load completes so newly added launchers pop in.
+    property bool settled: false
+    Timer {
+        interval: 1500
+        running: root.loaded
+        onTriggered: root.settled = true
+    }
+
+    // Legacy convenience properties (kept for compatibility with settings/scripts).
     property string screenName: ""
     property real posX: -1
     property real posY: -1
     property real posScale: 0
-
-    // [{ id, name, icon, exec }]
-    property var apps: []
+    readonly property var apps: {
+        const out = []
+        for (const r of root.items) {
+            if (r && Array.isArray(r.apps)) {
+                for (const a of r.apps)
+                    out.push(a)
+            }
+        }
+        return out
+    }
 
     readonly property string script: Directories.script("state/launcherbar-state.sh")
 
-    function copy(list) {
-        return JSON.parse(JSON.stringify(list || []))
+    function copy(v) {
+        return JSON.parse(JSON.stringify(v))
     }
 
+    function rec(id) {
+        return root.byId[id] ?? null
+    }
+
+    function commit(list, structural) {
+        const map = {}
+        for (const r of list)
+            map[r.id] = r
+        root.items = list
+        root.byId = map
+        if (structural)
+            root.ids = list.map(r => r.id)
+        root.ownershipRev++
+    }
+
+    function countOn(screenName) {
+        let n = 0
+        for (const r of root.items) {
+            if (EditMode.homeScreen(r.screen) === screenName)
+                n++
+        }
+        return n
+    }
+
+    // ===== visibility & instance lifecycle =====
     function setShown(value) {
-        root.shown = value === true
+        const next = value === true
+        if (next && root.loaded && root.items.length === 0) {
+            root.addLauncher("")
+            return
+        }
+        root.shown = next
+        root.ownershipRev++
         root.persist()
     }
 
+    // Ensure at least one launcher exists and is shown on `screenName` (e.g. on drag start).
+    function ensureOne(screenName) {
+        if (!root.loaded)
+            return ""
+        const home = EditMode.homeScreen(typeof screenName === "string" ? screenName : "")
+        if (root.items.length === 0)
+            return root.addLauncher(home)
+        if (!root.shown) {
+            root.shown = true
+            root.ownershipRev++
+            root.persist()
+        }
+        return root.items[0].id
+    }
+
+    function addLauncher(screenName, position, edgeOffset, scale) {
+        if (!root.loaded)
+            return ""
+        const home = EditMode.homeScreen(typeof screenName === "string" ? screenName : "")
+        const autoPlace = LBM.pickNewPlacement(root.items, home)
+        const pos = (typeof position === "string" && LBM.POSITIONS.indexOf(position) >= 0)
+            ? position : autoPlace.position
+        const off = (typeof edgeOffset === "number" && isFinite(edgeOffset))
+            ? edgeOffset : autoPlace.edgeOffset
+        const sc = (typeof scale === "number" && scale > 0) ? scale : 0
+        const rec = LBM.normalize({
+            id: LBM.newId(),
+            screen: home,
+            position: pos,
+            edgeOffset: off,
+            scale: sc
+        })
+        if (!rec)
+            return ""
+        root.shown = true
+        root.commit(root.items.concat([rec]), true)
+        root.saveNow()
+        if (EditMode.active)
+            EditMode.select("launcherbar:" + rec.id)
+        return rec.id
+    }
+
+    function removeLauncher(id) {
+        if (!root.byId[id])
+            return false
+        if (EditMode.editTarget === "launcherbar:" + id)
+            EditMode.select("")
+        const next = root.items.filter(r => r.id !== id)
+        // Drop launch claims belonging to the deleted launcher.
+        const nextClaims = {}
+        for (const k in root.launchClaims) {
+            if (root.launchClaims[k] !== id)
+                nextClaims[k] = root.launchClaims[k]
+        }
+        root.launchClaims = nextClaims
+        if (next.length === 0)
+            root.shown = false
+        root.commit(next, true)
+        root.saveNow()
+        return true
+    }
+
+    function updateLauncher(id, patch, now) {
+        const old = root.byId[id]
+        if (!old || !patch || typeof patch !== "object")
+            return false
+        const next = LBM.normalize(Object.assign({}, old, patch, { id: id }))
+        if (!next)
+            return false
+        root.commit(root.items.map(r => r.id === id ? next : r), false)
+        if (now === true)
+            root.saveNow()
+        else
+            root.persist()
+        return true
+    }
+
     function setPosition(x, y, screen, scale) {
+        // Legacy compatibility wrapper
         if (!root.loaded)
             return
         root.posX = x
@@ -43,104 +185,180 @@ Singleton {
             root.posScale = scale
         if (typeof screen === "string" && screen !== "")
             root.screenName = screen
-        saveTimer.stop()
-        saver.save(root.snapshot())
+        root.saveNow()
     }
 
-    function indexOfApp(id) {
-        if (!id)
-            return -1
-        const key = String(id).toLowerCase()
-        return root.apps.findIndex(a => String(a.id || "").toLowerCase() === key)
-    }
-
-    function hasApp(id) {
-        return root.indexOfApp(id) >= 0
-    }
-
-    function addApp(raw, at) {
+    // ===== per-launcher app management =====
+    function resolveWmClass(raw) {
         if (!raw)
-            return false
-        const id = String(raw.id || raw.class || raw.name || "").trim()
-        const name = String(raw.name || id || "App").trim()
-        const icon = String(raw.icon || raw.iconName || "").trim()
-        const exec = String(raw.exec || "").trim()
-        if (id === "" && name === "")
-            return false
-        const normId = id !== "" ? id : name.toLowerCase().replace(/\s+/g, "-")
-        const existingIdx = root.indexOfApp(normId)
-        const next = root.copy(root.apps)
-        const item = {
-            id: normId,
-            name: name,
-            icon: icon,
-            exec: exec
+            return ""
+        const explicit = String(raw.wmClass || raw.class || "").trim()
+        if (explicit !== "")
+            return explicit
+        const id = String(raw.id || "").trim()
+        const name = String(raw.name || "").trim()
+        const entries = DesktopEntries.applications ? DesktopEntries.applications.values : []
+        const key = LBM.normClassKey(id)
+        const nameKey = LBM.normClassKey(name)
+        for (let i = 0; i < entries.length; i++) {
+            const e = entries[i]
+            if (!e)
+                continue
+            if ((key !== "" && LBM.normClassKey(e.id) === key)
+                    || (nameKey !== "" && LBM.normClassKey(e.name) === nameKey)) {
+                if (e.startupClass && String(e.startupClass).trim() !== "")
+                    return String(e.startupClass).trim()
+                return String(e.id || id).replace(/\.desktop$/i, "")
+            }
         }
+        return id
+    }
+
+    function indexOfApp(launcherId, appId) {
+        const r = root.byId[launcherId]
+        if (!r || !appId)
+            return -1
+        const key = LBM.normClassKey(appId)
+        return r.apps.findIndex(a => LBM.normClassKey(a.id) === key
+            || (a.wmClass && LBM.normClassKey(a.wmClass) === key))
+    }
+
+    function hasApp(launcherId, appId) {
+        return root.indexOfApp(launcherId, appId) >= 0
+    }
+
+    function addApp(launcherId, raw, at) {
+        let targetId = launcherId
+        if (!targetId || !root.byId[targetId]) {
+            if (root.items.length === 0)
+                targetId = root.addLauncher("")
+            else
+                targetId = root.items[0].id
+        }
+        const r = root.byId[targetId]
+        if (!r || !raw || r.locked)
+            return false
+        const norm = LBM.normalizeApp(Object.assign({}, raw, {
+            wmClass: root.resolveWmClass(raw)
+        }))
+        if (!norm)
+            return false
+        const existingIdx = root.indexOfApp(targetId, norm.id)
+        const nextApps = root.copy(r.apps)
         if (existingIdx >= 0) {
-            next.splice(existingIdx, 1)
-            let target = (at === undefined || at < 0 || at > next.length) ? existingIdx : at
+            nextApps.splice(existingIdx, 1)
+            let target = (at === undefined || at < 0 || at > nextApps.length) ? existingIdx : at
             if (at !== undefined && at > existingIdx)
-                target = Math.max(0, Math.min(next.length, at - 1))
-            next.splice(target, 0, item)
+                target = Math.max(0, Math.min(nextApps.length, at - 1))
+            nextApps.splice(target, 0, norm)
         } else {
-            const i = (at === undefined || at < 0 || at > next.length) ? next.length : at
-            next.splice(i, 0, item)
+            const i = (at === undefined || at < 0 || at > nextApps.length) ? nextApps.length : at
+            nextApps.splice(i, 0, norm)
         }
-        root.apps = next
-        root.persist()
-        return true
+        return root.updateLauncher(targetId, { apps: nextApps }, true)
+    }
+
+    function removeAppAt(launcherId, index) {
+        const r = root.byId[launcherId]
+        if (!r || r.locked || index < 0 || index >= r.apps.length)
+            return false
+        const nextApps = root.copy(r.apps)
+        nextApps.splice(index, 1)
+        return root.updateLauncher(launcherId, { apps: nextApps }, true)
     }
 
     function removeAt(index) {
-        if (index < 0 || index >= root.apps.length)
+        if (root.items.length === 0)
             return false
-        const next = root.copy(root.apps)
-        next.splice(index, 1)
-        root.apps = next
-        root.persist()
-        return true
+        return root.removeAppAt(root.items[0].id, index)
     }
 
-    function removeApp(id) {
-        const idx = root.indexOfApp(id)
+    function removeApp(launcherId, appId) {
+        const idx = root.indexOfApp(launcherId, appId)
         if (idx < 0)
             return false
-        return root.removeAt(idx)
+        return root.removeAppAt(launcherId, idx)
+    }
+
+    function moveApp(launcherId, from, to) {
+        const r = root.byId[launcherId]
+        if (!r || r.locked)
+            return false
+        const n = r.apps.length
+        if (from < 0 || from >= n || to < 0 || to >= n || from === to)
+            return false
+        const nextApps = root.copy(r.apps)
+        const item = nextApps.splice(from, 1)[0]
+        nextApps.splice(to, 0, item)
+        return root.updateLauncher(launcherId, { apps: nextApps }, true)
     }
 
     function move(from, to) {
-        const n = root.apps.length
-        if (from < 0 || from >= n || to < 0 || to >= n || from === to)
+        if (root.items.length === 0)
             return false
-        const next = root.copy(root.apps)
-        const item = next.splice(from, 1)[0]
-        next.splice(to, 0, item)
-        root.apps = next
-        root.persist()
-        return true
+        return root.moveApp(root.items[0].id, from, to)
+    }
+
+    function clearApps(launcherId) {
+        if (!launcherId) {
+            // Clear all launchers
+            let changed = false
+            const next = root.items.map(r => {
+                if (r.apps.length > 0) {
+                    changed = true
+                    return LBM.normalize(Object.assign({}, r, { apps: [] }))
+                }
+                return r
+            })
+            if (changed) {
+                root.commit(next, false)
+                root.saveNow()
+            }
+            return
+        }
+        const r = root.byId[launcherId]
+        if (!r || r.apps.length === 0)
+            return
+        root.updateLauncher(launcherId, { apps: [] }, true)
     }
 
     function clear() {
-        if (root.apps.length === 0)
-            return
-        root.apps = []
-        root.persist()
+        root.clearApps("")
     }
 
-    // Launch an app entry from the Launcher bar.
-    function launch(item) {
+    // ===== launching & running-app ownership =====
+    function claimLaunch(launcherId, item) {
+        if (!launcherId || !item)
+            return
+        const next = Object.assign({}, root.launchClaims)
+        const toks = LBM.appTokens(item)
+        for (let i = 0; i < toks.length; i++) {
+            if (toks[i].length >= 2)
+                next[toks[i]] = launcherId
+        }
+        root.launchClaims = next
+        root.ownershipRev++
+    }
+
+    // Launch an app entry from a specific Launcher bar.
+    function launch(launcherId, item) {
+        // Support legacy 1-arg signature launch(item)
+        if (typeof launcherId === "object" && item === undefined) {
+            item = launcherId
+            launcherId = root.items.length > 0 ? root.items[0].id : ""
+        }
         if (!item)
             return
-        const id = String(item.id || "").toLowerCase()
-        const name = String(item.name || "").toLowerCase()
+        root.claimLaunch(launcherId, item)
+        const id = LBM.normClassKey(item.id)
+        const name = LBM.normClassKey(item.name)
         const entries = DesktopEntries.applications ? DesktopEntries.applications.values : []
         for (let i = 0; i < entries.length; i++) {
             const e = entries[i]
             if (!e)
                 continue
-            if ((e.id && String(e.id).toLowerCase() === id)
-                    || (e.id && String(e.id).toLowerCase() === id + ".desktop")
-                    || (e.name && String(e.name).toLowerCase() === name)) {
+            if ((id !== "" && LBM.normClassKey(e.id) === id)
+                    || (name !== "" && LBM.normClassKey(e.name) === name)) {
                 e.execute()
                 return
             }
@@ -153,11 +371,77 @@ Singleton {
             Quickshell.execDetached(["gtk-launch", String(item.id)])
     }
 
-    // Handle external Wayland drops (.desktop files, URLs, or app names).
-    property int pendingDropAt: -1
+    function resolvedDesktopIdForClass(cls) {
+        if (!cls)
+            return ""
+        try {
+            const e = DesktopEntries.heuristicLookup(cls)
+            if (e && e.id)
+                return String(e.id).replace(/\.desktop$/i, "")
+        } catch (err) {}
+        return ""
+    }
 
-    function addDrop(drop, atIndex) {
-        if (!drop)
+    // Returns the ID of the active Launcher that owns running window class `cls`,
+    // or "" if no active Launcher contains a matching app (so Dock handles it normally).
+    function ownerLauncherForClass(cls) {
+        if (!cls || !root.shown || GameModeService.enabled || root.items.length === 0)
+            return ""
+        const desktopId = root.resolvedDesktopIdForClass(cls)
+        const winToks = LBM.classTokens(cls)
+        if (desktopId !== "") {
+            for (const t of LBM.classTokens(desktopId)) {
+                if (winToks.indexOf(t) < 0)
+                    winToks.push(t)
+            }
+        }
+        // 1. Honor explicit launch claim first (important when same app is in 2+ launchers).
+        for (let i = 0; i < winToks.length; i++) {
+            const claimedId = root.launchClaims[winToks[i]]
+            if (claimedId && root.byId[claimedId]) {
+                const rec = root.byId[claimedId]
+                for (let j = 0; j < rec.apps.length; j++) {
+                    if (LBM.matchesApp(cls, rec.apps[j], desktopId))
+                        return claimedId
+                }
+            }
+        }
+        // 2. Otherwise match the first active Launcher containing this app.
+        for (let i = 0; i < root.items.length; i++) {
+            const rec = root.items[i]
+            if (!rec || !Array.isArray(rec.apps))
+                continue
+            for (let j = 0; j < rec.apps.length; j++) {
+                if (LBM.matchesApp(cls, rec.apps[j], desktopId))
+                    return rec.id
+            }
+        }
+        return ""
+    }
+
+    // Consumed by Dock.qml to suppress open-app icons owned by an active Launcher.
+    function ownsRunningClass(cls) {
+        const rev = root.ownershipRev
+        return root.ownerLauncherForClass(cls) !== ""
+    }
+
+    function matchesWindowClass(cls, app) {
+        const desktopId = root.resolvedDesktopIdForClass(cls)
+        return LBM.matchesApp(cls, app, desktopId)
+    }
+
+    // ===== external Wayland drops =====
+    property var dropQueue: []
+
+    function addDrop(launcherId, drop, atIndex) {
+        // Legacy 2-arg fallback: addDrop(drop, atIndex)
+        if (typeof launcherId !== "string") {
+            atIndex = drop
+            drop = launcherId
+            launcherId = root.items.length > 0 ? root.items[0].id : ""
+        }
+        const rec = root.byId[launcherId]
+        if (!rec || rec.locked || !drop)
             return
         const urls = []
         if (drop.urls && drop.urls.length > 0) {
@@ -175,7 +459,7 @@ Singleton {
 
         const filePaths = []
         const entries = DesktopEntries.applications ? DesktopEntries.applications.values : []
-        let insertAt = (atIndex === undefined || atIndex < 0) ? root.apps.length : atIndex
+        let insertAt = (atIndex === undefined || atIndex < 0) ? rec.apps.length : atIndex
 
         for (const rawUrl of urls) {
             const clean = decodeURIComponent(String(rawUrl).replace(/^file:\/\//, "")).trim()
@@ -193,11 +477,14 @@ Singleton {
                 }
             }
             if (matched) {
-                root.addApp({
+                root.addApp(launcherId, {
                     id: String(matched.id || base).replace(/\.desktop$/i, ""),
                     name: matched.name || base,
                     icon: matched.icon || "",
-                    exec: ""
+                    exec: "",
+                    wmClass: (matched.startupClass && String(matched.startupClass).trim() !== "")
+                        ? String(matched.startupClass).trim()
+                        : String(matched.id || base).replace(/\.desktop$/i, "")
                 }, insertAt)
                 insertAt++
             } else {
@@ -205,71 +492,80 @@ Singleton {
             }
         }
 
-        if (filePaths.length > 0 && !desktopParser.running) {
-            root.pendingDropAt = insertAt
-            desktopParser.command = ["sh", root.script, "parse-desktop"].concat(filePaths)
-            desktopParser.running = true
+        if (filePaths.length > 0) {
+            root.dropQueue = root.dropQueue.concat([{
+                launcherId: launcherId,
+                at: insertAt,
+                files: filePaths
+            }])
+            root.pumpDropQueue()
         }
+    }
+
+    function pumpDropQueue() {
+        if (desktopParser.running || root.dropQueue.length === 0)
+            return
+        const job = root.dropQueue[0]
+        root.dropQueue = root.dropQueue.slice(1)
+        desktopParser.job = job
+        desktopParser.command = ["sh", root.script, "parse-desktop"].concat(job.files)
+        desktopParser.running = true
     }
 
     Process {
         id: desktopParser
+        property var job: null
         stdout: StdioCollector {
             onStreamFinished: {
-                let at = root.pendingDropAt < 0 ? root.apps.length : root.pendingDropAt
+                const j = desktopParser.job
+                if (!j)
+                    return
+                const rec = root.byId[j.launcherId]
+                let at = j.at < 0 ? (rec ? rec.apps.length : 0) : j.at
                 for (const line of text.split("\n")) {
                     if (!line)
                         continue
                     const parts = line.split("\t")
                     if (parts.length >= 2) {
-                        root.addApp({
+                        root.addApp(j.launcherId, {
                             id: parts[0],
                             name: parts[1],
                             icon: parts[2] || "",
-                            exec: parts[3] || ""
+                            exec: parts[3] || "",
+                            wmClass: parts[0]
                         }, at)
                         at++
                     }
                 }
             }
         }
+        onExited: root.pumpDropQueue()
     }
 
     // ===== persistence =====
     function snapshot() {
         return JSON.stringify({
-            x: root.posX,
-            y: root.posY,
-            scale: root.posScale,
-            screen: root.screenName,
+            version: 2,
             shown: root.shown,
-            apps: root.apps
+            items: root.items
         })
     }
 
     function restore(text) {
         try {
-            const s = JSON.parse(text)
-            if (typeof s.x === "number")
-                root.posX = s.x
-            if (typeof s.y === "number")
-                root.posY = s.y
-            if (typeof s.scale === "number" && s.scale > 0)
-                root.posScale = s.scale
-            if (typeof s.screen === "string")
-                root.screenName = s.screen
-            if (typeof s.shown === "boolean")
-                root.shown = s.shown
-            if (Array.isArray(s.apps)) {
-                root.apps = s.apps.filter(a => a && (a.id || a.name)).map(a => ({
-                    id: String(a.id || a.name),
-                    name: String(a.name || a.id),
-                    icon: String(a.icon || ""),
-                    exec: String(a.exec || "")
-                }))
+            const parsed = JSON.parse(text)
+            const fb = {
+                screen: SettingsService.get("launcherbar.screen") || "",
+                position: SettingsService.get("launcherbar.position") || "left",
+                style: SettingsService.get("launcherbar.style") || "float",
+                hideMode: SettingsService.get("launcherbar.hideMode") || "off",
+                iconSize: SettingsService.get("launcherbar.iconSize") || LBM.DEFAULT_ICON_SIZE
             }
+            const state = LBM.migrateState(parsed, fb)
+            root.shown = state.shown && state.items.length > 0
+            root.commit(state.items, true)
         } catch (e) {
-            // No file yet or unreadable: keep defaults.
+            // No file yet or unreadable: start empty.
         }
         root.loaded = true
     }
@@ -285,6 +581,13 @@ Singleton {
     function persist() {
         if (root.loaded)
             saveTimer.restart()
+    }
+
+    function saveNow() {
+        if (!root.loaded)
+            return
+        saveTimer.stop()
+        saver.save(root.snapshot())
     }
 
     Timer {

@@ -60,7 +60,9 @@ PanelWindow {
             cornerRadius: mt.edgy ? 6 : 16
             ringWidth: mt.edgy ? 2 : 5
             fillColor: mt.edgy ? mt.hudSurface : mt.surface
-            ringColorTop: AppDragService.overLauncher ? mt.accentCyan : (mt.edgy ? mt.accentYellow : mt.accentMint)
+            ringColorTop: AppDragService.overLauncher ? mt.accentCyan
+                : (AppDragService.overLocked ? ScrapbookTheme.tapeCoral
+                    : (mt.edgy ? mt.accentYellow : mt.accentMint))
             ringColorBottom: ringColorTop
             shadowDx: 0
             shadowDy: 4
@@ -87,23 +89,29 @@ PanelWindow {
             }
         }
 
-        // "+ Launcher" indicator pill when hovering over the Launcher drop zone
+        // "+ Launcher" / "Locked" indicator pill when hovering over a Launcher drop zone
         Rectangle {
-            visible: AppDragService.overLauncher
+            visible: AppDragService.overLauncher || AppDragService.overLocked
             anchors.horizontalCenter: parent.horizontalCenter
             y: -Math.round(26 * ghostWin.uiScale)
             width: tagLabel.implicitWidth + 16
             height: Math.round(22 * ghostWin.uiScale)
             radius: mt.edgy ? 3 : 11
-            color: mt.edgy ? mt.hudSurface : mt.accentMint
+            color: AppDragService.overLocked
+                ? ScrapbookTheme.tapeCoral
+                : (mt.edgy ? mt.hudSurface : mt.accentMint)
             border.width: 2
-            border.color: mt.edgy ? mt.accentCyan : mt.line
+            border.color: AppDragService.overLocked
+                ? mt.line
+                : (mt.edgy ? mt.accentCyan : mt.line)
 
             Text {
                 id: tagLabel
                 anchors.centerIn: parent
-                text: "+ Launcher"
-                color: mt.edgy ? mt.accentCyan : mt.colBorder
+                text: AppDragService.overLocked ? "Locked" : "+ Launcher"
+                color: AppDragService.overLocked
+                    ? "#ffffff"
+                    : (mt.edgy ? mt.accentCyan : mt.colBorder)
                 font.family: mt.fontFamily
                 font.pixelSize: Math.round(12 * ghostWin.uiScale)
                 font.weight: Font.ExtraBold

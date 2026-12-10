@@ -1,5 +1,6 @@
-// Unit tests for the "Launcher" bar/dock hybrid widget (LauncherBarService.qml,
-// AppDragService.qml, LauncherBar.qml, and shell/settings/preset wiring).
+// Unit tests for the redesigned multi-instance "Launcher" widget
+// (LauncherBarMath.js, LauncherBarService.qml, AppDragService.qml, LauncherBar.qml,
+// LauncherAnchorMenu.qml, Dock.qml handoff & ownership, EditMode, shell, presets, settings).
 "use strict";
 const assert = require("assert");
 const fs = require("fs");
@@ -11,49 +12,75 @@ const read = rel => fs.readFileSync(path.join(top, rel), "utf8");
 let n = 0;
 const ok = (cond, msg) => { assert.ok(cond, msg); n++; };
 
+const mathSrc = read("modules/common/functions/LauncherBarMath.js");
 const svcSrc = read("services/LauncherBarService.qml");
 const dragSrc = read("services/AppDragService.qml");
 const barSrc = read("modules/sekai/launcherBar/LauncherBar.qml");
+const menuSrc = read("modules/sekai/launcherBar/LauncherAnchorMenu.qml");
 const ghostSrc = read("modules/sekai/launcherBar/AppDragGhost.qml");
+const dockSrc = read("modules/sekai/dock/Dock.qml");
 const faceSrc = read("modules/sekai/launcher/LauncherFace.qml");
 const rowSrc = read("modules/sekai/launcher/AppResultRow.qml");
-const settingsSrc = read("services/SettingsService.qml");
 const pageSrc = read("modules/sekai/settings/SettingsPageDesktop.qml");
 const shellSrc = read("shell.qml");
 const editSrc = read("services/EditMode.qml");
 const presetSrc = read("services/PresetWidgets.qml");
 
-// 1. LauncherBarService methods & state
-ok(/^pragma Singleton/.test(svcSrc), "LauncherBarService is a singleton");
-for (const fn of ["setShown", "setPosition", "addApp", "removeAt", "removeApp", "move", "clear", "launch", "addDrop", "snapshot", "restore", "persist"]) {
-    ok(new RegExp("function\\s+" + fn + "\\s*\\(").test(svcSrc), "LauncherBarService defines " + fn + "()");
+// 1. LauncherBarMath pure helpers
+ok(/^\.pragma library/.test(mathSrc), "LauncherBarMath is a QML JS library");
+for (const fn of ["anchorThickness", "normalize", "migrateState", "nearestEdge", "clampEdgeOffset", "matchesApp"]) {
+    ok(new RegExp("function\\s+" + fn + "\\s*\\(").test(mathSrc), "LauncherBarMath defines " + fn + "()");
 }
 
-// 2. AppDragService methods & state
+// 2. LauncherBarService multi-instance methods & running-app ownership
+ok(/^pragma Singleton/.test(svcSrc), "LauncherBarService is a singleton");
+for (const fn of [
+    "setShown", "ensureOne", "addLauncher", "removeLauncher", "updateLauncher",
+    "addApp", "removeAppAt", "removeApp", "moveApp", "clearApps", "launch",
+    "claimLaunch", "ownerLauncherForClass", "ownsRunningClass", "matchesWindowClass",
+    "addDrop", "snapshot", "restore", "persist"
+]) {
+    ok(new RegExp("function\\s+" + fn + "\\s*\\(").test(svcSrc), "LauncherBarService defines " + fn + "()");
+}
+ok(/property var items:/.test(svcSrc) && /property var ids:/.test(svcSrc), "LauncherBarService stores multi-instance items & ids");
+
+// 3. AppDragService multi-target & Dock handoff support
 ok(/^pragma Singleton/.test(dragSrc), "AppDragService is a singleton");
+ok(/property string targetLauncherId:/.test(dragSrc), "AppDragService tracks targetLauncherId");
+ok(/property bool overLocked:/.test(dragSrc), "AppDragService tracks overLocked");
 for (const fn of ["registerTarget", "unregisterTarget", "toScreenPoint", "startDrag", "updateDrag", "endDrag", "cancelDrag"]) {
     ok(new RegExp("function\\s+" + fn + "\\s*\\(").test(dragSrc), "AppDragService defines " + fn + "()");
 }
 
-// 3. LauncherBar UI features (drag reorder, drag off to remove, DropArea, AppDragService target)
+// 4. LauncherBar UI features: 1/3 Anchor Strip, hover-delayed '+', drag-to-'X', running dots, Dock-parity hiding, EditChrome + resize
+ok(/LBM\.anchorThickness\(launcherWin\.pillThickness\)/.test(barSrc), "LauncherBar sizes Anchor Strip to 1/3 bar thickness");
+ok(/id:\s*anchorStrip/.test(barSrc) && /LauncherAnchorMenu/.test(barSrc), "LauncherBar renders cyberpunk Anchor Strip with right-click settings popup");
+ok(/id:\s*addRevealTimer/.test(barSrc) && /interval:\s*launcherWin\.addHoverDelayMs/.test(barSrc), "LauncherBar hides '+' until Anchor Strip hovered for configurable delay");
+ok(/actionSlotIsRemove \? "close" : "add"/.test(barSrc), "LauncherBar transforms '+' into 'X' removal field on drag to Anchor Strip");
+ok(/!launcherWin\.locked/.test(barSrc) && /LauncherBarService\.removeAppAt\(launcherWin\.launcherId, from\)/.test(barSrc), "LauncherBar respects lock and removes via drag-to-X");
+ok(/DockRunDot/.test(barSrc) && /runningInfoForApp/.test(barSrc) && /LauncherBarService\.ownerLauncherForClass/.test(barSrc), "LauncherBar displays running-app indicators & controls for owned apps");
+ok(/DockService\.hold\(/.test(barSrc) && /DockService\.covers\(/.test(barSrc), "LauncherBar supports Dock-parity Smart Hide");
+ok(/EditChrome \{/.test(barSrc) && /id:\s*resizeHandle/.test(barSrc) && /id:\s*alignToolbar/.test(barSrc), "LauncherBar integrates EditChrome, resize handle, and edge alignment in Edit Desktop");
 ok(/AppDragService\.registerTarget\(launcherWin\)/.test(barSrc), "LauncherBar registers with AppDragService");
-ok(/function testAppDrag\(screenX, screenY\)/.test(barSrc), "LauncherBar implements testAppDrag");
-ok(/DropArea \{/.test(barSrc) && /LauncherBarService\.addDrop\(drop, idx\)/.test(barSrc), "LauncherBar accepts external DropArea drops");
-ok(/LauncherBarService\.removeAt\(from\)/.test(barSrc) && /LauncherBarService\.move\(from, to\)/.test(barSrc), "LauncherBar supports drag-off-to-remove and drag-to-reorder");
-ok(/LauncherBarService\.launch\(keySlot\.modelData\)/.test(barSrc), "LauncherBar launches app on click");
 
-// 4. LauncherFace & AppResultRow initiate AppDragService drags
+// 5. LauncherAnchorMenu controls
+ok(/Lock Launcher/.test(menuSrc) && /Always on top/.test(menuSrc) && /Smart/.test(menuSrc) && /\+ Hover delay/.test(menuSrc) && /Delete Launcher/.test(menuSrc), "LauncherAnchorMenu exposes Lock, Alignment, Hiding, Always on Top, Hover Delay, and Delete");
+
+// 6. Dock integration (suppresses Launcher-owned open apps & drags open apps to Launcher)
+ok(/!LauncherBarService\.ownsRunningClass\(cls\)/.test(dockSrc), "Dock suppresses unpinned open-app icons owned by a Launcher");
+ok(/onOwnershipRevChanged/.test(dockSrc), "Dock refreshes autoSlots when Launcher ownership changes");
+ok(/AppDragService\.startDrag\(/.test(dockSrc) && /AppDragService\.endDrag\(\)/.test(dockSrc), "Dock hands off outward app drags to AppDragService");
+
+// 7. LauncherFace & AppResultRow still initiate AppDragService drags
 ok(/AppDragService\.startDrag\(/.test(faceSrc) && /AppDragService\.endDrag\(\)/.test(faceSrc), "LauncherFace grid tiles support dragging to Launcher");
 ok(/AppDragService\.startDrag\(/.test(rowSrc) && /AppDragService\.endDrag\(\)/.test(rowSrc), "AppResultRow search rows support dragging to Launcher");
 
-// 5. Settings, EditMode, PresetWidgets, and shell.qml wiring
-for (const key of ["launcherbar.perMonitor", "launcherbar.screen", "launcherbar.position", "launcherbar.style", "launcherbar.hideMode", "launcherbar.iconSize", "launcherbar.addButton"]) {
-    ok(settingsSrc.includes('"' + key + '":'), "SettingsService defines default for " + key);
-}
-ok(/title: "Launcher"/.test(pageSrc), "SettingsPageDesktop has Launcher section card");
+// 8. EditMode, PresetWidgets, Settings, and shell.qml multi-instance wiring
+ok(/title: "Launcher"/.test(pageSrc) && /Add new Launcher/.test(pageSrc), "SettingsPageDesktop has multi-instance Launcher controls");
 ok(/\{ id: "launcherbar", title: "Launcher", icon: "apps" \}/.test(editSrc), "EditMode.widgetList includes Launcher");
-ok(/\{ id: "launcherbar", service: LauncherBarService, skip: \["apps"\] \}/.test(presetSrc), "PresetWidgets includes launcherbar with skip: ['apps']");
-ok(/target: "launcherbar"/.test(shellSrc) && /LauncherBar \{/.test(shellSrc) && /AppDragGhost \{\}/.test(shellSrc), "shell.qml instantiates LauncherBar, AppDragGhost, and launcherbar IpcHandler");
+ok(/id\.indexOf\("launcherbar:"\) === 0/.test(editSrc) && /LBM\.nearestEdge\(/.test(editSrc), "EditMode handles multi-instance launcherbar:<id> and nearest-edge drop");
+ok(/id: "launcherbar", service: LauncherBarService, skip: \["apps", "items"\]/.test(presetSrc), "PresetWidgets registers launcherbar with skip: ['apps', 'items']");
+ok(/return LauncherBarService\.ids/.test(shellSrc) && /LauncherBar \{/.test(shellSrc) && /AppDragGhost \{\}/.test(shellSrc), "shell.qml spawns multi-instance LauncherBar Variants over LauncherBarService.ids");
 ok(/WlrLayershell\.namespace: "sekaipop-app-drag-ghost"/.test(ghostSrc), "AppDragGhost uses overlay layer namespace");
 
 console.log("launcherbar_unit: all " + n + " checks passed");
