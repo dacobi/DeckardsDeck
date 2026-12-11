@@ -77,6 +77,18 @@ Singleton {
     // (e.g. 900) to make locking / unlocking quicker.
     readonly property int ringMs: WallpaperService.transitionMsFor(root.transitionStyle)
 
+    // Matrix lock-in fade & radial incineration unlock timings (ms).
+    readonly property int lockFadeMs: 350
+    readonly property int unlockBlastMs: 650
+
+    // Shared global desktop coordinates for the expanding incineration circle on unlock,
+    // so the shockwave erupts from the unlock window's monitor and sweeps continuously
+    // across adjacent monitors.
+    property real unlockOriginX: 960
+    property real unlockOriginY: 540
+    property real unlockStartRadius: 115
+    property real unlockMaxRadius: 2400
+
     // Someone asked to lock while the unlock ring was still playing.
     property bool relockPending: false
 
@@ -141,6 +153,28 @@ Singleton {
         handoffHoldTimer.restart()
     }
 
+    // Engages WlSessionLock immediately with zero animation delay (used by logind
+    // Lock & PrepareForSleep signals so user/VT switches and suspend lock before
+    // the compositor pauses the inactive VT).
+    function lockImmediate() {
+        lockDelayTimer.stop()
+        root.relockPending = false
+        root.screensaverPreview = false
+        if (root.phase === "locked" && root.locked)
+            return
+        const fromSaver = root.phase === "screensaver"
+        root.lockedAt = new Date()
+        if (fromSaver) {
+            root.screensaverHolding = true
+            handoffHoldTimer.restart()
+        } else {
+            root.screensaverHolding = false
+            handoffHoldTimer.stop()
+        }
+        root.locked = true
+        root.phase = "locked"
+    }
+
     function lock() {
         if (root.phase === "unlocking") {
             root.relockPending = true
@@ -158,7 +192,7 @@ Singleton {
         root.phase = "locking"
     }
 
-    // Lockscreen.qml only: the lock ring has finished (or timed out).
+    // Lockscreen.qml only: the lock fade has finished (or timed out).
     function engage() {
         if (root.phase !== "locking")
             return
@@ -166,12 +200,48 @@ Singleton {
         root.phase = "locked"
     }
 
-    // Lockscreen.qml only, right after a successful PAM check. The session
-    // lock is released immediately; LockRing.qml's overlay is already up
-    // and hides the desktop until the ring opens it.
-    function beginUnlock() {
+    // Lockscreen.qml only, right after a successful PAM check. Computes the global
+    // origin (center of the monitor that held the unlock window) and the max radius
+    // covering every monitor corner, releases the session lock immediately, and starts
+    // the single-pass expanding incineration circle across all monitors.
+    function beginUnlock(originScreenName) {
         if (root.phase !== "locked")
             return
+        const screens = Quickshell.screens
+        let originScreen = screens.length > 0 ? screens[0] : null
+        if (originScreenName && originScreenName !== "") {
+            for (let i = 0; i < screens.length; i++) {
+                if (screens[i].name === originScreenName) {
+                    originScreen = screens[i]
+                    break
+                }
+            }
+        }
+        if (originScreen) {
+            const ox = (Number(originScreen.x) || 0) + (Number(originScreen.width) || 1920) * 0.5
+            const oy = (Number(originScreen.y) || 0) + (Number(originScreen.height) || 1080) * 0.5
+            root.unlockOriginX = ox
+            root.unlockOriginY = oy
+            root.unlockStartRadius = Math.round(115 * ShellScale.forScreen(originScreen))
+            let maxR = 0
+            for (let i = 0; i < screens.length; i++) {
+                const s = screens[i]
+                const sx = Number(s.x) || 0
+                const sy = Number(s.y) || 0
+                const sw = Number(s.width) || 1920
+                const sh = Number(s.height) || 1080
+                const corners = [
+                    [sx, sy], [sx + sw, sy],
+                    [sx, sy + sh], [sx + sw, sy + sh]
+                ]
+                for (let c = 0; c < corners.length; c++) {
+                    const d = Math.hypot(corners[c][0] - ox, corners[c][1] - oy)
+                    if (d > maxR)
+                        maxR = d
+                }
+            }
+            root.unlockMaxRadius = Math.max(800, Math.ceil(maxR + 120))
+        }
         root.locked = false
         WallpaperService.rollLockStyle()
         root.phase = "unlocking"

@@ -43,11 +43,9 @@ Scope {
         id: lockContext
 
         onUnlocked: {
-            // Release the session lock *now*, or the compositor keeps
-            // showing a lock nobody is drawing. The overlay is already up
-            // with the same picture, so nothing visibly changes; then
-            // the ring opens up the desktop underneath it.
-            LockState.beginUnlock()
+            // Release the session lock immediately and erupt the expanding
+            // incineration circle from the monitor holding the unlock window.
+            LockState.beginUnlock(lockContext.promptScreen)
         }
     }
 
@@ -67,18 +65,17 @@ Scope {
         }
     }
 
-    // Safety nets: the phases normally end when the ring's animation
-    // finishes, but if that ever can't happen (a screen that isn't
-    // rendering, a shader that failed to load) the lock must still
-    // engage and the session must still release.
+    // Safety nets: the phases normally end when the fade / incineration blast
+    // finishes, but if that ever can't happen the lock must still engage and
+    // the session must still release.
     Timer {
         running: LockState.phase === "locking"
-        interval: LockState.ringMs + 1500
+        interval: LockState.lockFadeMs + 1000
         onTriggered: LockState.engage()
     }
     Timer {
         running: LockState.phase === "unlocking"
-        interval: LockState.ringMs + 1500
+        interval: LockState.unlockBlastMs + 1000
         onTriggered: LockState.finishUnlock()
     }
 
@@ -113,17 +110,33 @@ Scope {
     Process {
         id: logindWatcher
         property bool awaitingSleepState: false
+        property bool awaitingActiveValue: false
         running: true
+        // Scope Session.Lock and PropertiesChanged strictly to THIS login session so
+        // locking another user on a multi-user system never collides, while still
+        // catching Lock and PrepareForSleep cleanly (with graceful fallback if busctl
+        // cannot resolve the session path).
         command: [
-            "setpriv", "--pdeathsig", "TERM", "dbus-monitor", "--system",
-            "type='signal',sender='org.freedesktop.login1',interface='org.freedesktop.login1.Session',member='Lock'",
-            "type='signal',sender='org.freedesktop.login1',interface='org.freedesktop.login1.Manager',member='PrepareForSleep'"
+            "sh", "-c",
+            "SID=$(busctl --system call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager GetSessionByPID u $$ 2>/dev/null | sed -n 's/^o \"\\(.*\\)\"$/\\1/p'); "
+            + "if [ -n \"$SID\" ]; then "
+            + "  exec setpriv --pdeathsig TERM dbus-monitor --system "
+            + "    \"type='signal',sender='org.freedesktop.login1',path='$SID',interface='org.freedesktop.login1.Session',member='Lock'\" "
+            + "    \"type='signal',sender='org.freedesktop.login1',path='$SID',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'\" "
+            + "    \"type='signal',sender='org.freedesktop.login1',interface='org.freedesktop.login1.Manager',member='PrepareForSleep'\"; "
+            + "else "
+            + "  exec setpriv --pdeathsig TERM dbus-monitor --system "
+            + "    \"type='signal',sender='org.freedesktop.login1',interface='org.freedesktop.login1.Session',member='Lock'\" "
+            + "    \"type='signal',sender='org.freedesktop.login1',interface='org.freedesktop.login1.Manager',member='PrepareForSleep'\"; "
+            + "fi"
         ]
         stdout: SplitParser {
             onRead: line => {
-                // dbus-monitor prints: signal time=... sender=... member=Lock
+                const trimmed = line.trim()
+                // Engage WlSessionLock immediately (skipping animation) so user/VT
+                // switches and sleep lock cleanly before the compositor pauses the VT.
                 if (line.startsWith("signal ") && line.includes("member=Lock")) {
-                    LockState.lock()
+                    LockState.lockImmediate()
                     return
                 }
                 // PrepareForSleep carries its boolean on the next output line.
@@ -131,10 +144,28 @@ Scope {
                     logindWatcher.awaitingSleepState = true
                     return
                 }
-                if (logindWatcher.awaitingSleepState && line.trim() !== "") {
+                if (logindWatcher.awaitingSleepState && trimmed !== "") {
                     logindWatcher.awaitingSleepState = false
-                    if (line.trim() === "boolean false")
+                    if (trimmed === "boolean true")
+                        LockState.lockImmediate()
+                    else if (trimmed === "boolean false")
                         lockContext.resumeFromSleep()
+                    return
+                }
+                // Returning to an already-locked session after a user/VT switch:
+                // refresh keyboard focus on the lock surface (never locks an unlocked session).
+                if (trimmed === 'string "Active"') {
+                    logindWatcher.awaitingActiveValue = true
+                    return
+                }
+                if (logindWatcher.awaitingActiveValue && trimmed !== "") {
+                    if (trimmed.includes("boolean true")) {
+                        logindWatcher.awaitingActiveValue = false
+                        if (LockState.locked)
+                            lockContext.focusRequested()
+                    } else if (trimmed.includes("boolean false") || trimmed.startsWith("signal ")) {
+                        logindWatcher.awaitingActiveValue = false
+                    }
                 }
             }
         }
@@ -174,6 +205,10 @@ Scope {
 
         function lock(): void {
             LockState.lock()
+        }
+
+        function lockImmediate(): void {
+            LockState.lockImmediate()
         }
 
         // Hyprland sometimes drops keyboard focus from the lock surface

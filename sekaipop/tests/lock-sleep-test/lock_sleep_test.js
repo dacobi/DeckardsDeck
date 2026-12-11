@@ -73,16 +73,16 @@ ok(/LazyLoader \{\s*\n\s*active: EditMode\.screenName !== ""\s*\n\s*\n?\s*Scope 
    "EditGuides sits in a LazyLoader on EditMode.screenName");
 ok(!/\n    Variants \{\n        model: Quickshell\.screens\n        EditGuides \{\}/.test(shell), "no always-built EditGuides left");
 
-// ---- the lockscreen copy in LockRing is only built while locking / locked / unlocking ----
+// ---- the transition overlay in LockRing is only built while locking / locked / unlocking ----
 ok(/readonly property bool ringActive: LockState\.phase === "locking"[\s\S]{0,120}LockState\.phase === "locked"[\s\S]{0,120}LockState\.phase === "unlocking"/.test(ring),
    "LockRing ringActive covers locking, locked, and unlocking (excluding idle & screensaver)");
-ok(/id: pic[\s\S]{0,300}live: win\.ringActive/.test(ring), "LockRing builds its copy only when ringActive");
+ok(/id: rainLoader[\s\S]{0,120}active: win\.ringActive/.test(ring), "LockRing builds its MatrixRainCanvas only when ringActive");
 ok(/property bool live: true/.test(host), "LockHost is live by default (the real lock surface)");
 ok(/id: face\s*\n\s*anchors\.fill: parent\s*\n\s*active: root\.live/.test(host), "LockHost's look sits behind the live switch");
 ok(!/live:/.test(lockscreen), "the real lock surface never sets `live`");
-ok(/wallpaperReady: face\.item \? face\.item\.wallpaperReady : false/.test(host), "no look -> not ready (the ring waits)");
+ok(/wallpaperReady: face\.item \? face\.item\.wallpaperReady : false/.test(host), "no look -> not ready");
 ok(/LockMatrixSurface\s*\{/.test(host), "LockHost mounts LockMatrixSurface");
-ok(/id: armTimeout\s*\n(\s*\/\/[^\n]*\n)*\s*interval: 900/.test(ring), "the ring's arm fallback has room for a cold decode");
+ok(/id: unlockBlastAnim/.test(ring), "LockRing drives the radial incineration unlock blast");
 
 // ---- the setting ----
 ok(/"lock\.sleepDesktop": true/.test(settings), "default on");

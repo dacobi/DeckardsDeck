@@ -13,6 +13,7 @@ import "../../common/functions/MatrixRainMath.js" as MRM
 // pixel-identical with zero flicker or rain reset across hand-offs.
 Item {
     id: root
+    clip: true
 
     property string screenName: ""
     property real uiScale: 1
@@ -22,6 +23,11 @@ Item {
     property string speedMode: SettingsService.get("screensaver.speed") || "normal"
     // When active, all 3 layers strictly clip above avoidRect.y and incinerate into GPU sparks.
     property var avoidRect: ({ active: false, x: 0, y: 0, w: 0, h: 0 })
+    // Expanding radial incineration shockwave on unlock (reveals transparent live desktop inside).
+    property bool unlockActive: false
+    property real unlockCenterX: width * 0.5
+    property real unlockCenterY: height * 0.5
+    property real unlockRadius: 0
     // Animate while active. Kept API-compatible with LockMatrixSurface & ScreensaverOverlay.
     property bool running: true
     property bool stepOwner: true
@@ -38,12 +44,13 @@ Item {
     property real avoidBurst: 0
 
     // One-time pre-baked 512x512 (8x8 = 64 glyphs) monochrome texture atlas.
-    // Kept `visible: true` at z: -1 behind the opaque background & shader so Qt Quick
-    // guarantees immediate painting on creation without ever showing the raw atlas.
+    // Kept `visible: true` outside the clipped viewport (-1024, -1024) so Qt Quick
+    // guarantees immediate painting & keeps its GPU layer texture alive without ever
+    // peeking through the transparent unlock shockwave hole.
     Canvas {
         id: atlasCanvas
-        x: 0
-        y: 0
+        x: -1024
+        y: -1024
         width: 512
         height: 512
         z: -1
@@ -85,10 +92,11 @@ Item {
         }
     }
 
-    // Opaque deep Matrix backdrop (covers atlasCanvas at z: -1 and acts as fallback).
+    // Opaque deep Matrix backdrop (hidden during unlock shockwave so live desktop shows through).
     Rectangle {
         anchors.fill: parent
         z: 0
+        visible: !root.unlockActive
         color: root.pal.bg
     }
 
@@ -109,11 +117,14 @@ Item {
             root.avoidOn ? (Number(root.avoidRect.h) || 0) : 0
         )
         property vector2d resolution: Qt.vector2d(Math.max(1, width), Math.max(1, height))
+        property vector2d unlockCenter: Qt.vector2d(root.unlockCenterX, root.unlockCenterY)
         property real time: root.simTime
         property real uiScale: root.uiScale
         property real screenSeed: root.monitorSeed
         property real avoidActive: root.avoidOn ? 1.0 : 0.0
         property real avoidBurst: root.avoidBurst
+        property real unlockRadius: root.unlockRadius
+        property real unlockActive: root.unlockActive ? 1.0 : 0.0
 
         vertexShader: Directories.shader("matrix_rain.vert.qsb")
         fragmentShader: Directories.shader("matrix_rain.frag.qsb")
@@ -159,6 +170,11 @@ Item {
                 atlasCanvas.requestPaint()
             root.simTime = MRM.advanceTime(Date.now(), root.speedMult)
         }
+    }
+
+    onVisibleChanged: {
+        if (visible && !atlasCanvas.painted)
+            atlasCanvas.requestPaint()
     }
 
     Component.onCompleted: {

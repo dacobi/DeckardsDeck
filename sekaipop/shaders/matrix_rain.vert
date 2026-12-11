@@ -16,11 +16,14 @@ layout(std140, binding = 0) uniform buf {
     vec4 bgColor;
     vec4 avoidRect;
     vec2 resolution;
+    vec2 unlockCenter;
     float time;
     float uiScale;
     float screenSeed;
     float avoidActive;
     float avoidBurst;
+    float unlockRadius;
+    float unlockActive;
 } ubuf;
 
 out gl_PerVertex { vec4 gl_Position; };

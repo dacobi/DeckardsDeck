@@ -114,25 +114,38 @@ ok("GPU shader pair matrix_rain.vert/frag exists, compiled .qsb exist, and unifo
     }
     assert.ok(supplied.has("glyphAtlas"), "MatrixRainCanvas ShaderEffect supplies sampler2D `glyphAtlas`");
 
-    // Verify 3 parallax layers, strict unlock-card clipping, and GPU incineration sparks
+    // Verify 3 parallax layers, strict unlock-card clipping, GPU incineration sparks, and radial unlock shockwave
     assert.ok(/if \(blocked && row > stopRow\)\s*\{\s*return vec3\(0\.0\);/.test(frag), "strict clipping blocks all glyphs inside/below avoidRect");
     assert.strictEqual((frag.match(/evalLayer\(/g) || []).length, 4, "1 definition + 3 parallax depth layer calls");
     assert.ok(/evalIncinerationFX\(px, scale\)/.test(frag), "GPU incineration rim glow & rising sparks evaluated");
+    assert.ok(/evalRadialUnlockFire\(/.test(frag), "GPU expanding radial incineration shockwave evaluated on unlock");
+    assert.ok(/if \(dEdge < -72\.0 \* scale\)\s*\{\s*fragColor = vec4\(0\.0\);/.test(frag), "cleared interior of expanding unlock circle is 100% transparent");
 });
 
-ok("QML wiring: MatrixRainCanvas, LockState, LockContext, LockMatrixSurface, ScreensaverOverlay, Lockscreen, Settings", () => {
+ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSurface, ScreensaverOverlay, Lockscreen, Settings", () => {
     const canvasQml = read("modules/sekai/lock/MatrixRainCanvas.qml");
     assert.ok(/FrameAnimation\s*\{/.test(canvasQml), "MatrixRainCanvas drives shader via native vsync FrameAnimation");
     assert.ok(/id: atlasCanvas/.test(canvasQml), "MatrixRainCanvas pre-bakes glyph atlas once");
+    assert.ok(/visible: !root\.unlockActive/.test(canvasQml), "MatrixRainCanvas hides opaque backdrop during unlock shockwave");
     assert.ok(/Directories\.shader\("matrix_rain\.frag\.qsb"\)/.test(canvasQml), "MatrixRainCanvas loads matrix_rain.frag.qsb");
 
     const lockState = read("services/LockState.qml");
     assert.ok(/function startScreensaver\(preview\)/.test(lockState), "LockState.startScreensaver");
     assert.ok(/function stopScreensaver\(\)/.test(lockState), "LockState.stopScreensaver");
     assert.ok(/function lockFromScreensaver\(\)/.test(lockState), "LockState.lockFromScreensaver");
+    assert.ok(/function lockImmediate\(\)/.test(lockState), "LockState.lockImmediate");
+    assert.ok(/readonly property int lockFadeMs: 350/.test(lockState), "LockState.lockFadeMs");
+    assert.ok(/readonly property int unlockBlastMs: 650/.test(lockState), "LockState.unlockBlastMs");
+    assert.ok(/function beginUnlock\(originScreenName\)/.test(lockState), "LockState.beginUnlock computes continuous multi-monitor shockwave origin");
     assert.ok(/if \(root\.phase === "screensaver"\) \{\s*root\.lockFromScreensaver\(\)/.test(lockState), "lock() hands off seamlessly from screensaver");
     assert.ok(/id: lockDelayTimer/.test(lockState), "LockState has lockDelayTimer");
     assert.ok(/id: handoffHoldTimer/.test(lockState), "LockState has handoffHoldTimer");
+
+    const lockRing = read("modules/sekai/lock/LockRing.qml");
+    assert.ok(/id: rainLoader[\s\S]*active: win\.ringActive[\s\S]*MatrixRainCanvas/.test(lockRing), "LockRing renders MatrixRainCanvas directly without FBO double-pass");
+    assert.ok(/unlockCenterX: LockState\.unlockOriginX - win\.screenX/.test(lockRing), "LockRing maps global unlock origin into local monitor X");
+    assert.ok(/unlockCenterY: LockState\.unlockOriginY - win\.screenY/.test(lockRing), "LockRing maps global unlock origin into local monitor Y");
+    assert.ok(/id: lockFadeAnim/.test(lockRing) && /id: unlockBlastAnim/.test(lockRing), "LockRing drives 350ms fade-in and 650ms incineration blast");
 
     const lockCtx = read("modules/sekai/lock/LockContext.qml");
     assert.ok(/property bool promptVisible: false/.test(lockCtx), "LockContext.promptVisible");
@@ -155,6 +168,10 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockContext, LockMatrixSurface, Scr
     const lockscreen = read("modules/sekai/lock/Lockscreen.qml");
     assert.ok(/ScreensaverOverlay \{\}/.test(lockscreen), "Lockscreen mounts ScreensaverOverlay per monitor");
     assert.ok(/target: "screensaver"/.test(lockscreen), "Lockscreen exposes screensaver IPC handler");
+    assert.ok(/LockState\.beginUnlock\(lockContext\.promptScreen\)/.test(lockscreen), "Lockscreen passes promptScreen into beginUnlock");
+    assert.ok(/GetSessionByPID/.test(lockscreen), "logindWatcher scopes Lock signal to this session");
+    assert.ok(/member=Lock[\s\S]{0,120}LockState\.lockImmediate\(\)/.test(lockscreen), "logind Lock engages WlSessionLock immediately");
+    assert.ok(/trimmed === "boolean true"[\s\S]{0,80}LockState\.lockImmediate\(\)/.test(lockscreen), "PrepareForSleep(true) engages WlSessionLock immediately");
 
     const settings = read("modules/sekai/settings/SettingsPageGeneral.qml");
     assert.ok(/title: "Screensaver"/.test(settings), "Settings has Screensaver card");

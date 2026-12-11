@@ -1,17 +1,21 @@
 #version 440
 
-// Deckard's Deck 3-layer 3D parallax Matrix rain + unlock-window incineration shader.
-// Samples a one-time pre-baked 8x8 Katakana/alphanumeric glyph atlas (`glyphAtlas`)
-// completely on the GPU at native monitor refresh rate (~0% CPU).
+// Deckard's Deck 3-layer 3D parallax Matrix rain + unlock-window & radial unlock
+// incineration shader. Samples a one-time pre-baked 8x8 Katakana/alphanumeric
+// glyph atlas (`glyphAtlas`) completely on the GPU at native monitor refresh rate.
 //
 // Features:
 //   - 3 overlapping parallax depth layers (dense far background, crisp midground,
 //     bold 26px hero foreground streams) with 2 staggered stream waves per column.
 //   - Strict pixel-exact clipping above `avoidRect.y` for every column intersecting
 //     the unlock card across ALL 3 layers (zero letters over or below the card).
-//   - 100% GPU incineration: searing white->amber->crimson contact glyphs at the top
-//     rim, pulsing thermal plasma edge glow, procedural rising sparks/embers from
-//     impacting streams, and a pop-in incineration surge (`avoidBurst`).
+//   - 100% GPU incineration on the unlock card's top rim (searing glyphs, plasma
+//     glow, rising sparks, and pop-in surge).
+//   - Single-pass expanding radial incineration shockwave (`unlockActive > 0.5`)
+//     starting at `unlockCenter` and sweeping continuously across monitors at
+//     radius `unlockRadius`: incinerates every Matrix glyph in its path with a
+//     white->amber->crimson fire rim & radial sparks, revealing the live desktop
+//     transparently inside the circle.
 //
 // Shares its std140 uniform block with matrix_rain.vert.
 // Compile with: ./shaders/compile-shaders.sh
@@ -27,14 +31,20 @@ layout(std140, binding = 0) uniform buf {
     vec4 bgColor;          // Deep near-black base (#030604 or #04060a)
     vec4 avoidRect;        // Unlock window rect in pixels: (x, y, w, h)
     vec2 resolution;       // Output surface size in pixels: (width, height)
+    vec2 unlockCenter;     // Expanding shockwave origin in local monitor pixels
     float time;            // Shared continuous speed-scaled rain clock (seconds)
     float uiScale;         // Display scale factor
     float screenSeed;      // Per-monitor deterministic seed
     float avoidActive;     // 0.0 (hidden) or 1.0 (unlock card open)
     float avoidBurst;      // 1.0 -> 0.0 incineration flash when card pops open
+    float unlockRadius;    // Expanding incineration shockwave radius (pixels)
+    float unlockActive;    // 0.0 (normal) or 1.0 (unlocking shockwave active)
 } ubuf;
 
 layout(binding = 1) uniform sampler2D glyphAtlas;
+
+const float PI = 3.14159265359;
+const float TWO_PI = 6.28318530718;
 
 float hash11(float p) {
     p = fract(p * 0.1031);
@@ -49,12 +59,21 @@ float hash21(vec2 p) {
     return fract((p3.x + p3.y) * p3.z);
 }
 
+vec3 fireGradient(float heat) {
+    float h = clamp(heat, 0.0, 1.0);
+    vec3 emberCool = vec3(1.0, 0.15, 0.30); // crimson #ff264d
+    vec3 emberMid  = vec3(1.0, 0.68, 0.02); // molten amber #ffad05
+    vec3 emberHot  = vec3(1.0, 0.99, 0.94); // white-hot core
+    return (h > 0.62)
+        ? mix(emberMid, emberHot, (h - 0.62) / 0.38)
+        : mix(emberCool, emberMid, h / 0.62);
+}
+
 // Sample a glyph from the 8x8 atlas with optional 4-tap phosphor bloom.
 vec2 sampleGlyph(float glyphIdx, vec2 cellUv, float bloomAmt) {
     float idx = mod(floor(glyphIdx), 64.0);
     float gx = mod(idx, 8.0);
     float gy = floor(idx / 8.0);
-    // Keep slight inner margin so neighboring atlas cells never bleed.
     vec2 inner = clamp(cellUv, vec2(0.04), vec2(0.96));
     vec2 uv = (vec2(gx, gy) + inner) / 8.0;
     float core = texture(glyphAtlas, uv).a;
@@ -73,8 +92,6 @@ vec2 sampleGlyph(float glyphIdx, vec2 cellUv, float bloomAmt) {
     return vec2(core, glow);
 }
 
-// Evaluates a single column's wave impact heat at a specific row (used both for
-// contact glyphs at stopRow and for driving GPU sparks right above avoidRect.y).
 float columnImpactAtRow(float col, float targetRow, float screenRows, float baseSpeed, float layerSeed) {
     float seed = col * 19.37 + layerSeed * 131.7 + ubuf.screenSeed * 53.1;
     float h0 = hash11(seed);
@@ -86,7 +103,6 @@ float columnImpactAtRow(float col, float targetRow, float screenRows, float base
     float span = max(screenRows + trailLen + 6.0, 42.0);
 
     float heat = 0.0;
-    // Two staggered waves per column
     for (int w = 0; w < 2; w++) {
         float wf = float(w);
         float wPhase = (h2 + wf * 0.5 + hash11(seed + wf * 31.7) * 0.22) * span;
@@ -103,6 +119,7 @@ float columnImpactAtRow(float col, float targetRow, float screenRows, float base
 }
 
 // Evaluates one 3D parallax Matrix layer at screen pixel `px`.
+// `radialScorch` (0..1) ignites glyphs right ahead of the expanding unlock shockwave.
 vec3 evalLayer(
     vec2 px,
     vec2 cellSize,
@@ -110,7 +127,8 @@ vec3 evalLayer(
     float layerSeed,
     float opacityScale,
     float headBoost,
-    float bloomAmt
+    float bloomAmt,
+    float radialScorch
 ) {
     float col = floor(px.x / cellSize.x);
     float row = floor(px.y / cellSize.y);
@@ -163,47 +181,48 @@ vec3 evalLayer(
         return vec3(0.0);
     }
 
-    // Glyph selection with brisk head cycling and organic mid-trail Katakana shimmer.
     float cellRand = hash21(vec2(col + layerSeed * 17.0, row + ubuf.screenSeed * 13.0));
-    float shimmerHz = (bestHead > 0.35) ? 11.0 : ((cellRand > 0.62) ? (1.8 + cellRand * 3.0) : 0.25);
+    float shimmerHz = (bestHead > 0.35 || radialScorch > 0.2)
+        ? 11.0
+        : ((cellRand > 0.62) ? (1.8 + cellRand * 3.0) : 0.25);
     float glyphTick = floor(ubuf.time * shimmerHz + cellRand * 19.0);
     float glyphIdx = floor(hash21(vec2(col * 3.1 + layerSeed * 7.0, row * 5.7 + glyphTick * 11.3)) * 64.0);
 
-    vec2 g = sampleGlyph(glyphIdx, cellUv, bloomAmt * (0.45 + bestHead * 0.9));
+    vec2 g = sampleGlyph(glyphIdx, cellUv, max(bloomAmt * (0.45 + bestHead * 0.9), radialScorch * 0.85));
     float core = g.x;
     float glow = g.y;
     if (core < 0.01 && glow < 0.01) {
         return vec3(0.0);
     }
 
-    // Base Matrix phosphor colour with white-tinted hot head.
     vec3 prim = ubuf.primaryColor.rgb;
     vec3 head = ubuf.headColor.rgb;
     vec3 glyphCol = mix(prim, head, bestHead * headBoost);
     float intensity = bestTrail * colBright * opacityScale;
 
-    // Searing incineration on the exact row touching the unlock window's top rim!
+    // Searing incineration on the unlock card's top rim.
     if (blocked && stopRow >= 0.0 && abs(row - stopRow) < 0.5) {
         float impact = columnImpactAtRow(col, stopRow, screenRows, baseSpeed, layerSeed);
         float burn = clamp(impact + ubuf.avoidBurst * 0.85, 0.0, 1.0);
         if (burn > 0.06) {
-            vec3 emberCool = vec3(1.0, 0.17, 0.33); // crimson #ff2a55
-            vec3 emberMid  = vec3(1.0, 0.69, 0.0);  // molten amber #ffb000
-            vec3 emberHot  = vec3(1.0, 0.99, 0.94); // white-hot core
-            vec3 fireCol = (burn > 0.65)
-                ? mix(emberMid, emberHot, (burn - 0.65) / 0.35)
-                : mix(emberCool, emberMid, burn / 0.65);
-            glyphCol = mix(glyphCol, fireCol, clamp(burn * 1.15, 0.0, 1.0));
+            glyphCol = mix(glyphCol, fireGradient(burn), clamp(burn * 1.15, 0.0, 1.0));
             intensity = max(intensity, burn * (0.85 + 0.35 * opacityScale));
             glow += core * burn * 0.55;
         }
     }
 
-    vec3 outCol = glyphCol * core * intensity + glyphCol * glow * (0.65 * intensity);
-    return outCol;
+    // Incinerate glyphs right as the expanding unlock shockwave reaches them!
+    if (radialScorch > 0.01) {
+        vec3 sFire = fireGradient(radialScorch);
+        glyphCol = mix(glyphCol, sFire, clamp(radialScorch * 1.25, 0.0, 1.0));
+        intensity = max(intensity, radialScorch * (1.1 + 0.35 * opacityScale));
+        glow += core * radialScorch * 0.75;
+    }
+
+    return glyphCol * core * intensity + glyphCol * glow * (0.65 * intensity);
 }
 
-// 100% GPU incineration rim glow + procedural rising sparks/embers along avoidRect.y.
+// 100% GPU incineration rim glow + procedural rising sparks along avoidRect.y.
 vec3 evalIncinerationFX(vec2 px, float scale) {
     if (ubuf.avoidActive <= 0.5 || ubuf.avoidRect.z <= 1.0 || ubuf.avoidRect.w <= 1.0) {
         return vec3(0.0);
@@ -213,19 +232,15 @@ vec3 evalIncinerationFX(vec2 px, float scale) {
     float ay = ubuf.avoidRect.y;
     float aw = ubuf.avoidRect.z;
 
-    // Only compute inside the horizontal band directly above the unlock window top edge.
     float marginX = 14.0 * scale;
     float bandHeight = 76.0 * scale;
     if (px.x < ax - marginX || px.x > ax + aw + marginX || px.y > ay + 4.0 * scale || px.y < ay - bandHeight) {
         return vec3(0.0);
     }
 
-    // Horizontal fade at card corners
     float edgeMask = smoothstep(ax - marginX, ax + 4.0 * scale, px.x)
                    * smoothstep(ax + aw + marginX, ax + aw - 4.0 * scale, px.x);
 
-    // Measure live foreground & midground rain impact at this x-position so sparks
-    // fire actively wherever rain streams are striking the unlock window.
     vec2 midCell = vec2(18.0, 22.0) * scale;
     vec2 fgCell  = vec2(25.0, 29.0) * scale;
     float midCol = floor(px.x / midCell.x);
@@ -238,7 +253,6 @@ vec3 evalIncinerationFX(vec2 px, float scale) {
 
     vec3 fx = vec3(0.0);
 
-    // 1. Searing thermal plasma glow right along the top edge (y = ay)
     float dy = ay - px.y;
     if (dy >= -3.0 * scale && dy < 22.0 * scale) {
         float rimProfile = exp(-abs(dy) / (4.2 * scale));
@@ -249,7 +263,6 @@ vec3 evalIncinerationFX(vec2 px, float scale) {
         fx += rimCol * wideGlow * (0.12 + 0.30 * localHeat) * edgeMask;
     }
 
-    // 2. Procedural rising GPU embers & sparks (check 3 adjacent spark lanes to prevent clipping)
     float laneW = 9.0 * scale;
     float baseLane = floor((px.x - ax) / laneW);
     for (int dl = -1; dl <= 1; dl++) {
@@ -258,7 +271,6 @@ vec3 evalIncinerationFX(vec2 px, float scale) {
         if (laneCenterX < ax - 4.0 * scale || laneCenterX > ax + aw + 4.0 * scale)
             continue;
 
-        // Sample rain impact at the spark lane's own x
         float laneFgCol  = floor(laneCenterX / fgCell.x);
         float laneMidCol = floor(laneCenterX / midCell.x);
         float laneHeat = clamp(
@@ -280,22 +292,18 @@ vec3 evalIncinerationFX(vec2 px, float scale) {
             float rate = 1.65 + r0 * 1.45;
             float life = fract(ubuf.time * rate + r1);
             float maxRise = (22.0 + r2 * 48.0) * scale * (0.55 + 0.55 * laneHeat);
-            // Parabolic launch + gravity arc
             float rise = maxRise * (1.85 * life - 0.85 * life * life);
-            float drift = (r0 - 0.5) * 28.0 * scale * life + sin(life * 9.0 + r1 * 6.28) * 3.5 * scale;
+            float drift = (r0 - 0.5) * 28.0 * scale * life + sin(life * 9.0 + r1 * TWO_PI) * 3.5 * scale;
 
             vec2 sparkPos = vec2(laneCenterX + drift, ay - rise);
             vec2 delta = px - sparkPos;
-            // Slightly elongated vertically along motion direction
             delta.y *= 0.72;
             float distPx = length(delta);
             float radius = (1.6 + r2 * 1.7) * scale * (1.0 - life * 0.55);
             float alpha = smoothstep(radius * 1.8, radius * 0.15, distPx) * (1.0 - life) * laneHeat;
 
             if (alpha > 0.01) {
-                vec3 sparkCol = (life < 0.28)
-                    ? mix(vec3(1.0, 0.99, 0.94), vec3(1.0, 0.74, 0.08), life / 0.28)
-                    : mix(vec3(1.0, 0.68, 0.04), vec3(1.0, 0.16, 0.32), (life - 0.28) / 0.72);
+                vec3 sparkCol = fireGradient(1.0 - life);
                 fx += sparkCol * alpha * 1.35;
             }
         }
@@ -304,32 +312,129 @@ vec3 evalIncinerationFX(vec2 px, float scale) {
     return fx;
 }
 
+// Expanding circular incineration shockwave & radial sparks during unlock.
+vec3 evalRadialUnlockFire(vec2 toCenter, float dist, float ang, float dEdge, float r, float scale) {
+    // Only evaluate near the expanding shockwave band.
+    if (dEdge < -72.0 * scale || dEdge > 46.0 * scale) {
+        return vec3(0.0);
+    }
+
+    vec3 fire = vec3(0.0);
+
+    // 1. Blistering plasma wave front right along dEdge == 0
+    float coreLine  = exp(-abs(dEdge) / (4.5 * scale));
+    float outerHalo = exp(-max(dEdge, 0.0) / (22.0 * scale)) * smoothstep(-10.0 * scale, 2.0 * scale, dEdge);
+    float innerTail = exp(-max(-dEdge, 0.0) / (18.0 * scale)) * smoothstep(4.0 * scale, -6.0 * scale, dEdge);
+    float flicker = 0.82 + 0.18 * sin(ang * 23.0 + r * 0.06);
+
+    fire += vec3(1.0, 0.99, 0.92) * coreLine * 1.15 * flicker;
+    fire += vec3(1.0, 0.66, 0.04) * outerHalo * 0.72 * flicker;
+    fire += vec3(1.0, 0.18, 0.30) * innerTail * 0.62 * flicker;
+
+    // 2. Trailing radial incineration sparks around the circumference
+    float numSectors = clamp(floor(max(r, 90.0) * 0.18 / scale), 28.0, 140.0);
+    float sectorAng = TWO_PI / numSectors;
+    float normAng = ang + PI;
+    float baseSec = floor(normAng / sectorAng);
+
+    for (int ds = -1; ds <= 1; ds++) {
+        float sec = mod(baseSec + float(ds) + numSectors, numSectors);
+        for (int p = 0; p < 2; p++) {
+            float pSeed = sec * 17.3 + float(p) * 59.7 + ubuf.screenSeed * 11.3;
+            float r0 = hash11(pSeed);
+            float r1 = hash11(pSeed + 3.71);
+            float r2 = hash11(pSeed + 9.13);
+
+            // Sparks cycle smoothly as the radius grows
+            float life = fract(r * (0.0055 + r0 * 0.0045) + r1);
+            // Lag behind the advancing shockwave into the freshly revealed desktop
+            float sparkR = r - life * (16.0 + r2 * 48.0) * scale + (r0 - 0.5) * 8.0 * scale;
+            float sparkAng = (sec + 0.5 + (r1 - 0.5) * 0.7) * sectorAng - PI;
+
+            vec2 sparkDir = vec2(cos(sparkAng), sin(sparkAng));
+            vec2 sparkPos = sparkDir * sparkR;
+            vec2 delta = toCenter - sparkPos;
+            // Slightly streak along the radial direction
+            float radComp = dot(delta, sparkDir);
+            float tanComp = length(delta - sparkDir * radComp);
+            float sDist = length(vec2(radComp * 0.62, tanComp));
+
+            float radius = (1.7 + r2 * 2.0) * scale * (1.0 - life * 0.55);
+            float alpha = smoothstep(radius * 1.85, radius * 0.15, sDist) * (1.0 - life);
+            if (alpha > 0.01) {
+                fire += fireGradient(1.0 - life) * alpha * 1.35;
+            }
+        }
+    }
+
+    return fire;
+}
+
 void main() {
     vec2 px = qt_TexCoord0 * ubuf.resolution;
     float scale = max(0.75, ubuf.uiScale);
 
-    // Subtle dark vignette base so the rain pops with deep contrast
-    vec3 col = ubuf.bgColor.rgb;
+    bool unlocking = ubuf.unlockActive > 0.5;
+    vec2 toCenter = vec2(0.0);
+    float dist = 0.0;
+    float ang = 0.0;
+    float dEdge = 1e6;
+    float radialScorch = 0.0;
+    float rainAlpha = 1.0;
 
-    // Layer 0: Dense far background depth rain (eliminates empty voids)
-    vec3 l0 = evalLayer(px, vec2(12.0, 15.0) * scale,  9.5, 1.0, 0.34, 0.28, 0.0);
-    // Layer 1: Crisp midground Matrix streams
-    vec3 l1 = evalLayer(px, vec2(18.0, 22.0) * scale, 15.5, 2.0, 0.74, 0.72, 0.24);
-    // Layer 2: Bold 26px hero foreground streams (matching tmp reference scale + phosphor bloom)
-    vec3 l2 = evalLayer(px, vec2(25.0, 29.0) * scale, 23.5, 3.0, 1.00, 1.00, 0.48);
+    if (unlocking) {
+        toCenter = px - ubuf.unlockCenter;
+        dist = length(toCenter);
+        ang = atan(toCenter.y, toCenter.x);
+        float wobble = (sin(ang * 13.0 + ubuf.unlockRadius * 0.025) * 0.58
+                      + sin(ang * 27.0 - ubuf.unlockRadius * 0.038) * 0.42) * 5.0 * scale;
+        dEdge = dist - (ubuf.unlockRadius + wobble);
 
-    // Composite depth layers (foreground cleanly dominates over deeper layers)
-    col += l0;
-    col = mix(col, col * 0.35 + l1, clamp(max(l1.r, max(l1.g, l1.b)) * 1.35, 0.0, 1.0));
-    col = mix(col, col * 0.22 + l2, clamp(max(l2.r, max(l2.g, l2.b)) * 1.45, 0.0, 1.0));
+        // Fast early exit deep inside the cleared circle: 100% transparent live desktop!
+        if (dEdge < -72.0 * scale) {
+            fragColor = vec4(0.0);
+            return;
+        }
 
-    // Add 100% GPU incineration rim glow & rising sparks along the unlock card's top rim
-    col += evalIncinerationFX(px, scale);
+        // Scorch glyphs right ahead of the advancing incineration shockwave
+        if (dEdge >= -8.0 * scale && dEdge < 64.0 * scale) {
+            radialScorch = smoothstep(64.0 * scale, 0.0, dEdge);
+        }
 
-    // Subtle CRT scanline sheen (very delicate 4% modulation)
-    float scan = 0.96 + 0.04 * sin(px.y * 1.5707963);
-    col *= scan;
+        // Smooth vaporizing opacity edge at the shockwave front
+        rainAlpha = smoothstep(-8.0 * scale, 5.0 * scale, dEdge);
+    }
 
-    col = clamp(col, 0.0, 1.0);
-    fragColor = vec4(col * ubuf.qt_Opacity, ubuf.qt_Opacity);
+    vec3 col = vec3(0.0);
+    if (rainAlpha > 0.005) {
+        col = ubuf.bgColor.rgb;
+
+        // Layer 0: Dense far background depth rain
+        vec3 l0 = evalLayer(px, vec2(12.0, 15.0) * scale,  9.5, 1.0, 0.34, 0.28, 0.0,  radialScorch);
+        // Layer 1: Crisp midground Matrix streams
+        vec3 l1 = evalLayer(px, vec2(18.0, 22.0) * scale, 15.5, 2.0, 0.74, 0.72, 0.24, radialScorch);
+        // Layer 2: Bold 26px hero foreground streams
+        vec3 l2 = evalLayer(px, vec2(25.0, 29.0) * scale, 23.5, 3.0, 1.00, 1.00, 0.48, radialScorch);
+
+        col += l0;
+        col = mix(col, col * 0.35 + l1, clamp(max(l1.r, max(l1.g, l1.b)) * 1.35, 0.0, 1.0));
+        col = mix(col, col * 0.22 + l2, clamp(max(l2.r, max(l2.g, l2.b)) * 1.45, 0.0, 1.0));
+
+        col += evalIncinerationFX(px, scale);
+
+        // Subtle CRT scanline sheen
+        float scan = 0.96 + 0.04 * sin(px.y * 1.5707963);
+        col *= scan;
+        col = clamp(col, 0.0, 1.0);
+    }
+
+    if (unlocking) {
+        vec3 shockFire = evalRadialUnlockFire(toCenter, dist, ang, dEdge, ubuf.unlockRadius, scale);
+        float fireAlpha = clamp(max(shockFire.r, max(shockFire.g, shockFire.b)), 0.0, 1.0);
+        vec3 outRgb = clamp(col * rainAlpha + shockFire, 0.0, 1.0);
+        float outA = clamp(max(rainAlpha, fireAlpha), 0.0, 1.0);
+        fragColor = vec4(outRgb * ubuf.qt_Opacity, outA * ubuf.qt_Opacity);
+    } else {
+        fragColor = vec4(col * ubuf.qt_Opacity, ubuf.qt_Opacity);
+    }
 }
