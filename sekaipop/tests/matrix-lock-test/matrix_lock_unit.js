@@ -2,8 +2,10 @@
 // unlock-window incineration clipping, and screensaver/lock wiring.
 // Run:  node tests/matrix-lock-test/matrix_lock_unit.js
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const assert = require("assert");
+const { spawnSync } = require("child_process");
 
 const top = path.join(__dirname, "..", "..");
 const read = rel => fs.readFileSync(path.join(top, rel), "utf8");
@@ -171,10 +173,10 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/ScreensaverOverlay \{\}/.test(lockscreen), "Lockscreen mounts ScreensaverOverlay per monitor");
     assert.ok(/target: "screensaver"/.test(lockscreen), "Lockscreen exposes screensaver IPC handler");
     assert.ok(/LockState\.beginUnlock\(lockContext\.promptScreen\)/.test(lockscreen), "Lockscreen passes promptScreen into beginUnlock");
-    assert.ok(/XDG_SESSION_ID/.test(lockscreen) && /GetSessionByPID/.test(lockscreen), "logindWatcher resolves session via XDG_SESSION_ID and GetSessionByPID fallback");
-    assert.ok(/member=Lock[\s\S]{0,120}LockState\.lockImmediate\(\)/.test(lockscreen), "logind Lock engages WlSessionLock immediately");
-    assert.ok(/trimmed === "boolean true"[\s\S]{0,80}LockState\.lockImmediate\(\)/.test(lockscreen), "PrepareForSleep(true) engages WlSessionLock immediately");
-    assert.ok(/trimmed\.includes\("boolean false"\)[\s\S]{0,220}lockOnSwitch[\s\S]{0,80}LockState\.lockImmediate\(\)/.test(lockscreen), "Active=false locks immediately when idle.lock > 0");
+    assert.ok(/Directories\.script\("system\/logind-watch\.sh"\)/.test(lockscreen), "logindWatcher runs scripts/system/logind-watch.sh");
+    assert.ok(/ev === "LOCK" \|\| ev === "SLEEP_START"[\s\S]{0,80}LockState\.lockImmediate\(\)/.test(lockscreen), "LOCK and SLEEP_START engage WlSessionLock immediately");
+    assert.ok(/ev === "ACTIVE=false"[\s\S]{0,140}lockOnSwitch[\s\S]{0,80}LockState\.lockImmediate\(\)/.test(lockscreen), "ACTIVE=false locks immediately when idle.lock > 0");
+    assert.ok(/ev === "ACTIVE=true"[\s\S]{0,400}lockContext\.resumed\(\)/.test(lockscreen), "ACTIVE=true refreshes render & focus on return");
 
     const settings = read("modules/sekai/settings/SettingsPageGeneral.qml");
     assert.ok(/title: "Screensaver"/.test(settings), "Settings has Screensaver card");
@@ -187,6 +189,89 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(!/idle\.lockDelay/.test(settings), "redundant Lock delay removed from Settings");
     assert.ok(/LockState\.startScreensaver\(true\)/.test(settings), "Settings has screensaver preview action");
     assert.ok(!/Lockscreen style/.test(settings), "Legacy Gacha/Calendar style picker removed from Settings");
+});
+
+ok("logind-watch.sh handles EMITS_INVALIDATION Active, ActiveSession, Lock, and PrepareForSleep", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sekaipop-logind-"));
+    try {
+        const bin = path.join(tmp, "bin");
+        fs.mkdirSync(bin);
+        const stateFile = path.join(tmp, "active_seq");
+        // Initial query -> true; 1st invalidation (leave to GDM) -> false;
+        // 2nd invalidation (duplicate seat signal) -> false (deduped);
+        // 3rd invalidation (return from GDM) -> true.
+        fs.writeFileSync(stateFile, "true\nfalse\nfalse\ntrue\n");
+
+        const stub = (name, body) => fs.writeFileSync(
+            path.join(bin, name),
+            "#!/bin/sh\n" + body + "\n",
+            { mode: 0o755 }
+        );
+        stub("setpriv", 'shift; shift; exec "$@"');
+        stub("busctl", `
+if [ "$2" = "call" ] && [ "$6" = "GetSession" ]; then
+    echo 'o "/org/freedesktop/login1/session/_32"'
+    exit 0
+fi
+if [ "$2" = "get-property" ] && [ "$6" = "Active" ]; then
+    val=$(head -n 1 "${stateFile}")
+    tail -n +2 "${stateFile}" > "${stateFile}.tmp" && mv "${stateFile}.tmp" "${stateFile}"
+    echo "b $val"
+    exit 0
+fi
+exit 1
+`);
+        // Emulates real systemd-logind EMITS_INVALIDATION output (NO boolean in PropertiesChanged!)
+        stub("dbus-monitor", `
+cat <<'EOF'
+signal time=1.0 sender=:1.4 -> destination=(null destination) serial=10 path=/org/freedesktop/login1/session/_32; interface=org.freedesktop.DBus.Properties; member=PropertiesChanged
+   string "org.freedesktop.login1.Session"
+   array [
+   ]
+   array [
+      string "Active"
+   ]
+signal time=1.1 sender=:1.4 -> destination=(null destination) serial=11 path=/org/freedesktop/login1/seat/seat0; interface=org.freedesktop.DBus.Properties; member=PropertiesChanged
+   string "org.freedesktop.login1.Seat"
+   array [
+   ]
+   array [
+      string "ActiveSession"
+   ]
+signal time=2.0 sender=:1.4 -> destination=(null destination) serial=12 path=/org/freedesktop/login1/session/_32; interface=org.freedesktop.DBus.Properties; member=PropertiesChanged
+   string "org.freedesktop.login1.Session"
+   array [
+   ]
+   array [
+      string "Active"
+   ]
+signal time=3.0 sender=:1.4 -> destination=(null destination) serial=13 path=/org/freedesktop/login1/session/_32; interface=org.freedesktop.login1.Session; member=Lock
+signal time=4.0 sender=:1.4 -> destination=(null destination) serial=14 path=/org/freedesktop/login1; interface=org.freedesktop.login1.Manager; member=PrepareForSleep
+   boolean true
+signal time=5.0 sender=:1.4 -> destination=(null destination) serial=15 path=/org/freedesktop/login1; interface=org.freedesktop.login1.Manager; member=PrepareForSleep
+   boolean false
+EOF
+`);
+        const script = path.join(top, "scripts", "system", "logind-watch.sh");
+        const res = spawnSync("sh", [script], {
+            env: {
+                PATH: bin + ":/usr/bin:/bin",
+                XDG_SESSION_ID: "2",
+                XDG_SEAT: "seat0",
+                USER: "hypr2"
+            },
+            encoding: "utf8"
+        });
+        assert.strictEqual(res.status, 0, "logind-watch.sh exited cleanly: " + res.stderr);
+        const events = res.stdout.trim().split("\n").filter(Boolean);
+        assert.deepStrictEqual(
+            events,
+            ["ACTIVE=false", "ACTIVE=true", "LOCK", "SLEEP_START", "SLEEP_END"],
+            "emits deduplicated ACTIVE transitions from EMITS_INVALIDATION plus LOCK and SLEEP events"
+        );
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
 });
 
 console.log("\nmatrix-lock: " + passed + " passed");

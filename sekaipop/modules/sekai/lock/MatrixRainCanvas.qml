@@ -178,11 +178,14 @@ Item {
         }
     }
 
+    function kick() {
+        atlasCanvas.queuePaint(false)
+        root.simTime = MRM.advanceTime(Date.now(), root.speedMult)
+    }
+
     onRunningChanged: {
-        if (running) {
-            atlasCanvas.queuePaint(false)
-            root.simTime = MRM.advanceTime(Date.now(), root.speedMult)
-        }
+        if (running)
+            root.kick()
     }
 
     onVisibleChanged: {

@@ -40,7 +40,10 @@ Item {
     Connections {
         target: root.context
         function onFocusRequested() { root.grabKeys() }
-        function onResumed() { root.grabKeys() }
+        function onResumed() {
+            root.grabKeys()
+            rain.kick()
+        }
     }
 
     Component.onCompleted: {
