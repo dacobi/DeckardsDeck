@@ -411,6 +411,21 @@ SettingsPage {
             onPicked: id => SettingsService.set("screensaver.color", id)
         }
 
+        SettingChoice {
+            label: "Rain speed"
+            sublabel: "How fast the 3D parallax Matrix streams cascade"
+            current: {
+                const sp = SettingsService.get("screensaver.speed")
+                return (sp === "slow" || sp === "fast") ? sp : "normal"
+            }
+            options: [
+                { id: "slow", label: "Slow", icon: "slow_motion_video" },
+                { id: "normal", label: "Normal", icon: "speed" },
+                { id: "fast", label: "Fast", icon: "bolt" }
+            ]
+            onPicked: id => SettingsService.set("screensaver.speed", id)
+        }
+
         SettingStepper {
             icon: "hourglass_top"
             label: "Screensaver after"

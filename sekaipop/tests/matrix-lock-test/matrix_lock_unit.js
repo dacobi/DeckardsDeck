@@ -1,5 +1,5 @@
-// Unit tests for the Matrix rain screensaver, seamless lock hand-off, and
-// unlock-window incineration physics.
+// Unit tests for the GPU 3-layer 3D parallax Matrix rain shader, shared timing/seed,
+// unlock-window incineration clipping, and screensaver/lock wiring.
 // Run:  node tests/matrix-lock-test/matrix_lock_unit.js
 const fs = require("fs");
 const path = require("path");
@@ -7,13 +7,20 @@ const assert = require("assert");
 
 const top = path.join(__dirname, "..", "..");
 const read = rel => fs.readFileSync(path.join(top, rel), "utf8");
+const exists = rel => fs.existsSync(path.join(top, rel));
 
 // Load the real MatrixRainMath.js (strip QML `.pragma library`).
 function loadMath() {
     const src = read("modules/common/functions/MatrixRainMath.js")
         .replace(/^\s*\.pragma\s+library\s*$/m, "");
-    const wrapper = new Function(src + "\nreturn { GLYPHS, getState, resetState, columnOverlapsRect, stopRowFor, visibleCellRange, spawnEmbers, stepState, paletteFor };");
+    const wrapper = new Function(src + "\nreturn { ATLAS_COLS, ATLAS_ROWS, GLYPHS, speedMultiplier, screenSeed, advanceTime, currentTime, resetClock, columnOverlapsRect, stopRowFor, paletteFor };");
     return wrapper();
+}
+
+function uniformBlock(glsl) {
+    const m = /uniform buf \{([\s\S]*?)\} ubuf;/.exec(glsl);
+    assert.ok(m, "shader declares uniform buf");
+    return m[1].split("\n").map(l => l.replace(/\/\/.*/, "").trim()).filter(Boolean);
 }
 
 let passed = 0;
@@ -25,17 +32,41 @@ function ok(name, fn) {
 
 const MRM = loadMath();
 
-ok("shared per-screen state returns the same instance per monitor and isolates monitors", () => {
-    MRM.resetState();
-    const a1 = MRM.getState("DP-1", 1920, 1080, 18, 21);
-    const a2 = MRM.getState("DP-1", 1920, 1080, 18, 21);
-    const b1 = MRM.getState("HDMI-A-1", 1920, 1080, 18, 21);
-    assert.strictEqual(a1, a2, "same monitor shares rain columns across overlay & lock surface");
-    assert.notStrictEqual(a1, b1, "distinct monitors keep separate states");
-    assert.strictEqual(a1.cols.length, Math.ceil(1920 / 18));
-    MRM.resetState("DP-1");
-    const a3 = MRM.getState("DP-1", 1920, 1080, 18, 21);
-    assert.notStrictEqual(a1, a3, "resetState rebuilds the monitor state");
+ok("glyph atlas table has exact 8x8 = 64 glyphs", () => {
+    assert.strictEqual(MRM.ATLAS_COLS, 8);
+    assert.strictEqual(MRM.ATLAS_ROWS, 8);
+    assert.strictEqual(MRM.GLYPHS.length, 64, "GLYPHS fills all 64 atlas slots");
+});
+
+ok("screenSeed is deterministic per monitor and distinct across monitors", () => {
+    const a1 = MRM.screenSeed("DP-1");
+    const a2 = MRM.screenSeed("DP-1");
+    const b1 = MRM.screenSeed("HDMI-A-1");
+    assert.strictEqual(a1, a2, "same monitor shares identical seed across overlay & lock surface");
+    assert.notStrictEqual(a1, b1, "different monitors get distinct streams");
+    assert.ok(a1 >= 1 && a1 <= 997);
+});
+
+ok("speedMultiplier orders slow < normal < fast cleanly", () => {
+    assert.ok(MRM.speedMultiplier("slow") < MRM.speedMultiplier("normal"));
+    assert.ok(MRM.speedMultiplier("normal") < MRM.speedMultiplier("fast"));
+    assert.strictEqual(MRM.speedMultiplier("unknown"), MRM.speedMultiplier("normal"));
+});
+
+ok("advanceTime shares a monotonic speed-scaled clock without double-stepping", () => {
+    MRM.resetClock();
+    assert.strictEqual(MRM.advanceTime(1000, 1.0), 0, "initial tick establishes baseline");
+    const t1 = MRM.advanceTime(1050, 1.0);
+    assert.ok(Math.abs(t1 - 0.05) < 1e-6, "50ms at 1.0x advances by 0.05s");
+
+    // Second monitor calling at identical timestamp must NOT double-step
+    const t1Dup = MRM.advanceTime(1050, 1.0);
+    assert.strictEqual(t1Dup, t1, "same-frame call from second monitor does not double-step");
+
+    // Fast mode scales delta smoothly without jumping
+    const t2 = MRM.advanceTime(1100, MRM.speedMultiplier("fast"));
+    assert.ok(t2 > t1 + 0.07, "fast speed advances proportionally faster");
+    assert.strictEqual(MRM.currentTime(), t2);
 });
 
 ok("columnOverlapsRect and stopRowFor identify columns intersecting the unlock window", () => {
@@ -48,93 +79,6 @@ ok("columnOverlapsRect and stopRowFor identify columns intersecting the unlock w
     assert.ok((stop + 1) * 21 <= rect.y, "stopRow cell never crosses rect.y");
 });
 
-ok("visibleCellRange never draws characters inside or below the unlock window", () => {
-    const rect = { active: true, x: 700, y: 400, w: 460, h: 280 };
-    const cellH = 21;
-    const stopRow = MRM.stopRowFor(rect, cellH);
-    const rowCount = Math.ceil(1080 / cellH) + 2;
-
-    // Stream head well past the unlock window (e.g. halfway through or below it)
-    const blockedCol = { headRow: stopRow + 15, trailLen: 20 };
-    const blockedRange = MRM.visibleCellRange(blockedCol, stopRow, true, rowCount);
-    assert.ok(blockedRange !== null, "trailing cells above the card still show");
-    assert.ok(blockedRange.maxRow <= stopRow, "maxRow never enters unlock card (" + blockedRange.maxRow + " <= " + stopRow + ")");
-    assert.ok((blockedRange.maxRow + 1) * cellH <= rect.y, "bottom pixel stays above rect.y");
-
-    // Once the entire tail passes stopRow, nothing is drawn at all (never reappears underneath)
-    const pastTailCol = { headRow: stopRow + 30, trailLen: 15 };
-    assert.strictEqual(MRM.visibleCellRange(pastTailCol, stopRow, true, rowCount), null, "zero letters below unlock card");
-
-    // Unblocked columns beside the card still fall all the way down
-    const freeCol = { headRow: stopRow + 15, trailLen: 20 };
-    const freeRange = MRM.visibleCellRange(freeCol, stopRow, false, rowCount);
-    assert.ok(freeRange && freeRange.maxRow > stopRow + 10, "free columns flow normally beside the card");
-});
-
-ok("stepState incinerates streams touching the unlock window and spawns embers", () => {
-    MRM.resetState();
-    const st = MRM.getState("DP-1", 1920, 1080, 18, 21);
-    const rect = { active: true, x: 700, y: 420, w: 460, h: 280 };
-    const stopRow = MRM.stopRowFor(rect, st.cellH);
-
-    // Steady-state card open: park other columns above screen and place one column just above stopRow
-    st.wasAvoidActive = true;
-    for (const c of st.cols)
-        c.headRow = -10;
-    const targetCol = st.cols.find(c => MRM.columnOverlapsRect(c.x, st.cellW, rect));
-    assert.ok(targetCol, "found a column overlapping rect");
-    targetCol.headRow = stopRow - 0.1;
-    targetCol.speed = 20;
-    targetCol.searing = 0;
-
-    MRM.stepState(st, 0.05, rect, 1000);
-    assert.ok(targetCol.searing > 0.5, "contact column ignites searing glow");
-    assert.ok(st.embers.length > 0, "incineration spawns embers");
-    for (const e of st.embers) {
-        assert.ok(e.y <= rect.y + 4, "top-edge ember spawns at or above the unlock window top edge");
-    }
-});
-
-ok("stepState triggers a pop-in incineration burst when the unlock window opens", () => {
-    MRM.resetState();
-    const st = MRM.getState("DP-1", 1920, 1080, 18, 21);
-    const rectOff = { active: false, x: 0, y: 0, w: 0, h: 0 };
-    const rectOn = { active: true, x: 600, y: 360, w: 500, h: 300 };
-    const stopRow = MRM.stopRowFor(rectOn, st.cellH);
-
-    // Put multiple overlapping columns squarely across the card area
-    for (const c of st.cols) {
-        if (MRM.columnOverlapsRect(c.x, st.cellW, rectOn))
-            c.headRow = stopRow + 6;
-    }
-
-    MRM.stepState(st, 0.033, rectOff, 1000);
-    assert.strictEqual(st.embers.length, 0, "no embers when unlock window is hidden");
-
-    MRM.stepState(st, 0.033, rectOn, 1050);
-    assert.ok(st.embers.length >= 6, "pop-in burst spawns embers from incinerated columns");
-});
-
-ok("stepState 8ms timestamp guard prevents double-stepping across hand-off windows", () => {
-    MRM.resetState();
-    const st = MRM.getState("DP-1", 1920, 1080, 18, 21);
-    const col = st.cols[0];
-    col.headRow = 10;
-    col.speed = 10;
-
-    MRM.stepState(st, 0.1, null, 2000);
-    const afterFirst = col.headRow;
-    assert.ok(afterFirst > 10.5, "first step advances rain");
-
-    // Second call 3ms later (e.g. overlapping surface during hand-off) must be ignored
-    MRM.stepState(st, 0.1, null, 2003);
-    assert.strictEqual(col.headRow, afterFirst, "duplicate call within 8ms is skipped");
-
-    // Next real frame 33ms later advances again
-    MRM.stepState(st, 0.1, null, 2036);
-    assert.ok(col.headRow > afterFirst + 0.5, "later frame advances normally");
-});
-
 ok("paletteFor returns classic #00ff41 by default and theme accent in theme mode", () => {
     const green = MRM.paletteFor("green", "#ff2a85");
     assert.strictEqual(green.primary.toLowerCase(), "#00ff41");
@@ -144,7 +88,44 @@ ok("paletteFor returns classic #00ff41 by default and theme accent in theme mode
     assert.strictEqual(fallback.primary.toLowerCase(), "#00ff41");
 });
 
-ok("QML wiring: LockState, LockContext, LockMatrixSurface, ScreensaverOverlay, Lockscreen, Settings", () => {
+ok("GPU shader pair matrix_rain.vert/frag exists, compiled .qsb exist, and uniform blocks match", () => {
+    assert.ok(exists("shaders/matrix_rain.vert.qsb"), "matrix_rain.vert.qsb compiled");
+    assert.ok(exists("shaders/matrix_rain.frag.qsb"), "matrix_rain.frag.qsb compiled");
+    assert.ok(fs.statSync(path.join(top, "shaders/matrix_rain.frag.qsb")).size > 500, "frag.qsb non-empty");
+
+    const vert = read("shaders/matrix_rain.vert");
+    const frag = read("shaders/matrix_rain.frag");
+    const vBlock = uniformBlock(vert);
+    const fBlock = uniformBlock(frag);
+    assert.deepStrictEqual(vBlock, fBlock, "matrix_rain vert & frag std140 uniform blocks match exactly");
+
+    const declared = new Set(fBlock.map(l => l.split(/[ ;]+/)[1]));
+    const used = new Set([...frag.replace(/\/\/.*/g, "").matchAll(/ubuf\.(\w+)/g)].map(m => m[1]));
+    for (const u of used)
+        assert.ok(declared.has(u), "frag reads undeclared uniform ubuf." + u);
+
+    // Every non-Qt uniform + glyphAtlas must be supplied on MatrixRainCanvas's ShaderEffect
+    const canvasQml = read("modules/sekai/lock/MatrixRainCanvas.qml");
+    const effect = canvasQml.slice(canvasQml.indexOf("ShaderEffect {"));
+    const supplied = new Set([...effect.matchAll(/property \w+ (\w+):/g)].map(m => m[1]));
+    for (const d of declared) {
+        if (d === "qt_Matrix" || d === "qt_Opacity") continue;
+        assert.ok(supplied.has(d), "MatrixRainCanvas ShaderEffect supplies uniform `" + d + "`");
+    }
+    assert.ok(supplied.has("glyphAtlas"), "MatrixRainCanvas ShaderEffect supplies sampler2D `glyphAtlas`");
+
+    // Verify 3 parallax layers, strict unlock-card clipping, and GPU incineration sparks
+    assert.ok(/if \(blocked && row > stopRow\)\s*\{\s*return vec3\(0\.0\);/.test(frag), "strict clipping blocks all glyphs inside/below avoidRect");
+    assert.strictEqual((frag.match(/evalLayer\(/g) || []).length, 4, "1 definition + 3 parallax depth layer calls");
+    assert.ok(/evalIncinerationFX\(px, scale\)/.test(frag), "GPU incineration rim glow & rising sparks evaluated");
+});
+
+ok("QML wiring: MatrixRainCanvas, LockState, LockContext, LockMatrixSurface, ScreensaverOverlay, Lockscreen, Settings", () => {
+    const canvasQml = read("modules/sekai/lock/MatrixRainCanvas.qml");
+    assert.ok(/FrameAnimation\s*\{/.test(canvasQml), "MatrixRainCanvas drives shader via native vsync FrameAnimation");
+    assert.ok(/id: atlasCanvas/.test(canvasQml), "MatrixRainCanvas pre-bakes glyph atlas once");
+    assert.ok(/Directories\.shader\("matrix_rain\.frag\.qsb"\)/.test(canvasQml), "MatrixRainCanvas loads matrix_rain.frag.qsb");
+
     const lockState = read("services/LockState.qml");
     assert.ok(/function startScreensaver\(preview\)/.test(lockState), "LockState.startScreensaver");
     assert.ok(/function stopScreensaver\(\)/.test(lockState), "LockState.stopScreensaver");
@@ -179,6 +160,7 @@ ok("QML wiring: LockState, LockContext, LockMatrixSurface, ScreensaverOverlay, L
     assert.ok(/title: "Screensaver"/.test(settings), "Settings has Screensaver card");
     assert.ok(/screensaver\.enabled/.test(settings), "Settings toggles screensaver.enabled");
     assert.ok(/screensaver\.color/.test(settings), "Settings configures screensaver.color");
+    assert.ok(/screensaver\.speed/.test(settings), "Settings configures screensaver.speed");
     assert.ok(/idle\.screensaver/.test(settings), "Settings configures idle.screensaver");
     assert.ok(/idle\.lockDelay/.test(settings), "Settings configures idle.lockDelay");
     assert.ok(/LockState\.startScreensaver\(true\)/.test(settings), "Settings has screensaver preview action");

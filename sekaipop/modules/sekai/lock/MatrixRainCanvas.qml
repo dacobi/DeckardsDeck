@@ -3,183 +3,165 @@ import qs.modules.common
 import qs.services
 import "../../common/functions/MatrixRainMath.js" as MRM
 
-// High-FPS Matrix rain renderer with unlock-window incineration physics.
-// Shares per-monitor column & ember state through MatrixRainMath (.pragma library)
-// so ScreensaverOverlay, LockMatrixSurface, and LockRing's unlock texture stay
-// 100% continuous with zero flicker or rain reset on hand-off.
+// High-FPS GPU Matrix rain renderer (3-layer 3D parallax + unlock-window incineration).
+// Pre-bakes a 64-glyph Katakana/alphanumeric texture atlas ONCE, then renders all 3
+// depth layers and incineration embers completely on the GPU via shaders/matrix_rain.frag
+// at native monitor refresh rate with ~0% CPU load.
+//
+// Shares a single monotonic clock & per-monitor seed through MatrixRainMath (.pragma library)
+// so ScreensaverOverlay, LockMatrixSurface, and LockRing's unlock texture stay 100%
+// pixel-identical with zero flicker or rain reset across hand-offs.
 Item {
     id: root
 
     property string screenName: ""
     property real uiScale: 1
-    // "green" (classic #00FF41) | "theme" (active Deckard's Deck accent)
+    // "green" (classic #00ff41) | "theme" (active Deckard's Deck accent)
     property string colorMode: SettingsService.get("screensaver.color") || "green"
-    // When active, characters touching the top edge incinerate into embers and
-    // zero glyphs are drawn over or below this rectangle.
+    // "slow" | "normal" | "fast"
+    property string speedMode: SettingsService.get("screensaver.speed") || "normal"
+    // When active, all 3 layers strictly clip above avoidRect.y and incinerate into GPU sparks.
     property var avoidRect: ({ active: false, x: 0, y: 0, w: 0, h: 0 })
-    // Animate & repaint while visible. Set `stepOwner: false` on secondary copies
-    // (like LockRing's texture snapshot) so only one surface steps physics per monitor.
+    // Animate while active. Kept API-compatible with LockMatrixSurface & ScreensaverOverlay.
     property bool running: true
     property bool stepOwner: true
 
-    readonly property int cellW: Math.max(14, Math.round(18 * root.uiScale))
-    readonly property int cellH: Math.max(16, Math.round(21 * root.uiScale))
-    readonly property int fontPx: Math.max(12, Math.round(16 * root.uiScale))
     readonly property var pal: MRM.paletteFor(root.colorMode, String(Theme.accentCyan))
-    readonly property color primaryCol: Qt.color(root.pal.primary)
+    readonly property real speedMult: MRM.speedMultiplier(root.speedMode)
+    readonly property real monitorSeed: MRM.screenSeed(root.screenName)
+    readonly property bool avoidOn: !!(root.avoidRect
+        && root.avoidRect.active
+        && (Number(root.avoidRect.w) || 0) > 0
+        && (Number(root.avoidRect.h) || 0) > 0)
 
-    Rectangle {
-        anchors.fill: parent
-        color: root.pal.bg
-    }
+    property real simTime: MRM.currentTime()
+    property real avoidBurst: 0
 
+    // One-time pre-baked 512x512 (8x8 = 64 glyphs) monochrome texture atlas.
+    // Kept `visible: true` at z: -1 behind the opaque background & shader so Qt Quick
+    // guarantees immediate painting on creation without ever showing the raw atlas.
     Canvas {
-        id: canvas
-        anchors.fill: parent
-        renderTarget: Canvas.FramebufferObject
-        renderStrategy: Canvas.Cooperative
-
-        property var simState: null
-        property double lastTickMs: 0
-
-        function ensureState() {
-            if (width < 16 || height < 16)
-                return null
-            const s = MRM.getState(root.screenName, width, height, root.cellW, root.cellH)
-            canvas.simState = s
-            return s
-        }
-
-        onWidthChanged: {
-            ensureState()
-            requestPaint()
-        }
-        onHeightChanged: {
-            ensureState()
-            requestPaint()
-        }
+        id: atlasCanvas
+        x: 0
+        y: 0
+        width: 512
+        height: 512
+        z: -1
+        renderTarget: Canvas.Image
+        layer.enabled: true
+        layer.smooth: true
+        property bool painted: false
 
         onPaint: {
             const ctx = getContext("2d")
-            const w = width
-            const h = height
-            if (w < 16 || h < 16)
-                return
-            const st = ensureState()
-            if (!st)
-                return
-
-            ctx.fillStyle = root.pal.bg
-            ctx.fillRect(0, 0, w, h)
-
-            const avoid = root.avoidRect
-            const avoidActive = !!(avoid && avoid.active && (Number(avoid.w) || 0) > 0 && (Number(avoid.h) || 0) > 0)
-            const stopRow = avoidActive ? MRM.stopRowFor(avoid, st.cellH) : st.rowCount + 10
-            const pc = root.primaryCol
-            const pr = Math.round(pc.r * 255)
-            const pg = Math.round(pc.g * 255)
-            const pb = Math.round(pc.b * 255)
-
-            ctx.font = "700 " + root.fontPx + "px \"" + Theme.monoFontFamily + "\", monospace"
+            ctx.clearRect(0, 0, width, height)
+            ctx.fillStyle = "#ffffff"
+            ctx.font = "700 44px \"" + Theme.monoFontFamily + "\", monospace"
             ctx.textAlign = "center"
-            ctx.textBaseline = "top"
+            ctx.textBaseline = "middle"
 
-            for (let i = 0; i < st.cols.length; i++) {
-                const col = st.cols[i]
-                const blocked = avoidActive && MRM.columnOverlapsRect(col.x, st.cellW, avoid)
-                const range = MRM.visibleCellRange(col, stopRow, blocked, st.rowCount)
-                if (!range)
-                    continue
+            const cols = MRM.ATLAS_COLS
+            const rows = MRM.ATLAS_ROWS
+            const cw = width / cols
+            const ch = height / rows
+            const glyphs = MRM.GLYPHS
 
-                const cx = col.x + st.cellW * 0.5
-                const charsLen = col.chars.length
-                for (let row = range.minRow; row <= range.maxRow; row++) {
-                    const distFromHead = range.headInt - row
-                    const ch = col.chars[((row % charsLen) + charsLen) % charsLen]
-                    const y = row * st.cellH
-
-                    if (blocked && row === stopRow && col.searing > 0.08) {
-                        // Searing contact glyph incinerating right on the unlock window's top edge
-                        const heat = col.searing
-                        ctx.fillStyle = heat > 0.65
-                            ? root.pal.emberHot
-                            : (heat > 0.35 ? root.pal.emberMid : root.pal.emberCool)
-                        ctx.fillText(ch, cx, y)
-                    } else if (distFromHead === 0) {
-                        // Bright white-tinted Matrix lead glyph
-                        ctx.fillStyle = root.pal.head
-                        ctx.fillText(ch, cx, y)
-                    } else {
-                        const frac = 1.0 - (distFromHead / Math.max(1, col.trailLen))
-                        const alpha = Math.max(0.05, Math.min(0.95, frac * frac * col.brightness))
-                        ctx.fillStyle = "rgba(" + pr + "," + pg + "," + pb + "," + alpha.toFixed(3) + ")"
-                        ctx.fillText(ch, cx, y)
-                    }
-                }
+            for (let i = 0; i < cols * rows; i++) {
+                const gx = i % cols
+                const gy = Math.floor(i / cols)
+                const chStr = glyphs.charAt(i % glyphs.length)
+                ctx.fillText(chStr, gx * cw + cw * 0.5, gy * ch + ch * 0.52)
             }
+            atlasCanvas.painted = true
+        }
 
-            // Draw incineration embers & sparks along the unlock window edge
-            if (st.embers.length > 0) {
-                for (let eIdx = 0; eIdx < st.embers.length; eIdx++) {
-                    const e = st.embers[eIdx]
-                    const t = e.life / Math.max(0.01, e.maxLife)
-                    const a = Math.max(0, 1.0 - t)
-                    if (a <= 0.02)
-                        continue
-                    let colStr
-                    if (t < 0.25)
-                        colStr = "rgba(255,255,255," + a.toFixed(3) + ")"
-                    else if (t < 0.62)
-                        colStr = "rgba(255,176,0," + a.toFixed(3) + ")"
-                    else
-                        colStr = "rgba(255,42,85," + (a * 0.85).toFixed(3) + ")"
+        Component.onCompleted: requestPaint()
+    }
 
-                    ctx.fillStyle = colStr
-                    if (e.char && t < 0.55) {
-                        ctx.fillText(e.char, e.x, e.y - root.fontPx * 0.5)
-                    } else {
-                        const sz = Math.max(1.2, e.size * (1.0 - t * 0.55))
-                        ctx.fillRect(e.x - sz * 0.5, e.y - sz * 0.5, sz, sz)
-                    }
-                }
+    Connections {
+        target: Theme
+        function onMonoFontFamilyChanged() {
+            atlasCanvas.requestPaint()
+        }
+    }
+
+    // Opaque deep Matrix backdrop (covers atlasCanvas at z: -1 and acts as fallback).
+    Rectangle {
+        anchors.fill: parent
+        z: 0
+        color: root.pal.bg
+    }
+
+    // Full-screen GPU 3-layer 3D parallax Matrix rain + incineration shader.
+    ShaderEffect {
+        id: rainShader
+        anchors.fill: parent
+        z: 1
+
+        property var glyphAtlas: atlasCanvas
+        property color primaryColor: Qt.color(root.pal.primary)
+        property color headColor: Qt.color(root.pal.head)
+        property color bgColor: Qt.color(root.pal.bg)
+        property vector4d avoidRect: Qt.vector4d(
+            root.avoidOn ? (Number(root.avoidRect.x) || 0) : 0,
+            root.avoidOn ? (Number(root.avoidRect.y) || 0) : 0,
+            root.avoidOn ? (Number(root.avoidRect.w) || 0) : 0,
+            root.avoidOn ? (Number(root.avoidRect.h) || 0) : 0
+        )
+        property vector2d resolution: Qt.vector2d(Math.max(1, width), Math.max(1, height))
+        property real time: root.simTime
+        property real uiScale: root.uiScale
+        property real screenSeed: root.monitorSeed
+        property real avoidActive: root.avoidOn ? 1.0 : 0.0
+        property real avoidBurst: root.avoidBurst
+
+        vertexShader: Directories.shader("matrix_rain.vert.qsb")
+        fragmentShader: Directories.shader("matrix_rain.frag.qsb")
+
+        onStatusChanged: {
+            if (status === ShaderEffect.Error) {
+                console.warn("MatrixRainCanvas: matrix_rain shader failed to load (run shaders/compile-shaders.sh): " + log)
             }
         }
     }
 
-    Timer {
-        id: ticker
-        interval: 33 // ~30 fps: silky Matrix rain with low GPU overhead across multi-monitor setups
-        repeat: true
-        running: root.running && canvas.width >= 16 && canvas.height >= 16
+    // Pop-in incineration burst flash whenever the unlock window appears.
+    NumberAnimation {
+        id: burstAnim
+        target: root
+        property: "avoidBurst"
+        from: 1.0
+        to: 0.0
+        duration: 520
+        easing.type: Easing.OutCubic
+    }
+
+    onAvoidOnChanged: {
+        if (avoidOn) {
+            burstAnim.restart()
+        } else {
+            burstAnim.stop()
+            root.avoidBurst = 0
+        }
+    }
+
+    // Native compositor-vsync clock driver (updates only 1 float uniform per frame).
+    FrameAnimation {
+        running: root.running && root.width >= 16 && root.height >= 16
         onTriggered: {
-            const now = Date.now()
-            const dt = canvas.lastTickMs > 0 ? (now - canvas.lastTickMs) / 1000.0 : 0.033
-            canvas.lastTickMs = now
-            const st = canvas.ensureState()
-            if (st && root.stepOwner)
-                MRM.stepState(st, dt, root.avoidRect, now)
-            canvas.requestPaint()
+            root.simTime = MRM.advanceTime(Date.now(), root.speedMult)
         }
     }
 
     onRunningChanged: {
         if (running) {
-            canvas.lastTickMs = Date.now()
-            canvas.ensureState()
-            canvas.requestPaint()
-        }
-    }
-
-    onVisibleChanged: {
-        if (visible) {
-            canvas.lastTickMs = Date.now()
-            canvas.ensureState()
-            canvas.requestPaint()
+            if (!atlasCanvas.painted)
+                atlasCanvas.requestPaint()
+            root.simTime = MRM.advanceTime(Date.now(), root.speedMult)
         }
     }
 
     Component.onCompleted: {
-        canvas.ensureState()
-        canvas.requestPaint()
+        root.simTime = MRM.advanceTime(Date.now(), root.speedMult)
     }
 }

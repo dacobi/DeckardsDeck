@@ -184,7 +184,8 @@ try {
         ["idle.sleep", "15"],
         ["idle.sleepAction", '"suspend"'],
         ["screensaver.enabled", "true"],
-        ["screensaver.color", '"green"']
+        ["screensaver.color", '"green"'],
+        ["screensaver.speed", '"normal"']
     ])
         ok(new RegExp(`"${k.replace(".", "\\.")}": ${v},`).test(settings), k + " defaults to " + v)
     const presets = fs.readFileSync(path.join(top, "services", "DesktopPresetService.qml"), "utf8")

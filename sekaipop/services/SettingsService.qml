@@ -138,6 +138,7 @@ Singleton {
         // inactivity, then seamlessly transitions into the lock screen after `idle.lockDelay` seconds.
         "screensaver.enabled": true,
         "screensaver.color": "green",   // "green" (classic #00FF41 Matrix) | "theme" (active theme accent)
+        "screensaver.speed": "normal",  // "slow" | "normal" | "fast" Matrix rain fall speed
         "idle.screensaver": 3,          // minutes of idle before screensaver starts, 0 = never
         "idle.lockDelay": 30,           // seconds after screensaver starts before locking, 0 = immediate
         // Idle: minutes of no input before the screen locks, the screen turns off and the
