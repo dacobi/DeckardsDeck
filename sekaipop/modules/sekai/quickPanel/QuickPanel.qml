@@ -1778,6 +1778,7 @@ Scope {
     // board, and the grab comes back when the board is gone.
     readonly property bool grabWanted: (open || settingsOpen) && win.shown && !PanelImages.busy
                                        && !root.useCatcher && !root.coverCheat
+                                       && LockState.phase === "idle"
 
     onGrabWantedChanged: {
         if (grabWanted) {
@@ -1818,10 +1819,30 @@ Scope {
         }
     }
 
+    // Close the Quick Panel / Settings immediately whenever the screensaver or lock
+    // engages so its Overlay window and focus grab never intercept screensaver input.
+    Connections {
+        target: LockState
+
+        function onPhaseChanged() {
+            if (LockState.phase !== "idle") {
+                grabDelay.stop()
+                grab.active = false
+                if (root.open || root.settingsOpen)
+                    root.close()
+            }
+        }
+    }
+
     HyprlandFocusGrab {
         id: grab
         windows: root.grabList
         onCleared: {
+            if (LockState.phase !== "idle") {
+                grabDelay.stop()
+                grab.active = false
+                return
+            }
             // Not a click away: the focus moved while the phone was turning
             // back from the Settings. Keep the panel, and take hold again.
             if (root.turningBack || stage.flipping) {

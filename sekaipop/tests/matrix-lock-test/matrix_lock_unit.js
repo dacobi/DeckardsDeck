@@ -204,6 +204,10 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(!/idle\.lockDelay/.test(settings), "redundant Lock delay removed from Settings");
     assert.ok(/LockState\.startScreensaver\(true\)/.test(settings), "Settings has screensaver preview action");
     assert.ok(!/Lockscreen style/.test(settings), "Legacy Gacha/Calendar style picker removed from Settings");
+
+    const quickPanel = read("modules/sekai/quickPanel/QuickPanel.qml");
+    assert.ok(/grabWanted:[\s\S]{0,180}LockState\.phase === "idle"/.test(quickPanel), "QuickPanel never holds focus grab during screensaver or lock");
+    assert.ok(/target: LockState[\s\S]{0,260}root\.close\(\)/.test(quickPanel), "QuickPanel closes immediately when screensaver or lock engages");
 });
 
 ok("logind-watch.sh handles EMITS_INVALIDATION Active, ActiveSession, Lock, and PrepareForSleep", () => {

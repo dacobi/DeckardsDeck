@@ -379,11 +379,7 @@ SettingsPage {
             icon: "lock"
             label: "Lock now"
             detail: "Lock the screen"
-            onActivated: {
-                if (page.host)
-                    page.host.closeRequested()
-                LockState.lock()
-            }
+            onActivated: LockState.lock()
         }
     }
 
@@ -469,11 +465,7 @@ SettingsPage {
             icon: "play_arrow"
             label: "Preview screensaver"
             detail: "Run Matrix rain across all monitors (move mouse or press any key to dismiss)"
-            onActivated: {
-                if (page.host)
-                    page.host.closeRequested()
-                LockState.startScreensaver(true)
-            }
+            onActivated: LockState.startScreensaver(true)
         }
     }
 
