@@ -32,6 +32,27 @@ Item {
     property real pointerBaseX: 0
     property real pointerBaseY: 0
 
+    // Lazy-instantiate LockUnlockCard only on the monitor where input wakes it
+    // (saves ~1,500 lines of QML instantiation across 3 monitors at lock time).
+    property bool unlockCardLoaded: false
+    onPromptHereChanged: {
+        if (promptHere)
+            unlockCardLoaded = true
+    }
+
+    // On manual lock from idle, fade the live Matrix rain cleanly in from #030604
+    // right inside WlSessionLockSurface (zero mid-rain window swap).
+    property real entryOpacity: (root.interactive && LockState.fadeInOnLock) ? 0.0 : 1.0
+    NumberAnimation {
+        id: entryFadeAnim
+        target: root
+        property: "entryOpacity"
+        from: 0.0
+        to: 1.0
+        duration: LockState.lockFadeMs
+        easing.type: Easing.OutCubic
+    }
+
     function grabKeys() {
         if (root.interactive && LockState.locked)
             keyScope.forceActiveFocus()
@@ -47,13 +68,17 @@ Item {
     }
 
     Component.onCompleted: {
-        if (root.interactive)
+        if (root.interactive) {
             root.grabKeys()
+            if (LockState.fadeInOnLock)
+                entryFadeAnim.restart()
+        }
     }
 
     MatrixRainCanvas {
         id: rain
         anchors.fill: parent
+        opacity: root.entryOpacity
         screenName: root.screenName
         uiScale: root.uiScale
         running: root.interactive
@@ -63,11 +88,11 @@ Item {
         // "locking" / "unlocking" when WlSessionLockSurface is not mapped.
         stepOwner: root.interactive || LockState.phase === "locking" || LockState.phase === "unlocking"
         avoidRect: ({
-            active: root.promptHere && unlockCard.visible,
-            x: unlockCard.x,
-            y: unlockCard.y,
-            w: unlockCard.width,
-            h: unlockCard.height
+            active: root.promptHere && unlockCardLoader.item !== null && unlockCardLoader.item.visible,
+            x: unlockCardLoader.x,
+            y: unlockCardLoader.y,
+            w: unlockCardLoader.item ? unlockCardLoader.item.width : 0,
+            h: unlockCardLoader.item ? unlockCardLoader.item.height : 0
         })
     }
 
@@ -190,15 +215,19 @@ Item {
         }
     }
 
-    // Centered cyberpunk unlock / password window (only visible on the cursor's monitor)
-    LockUnlockCard {
-        id: unlockCard
+    // Centered cyberpunk unlock / password window (lazy-loaded only on the cursor's monitor)
+    Loader {
+        id: unlockCardLoader
         anchors.centerIn: parent
         z: 10
-        context: root.context
-        overlay: root
-        uiScale: root.uiScale
-        shown: root.promptHere
-        onFocusRequested: root.grabKeys()
+        active: root.interactive && (root.promptHere || root.unlockCardLoaded)
+
+        sourceComponent: LockUnlockCard {
+            context: root.context
+            overlay: root
+            uiScale: root.uiScale
+            shown: root.promptHere
+            onFocusRequested: root.grabKeys()
+        }
     }
 }

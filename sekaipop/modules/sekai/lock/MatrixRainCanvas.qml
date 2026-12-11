@@ -43,67 +43,24 @@ Item {
     property real simTime: MRM.currentTime()
     property real avoidBurst: 0
 
-    // One-time pre-baked 384x384 (8x8 = 64 glyphs, 48x48 each) monochrome texture atlas.
-    // Kept `visible: true` outside the clipped viewport (-1024, -1024) with a single-shot
-    // paint guard so it paints synchronously once on creation with zero redundant CPU passes
-    // and never peeks through the transparent unlock shockwave hole.
-    Canvas {
-        id: atlasCanvas
+    // Pre-baked 512x512 (8x8 = 64 glyphs) monochrome Noto Sans Mono CJK JP Bold atlas.
+    // Decoded synchronously once (<0.5ms) and shared across all monitors via Qt's image
+    // cache (zero per-monitor CPU Canvas fillText work). Kept outside the clipped viewport
+    // (-1024, -1024) so it never peeks through the transparent unlock shockwave hole.
+    Image {
+        id: atlasImage
         x: -1024
         y: -1024
-        width: 384
-        height: 384
+        width: 512
+        height: 512
         z: -1
-        renderTarget: Canvas.Image
-        renderStrategy: Canvas.Immediate
+        source: "file://" + Directories.asset("images/matrix-glyphs.png")
+        asynchronous: false
+        cache: true
+        smooth: true
+        mipmap: true
         layer.enabled: true
         layer.smooth: true
-        property bool painted: false
-        property bool paintQueued: false
-
-        function queuePaint(force) {
-            if (force) {
-                painted = false
-                paintQueued = false
-            }
-            if (painted || paintQueued)
-                return
-            paintQueued = true
-            requestPaint()
-        }
-
-        onPaint: {
-            const ctx = getContext("2d")
-            ctx.clearRect(0, 0, width, height)
-            ctx.fillStyle = "#ffffff"
-            ctx.font = "700 34px \"" + Theme.monoFontFamily + "\", monospace"
-            ctx.textAlign = "center"
-            ctx.textBaseline = "middle"
-
-            const cols = MRM.ATLAS_COLS
-            const rows = MRM.ATLAS_ROWS
-            const cw = width / cols
-            const ch = height / rows
-            const glyphs = MRM.GLYPHS
-
-            for (let i = 0; i < cols * rows; i++) {
-                const gx = i % cols
-                const gy = Math.floor(i / cols)
-                const chStr = glyphs.charAt(i % glyphs.length)
-                ctx.fillText(chStr, gx * cw + cw * 0.5, gy * ch + ch * 0.52)
-            }
-            atlasCanvas.painted = true
-            atlasCanvas.paintQueued = false
-        }
-
-        Component.onCompleted: queuePaint(false)
-    }
-
-    Connections {
-        target: Theme
-        function onMonoFontFamilyChanged() {
-            atlasCanvas.queuePaint(true)
-        }
     }
 
     // Opaque deep Matrix backdrop (hidden during unlock shockwave so live desktop shows through).
@@ -120,7 +77,7 @@ Item {
         anchors.fill: parent
         z: 1
 
-        property var glyphAtlas: atlasCanvas
+        property var glyphAtlas: atlasImage
         property color primaryColor: Qt.color(root.pal.primary)
         property color headColor: Qt.color(root.pal.head)
         property color bgColor: Qt.color(root.pal.bg)
@@ -179,18 +136,12 @@ Item {
     }
 
     function kick() {
-        atlasCanvas.queuePaint(false)
         root.simTime = MRM.advanceTime(Date.now(), root.speedMult)
     }
 
     onRunningChanged: {
         if (running)
             root.kick()
-    }
-
-    onVisibleChanged: {
-        if (visible)
-            atlasCanvas.queuePaint(false)
     }
 
     Component.onCompleted: {

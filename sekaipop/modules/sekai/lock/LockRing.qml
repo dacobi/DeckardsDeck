@@ -51,24 +51,15 @@ PanelWindow {
     // Only one overlay drives phase completion; all other monitors follow in lockstep.
     readonly property bool isPrimary: win.modelData === Quickshell.screens[0]
 
-    property real fadeOpacity: 0
+    property real fadeOpacity: 1
     property real unlockProgress: 0
-    // Keeps LockRing smoothly ticking for ~350ms right after locking -> locked so
-    // the rain never visibly freezes while WlSessionLockSurface maps over it.
-    property bool handoffRunning: false
-    property string lastPhase: "idle"
-
-    Timer {
-        id: lockHandoffTimer
-        interval: 350
-        onTriggered: win.handoffRunning = false
-    }
 
     readonly property real screenX: win.modelData ? (Number(win.modelData.x) || 0) : 0
     readonly property real screenY: win.modelData ? (Number(win.modelData.y) || 0) : 0
 
     // Direct single-pass GPU Matrix rain renderer (zero offscreen FBO copy).
-    // Destroyed while idle/screensaver so it holds zero GPU resources until needed.
+    // Sits mapped & paused underneath WlSessionLockSurface while locked so there
+    // is zero desktop flash when WlSessionLock releases into the unlock blast.
     Loader {
         id: rainLoader
         anchors.fill: parent
@@ -78,27 +69,13 @@ PanelWindow {
             screenName: win.modelData ? win.modelData.name : ""
             uiScale: ShellScale.forScreen(win.modelData)
             opacity: win.fadeOpacity
-            running: LockState.phase === "locking" || LockState.phase === "unlocking" || win.handoffRunning
+            running: LockState.phase === "unlocking"
             stepOwner: win.isPrimary
             unlockActive: LockState.phase === "unlocking"
             unlockCenterX: LockState.unlockOriginX - win.screenX
             unlockCenterY: LockState.unlockOriginY - win.screenY
             unlockRadius: LockState.unlockStartRadius
                 + (LockState.unlockMaxRadius - LockState.unlockStartRadius) * win.unlockProgress
-        }
-    }
-
-    NumberAnimation {
-        id: lockFadeAnim
-        target: win
-        property: "fadeOpacity"
-        from: 0.0
-        to: 1.0
-        duration: LockState.lockFadeMs
-        easing.type: Easing.OutCubic
-        onFinished: {
-            if (win.isPrimary && LockState.phase === "locking")
-                LockState.engage()
         }
     }
 
@@ -119,37 +96,17 @@ PanelWindow {
     }
 
     function syncPhase() {
-        const prev = win.lastPhase
         const ph = LockState.phase
-        win.lastPhase = ph
-        lockFadeAnim.stop()
         unlockBlastAnim.stop()
 
-        if (ph === "locking") {
-            win.handoffRunning = false
-            lockHandoffTimer.stop()
-            win.unlockProgress = 0
-            win.fadeOpacity = 0
-            lockFadeAnim.restart()
-        } else if (ph === "locked") {
+        if (ph === "locked") {
             win.unlockProgress = 0
             win.fadeOpacity = 1
-            if (prev === "locking") {
-                win.handoffRunning = true
-                lockHandoffTimer.restart()
-            } else {
-                win.handoffRunning = false
-                lockHandoffTimer.stop()
-            }
         } else if (ph === "unlocking") {
-            win.handoffRunning = false
-            lockHandoffTimer.stop()
             win.fadeOpacity = 1
             win.unlockProgress = 0
             unlockBlastAnim.restart()
         } else {
-            win.handoffRunning = false
-            lockHandoffTimer.stop()
             win.fadeOpacity = 0
             win.unlockProgress = 0
         }

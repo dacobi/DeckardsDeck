@@ -46,6 +46,10 @@ Singleton {
     // stays mapped until WlSessionLockSurface covers the screen (zero flicker).
     property bool screensaverHolding: false
 
+    // True when manually locking from idle so LockMatrixSurface smoothly fades
+    // the Matrix rain in from #030604 inside the real lock surface (zero window swap).
+    property bool fadeInOnLock: false
+
     // When the current lock began.
     property date lockedAt: new Date()
 
@@ -124,10 +128,11 @@ Singleton {
         root.phase = "idle"
     }
 
-    // Seamless screensaver -> lock screen handoff: skips the lock-in fade so the
+    // Seamless screensaver -> lock screen handoff: skips the fade-in so the
     // running Matrix rain continues uninterrupted while WlSessionLock engages.
     function lockFromScreensaver() {
         root.screensaverPreview = false
+        root.fadeInOnLock = false
         root.lockedAt = new Date()
         root.screensaverHolding = true
         root.locked = true
@@ -141,6 +146,7 @@ Singleton {
     function lockImmediate() {
         root.relockPending = false
         root.screensaverPreview = false
+        root.fadeInOnLock = false
         if (root.phase === "locked" && root.locked)
             return
         const fromSaver = root.phase === "screensaver"
@@ -156,6 +162,9 @@ Singleton {
         root.phase = "locked"
     }
 
+    // Manual lock (SUPER+L / Lock now): engages WlSessionLock immediately so there
+    // is never a mid-rain 3-monitor window swap, and signals LockMatrixSurface to
+    // fade the live Matrix rain smoothly in from #030604 over lockFadeMs (350ms).
     function lock() {
         if (root.phase === "unlocking") {
             root.relockPending = true
@@ -168,9 +177,10 @@ Singleton {
         if (root.phase !== "idle")
             return
         root.lockedAt = new Date()
-        // With the "Random" transition: pick this lock's style now.
+        root.fadeInOnLock = true
         WallpaperService.rollLockStyle()
-        root.phase = "locking"
+        root.locked = true
+        root.phase = "locked"
     }
 
     // Lockscreen.qml only: the lock fade has finished (or timed out).
@@ -232,6 +242,7 @@ Singleton {
     function finishUnlock() {
         if (root.phase !== "unlocking")
             return
+        root.fadeInOnLock = false
         root.phase = "idle"
         if (root.relockPending) {
             root.relockPending = false
