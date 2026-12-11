@@ -173,6 +173,11 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/id: entryFadeAnim/.test(surface) && /LockState\.fadeInOnLock/.test(surface), "LockMatrixSurface fades rain in from #030604 on manual lock");
     assert.ok(/avoidRect:\s*\(\{[\s\S]*active:\s*root\.promptHere && unlockCardLoader\.item !== null && unlockCardLoader\.item\.visible/.test(surface), "avoidRect tracks lazy unlockCardLoader");
     assert.ok(/Loader\s*\{[\s\S]*id: unlockCardLoader[\s\S]*anchors\.centerIn: parent[\s\S]*LockUnlockCard/.test(surface), "LockUnlockCard lazy-loaded and centered on cursor monitor");
+    assert.ok(/Loader\s*\{[\s\S]*id: standbyLoader[\s\S]*active: root\.interactive && LockState\.systemSleeping[\s\S]*LockStandbyOverlay/.test(surface), "LockStandbyOverlay shown across all monitors during systemSleeping");
+
+    const standby = read("modules/sekai/lock/LockStandbyOverlay.qml");
+    assert.ok(/ENTERING STANDBY/.test(standby) && /DECKARD'S DECK/.test(standby), "LockStandbyOverlay shows Deckard's Deck standby HUD");
+    assert.ok(!/\b(Timer|NumberAnimation|SequentialAnimation|ColorAnimation|FrameAnimation|Behavior)\b/.test(standby.replace(/\/\/[^\n]*/g, "")), "LockStandbyOverlay is 100% static (zero timers or animations during suspend)");
 
     const overlay = read("modules/sekai/lock/ScreensaverOverlay.qml");
     assert.ok(/WlrLayershell\.layer: WlrLayer\.Overlay/.test(overlay), "ScreensaverOverlay uses Overlay layer");

@@ -75,14 +75,25 @@ Item {
         }
     }
 
+    Connections {
+        target: LockState
+        function onSystemSleepingChanged() {
+            if (LockState.systemSleeping) {
+                entryFadeAnim.stop()
+                root.entryOpacity = 1.0
+            }
+        }
+    }
+
     MatrixRainCanvas {
         id: rain
         anchors.fill: parent
+        visible: !LockState.systemSleeping
         opacity: root.entryOpacity
         screenName: root.screenName
         uiScale: root.uiScale
         running: root.interactive
-            ? (root.visible && LockState.locked)
+            ? (root.visible && LockState.locked && !LockState.systemSleeping)
             : (LockState.phase === "locking" || LockState.phase === "unlocking")
         // Real lock surface owns stepping while locked; LockRing only steps during
         // "locking" / "unlocking" when WlSessionLockSurface is not mapped.
@@ -226,8 +237,21 @@ Item {
             context: root.context
             overlay: root
             uiScale: root.uiScale
-            shown: root.promptHere
+            shown: root.promptHere && !LockState.systemSleeping
             onFocusRequested: root.grabKeys()
+        }
+    }
+
+    // 100% static cyberpunk Standby HUD shown across all monitors while entering sleep
+    Loader {
+        id: standbyLoader
+        anchors.fill: parent
+        z: 20
+        active: root.interactive && LockState.systemSleeping
+
+        sourceComponent: LockStandbyOverlay {
+            uiScale: root.uiScale
+            screenName: root.screenName
         }
     }
 }
