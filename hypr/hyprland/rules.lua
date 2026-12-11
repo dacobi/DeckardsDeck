@@ -86,6 +86,10 @@ hl.window_rule({match = {class = "^(steam_app).*" }, immediate = true})
 -- Shadows: every window gets one (tiled ones too) while Settings -> Hyprland -> Shadows is on.
 -- This used to switch them off for tiled windows, which is why they looked missing.
 
+-- --- Transparency ---
+
+hl.window_rule({ match = { class = "^(org\\.gnome\\.Console|kitty|foot|Alacritty|alacritty|org\\.wezfurlong\\.wezterm|com\\.mitchellh\\.ghostty|org\\.kde\\.konsole|org\\.gnome\\.Terminal|XTerm)$" }, opacity = "0.88 0.82" })
+
 -- ######## Workspace rules ########
 hl.workspace_rule({ workspace = "special:special", gaps_out = 30 })
 
