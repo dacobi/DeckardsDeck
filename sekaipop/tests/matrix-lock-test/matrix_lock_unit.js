@@ -177,6 +177,7 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/ev === "LOCK" \|\| ev === "SLEEP_START"[\s\S]{0,80}LockState\.lockImmediate\(\)/.test(lockscreen), "LOCK and SLEEP_START engage WlSessionLock immediately");
     assert.ok(/ev === "ACTIVE=false"[\s\S]{0,140}lockOnSwitch[\s\S]{0,80}LockState\.lockImmediate\(\)/.test(lockscreen), "ACTIVE=false locks immediately when idle.lock > 0");
     assert.ok(/ev === "ACTIVE=true"[\s\S]{0,400}lockContext\.resumed\(\)/.test(lockscreen), "ACTIVE=true refreshes render & focus on return");
+    assert.ok(/id: vtWakeTimer/.test(lockscreen) && /Directories\.script\("system\/lock-wake\.sh"\)/.test(lockscreen), "Lockscreen schedules staggered lock-wake.sh pulses on VT return");
 
     const settings = read("modules/sekai/settings/SettingsPageGeneral.qml");
     assert.ok(/title: "Screensaver"/.test(settings), "Settings has Screensaver card");
@@ -269,6 +270,58 @@ EOF
             ["ACTIVE=false", "ACTIVE=true", "LOCK", "SLEEP_START", "SLEEP_END"],
             "emits deduplicated ACTIVE transitions from EMITS_INVALIDATION plus LOCK and SLEEP events"
         );
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+ok("lock-wake.sh nudges DPMS and cursor by 1px for both hyprland.lua and hyprland.conf", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sekaipop-wake-"));
+    try {
+        const bin = path.join(tmp, "bin");
+        const hyprDir = path.join(tmp, "hypr");
+        fs.mkdirSync(bin);
+        fs.mkdirSync(hyprDir);
+        const logFile = path.join(tmp, "calls");
+
+        fs.writeFileSync(path.join(bin, "hyprctl"), `#!/bin/sh
+if [ "$1" = "cursorpos" ]; then
+    echo "960, 540"
+    exit 0
+fi
+printf '%s\\n' "$*" >> "${logFile}"
+`, { mode: 0o755 });
+
+        const script = path.join(top, "scripts", "system", "lock-wake.sh");
+
+        // Lua config mode
+        fs.writeFileSync(path.join(hyprDir, "hyprland.lua"), "-- lua\n");
+        let res = spawnSync("sh", [script], {
+            env: { PATH: bin + ":/usr/bin:/bin", XDG_CONFIG_HOME: tmp, HOME: tmp },
+            encoding: "utf8"
+        });
+        assert.strictEqual(res.status, 0);
+        let calls = fs.readFileSync(logFile, "utf8").trim().split("\n");
+        assert.deepStrictEqual(calls, [
+            'dispatch hl.dsp.dpms({ action = "enable" })',
+            'dispatch hl.dsp.cursor.move({ x = 961, y = 540 })',
+            'dispatch hl.dsp.cursor.move({ x = 960, y = 540 })'
+        ], "hyprland.lua mode enables dpms and nudges cursor 1px and back");
+
+        // Classic hyprland.conf mode
+        fs.rmSync(path.join(hyprDir, "hyprland.lua"));
+        fs.rmSync(logFile);
+        res = spawnSync("sh", [script], {
+            env: { PATH: bin + ":/usr/bin:/bin", XDG_CONFIG_HOME: tmp, HOME: tmp },
+            encoding: "utf8"
+        });
+        assert.strictEqual(res.status, 0);
+        calls = fs.readFileSync(logFile, "utf8").trim().split("\n");
+        assert.deepStrictEqual(calls, [
+            'dispatch dpms on',
+            'dispatch movecursor 961 540',
+            'dispatch movecursor 960 540'
+        ], "hyprland.conf mode enables dpms and nudges cursor 1px and back");
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
     }

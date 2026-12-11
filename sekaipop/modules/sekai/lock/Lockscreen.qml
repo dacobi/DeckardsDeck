@@ -138,6 +138,7 @@ Scope {
                     if (LockState.locked) {
                         lockContext.resumed()
                         lockContext.focusRequested()
+                        vtWakeTimer.begin()
                     }
                 }
             }
@@ -146,6 +147,42 @@ Scope {
             if (restartTimer.attempts < 5)
                 restartTimer.start()
         }
+    }
+
+    // After returning from GDM / another VT, Hyprland asynchronously re-modesets
+    // multi-monitor DRM outputs over ~0.1–1.0s and can leave stale desktop frames
+    // on screen until pointer damage occurs. Fire lock-wake.sh at 120ms, 450ms,
+    // and 950ms while locked (before the unlock prompt opens) so every monitor
+    // composites the Matrix lockscreen immediately without waiting for mouse input.
+    Timer {
+        id: vtWakeTimer
+        property int step: 0
+        readonly property var delays: [120, 330, 500]
+
+        function begin() {
+            step = 0
+            interval = delays[0]
+            restart()
+        }
+
+        onTriggered: {
+            if (!LockState.locked || lockContext.promptVisible)
+                return
+            lockContext.resumed()
+            lockContext.focusRequested()
+            if (!vtWakeProc.running)
+                vtWakeProc.running = true
+            step++
+            if (step < delays.length) {
+                interval = delays[step]
+                restart()
+            }
+        }
+    }
+
+    Process {
+        id: vtWakeProc
+        command: ["sh", Directories.script("system/lock-wake.sh")]
     }
 
     Timer {
