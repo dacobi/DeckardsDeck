@@ -43,27 +43,40 @@ Item {
     property real simTime: MRM.currentTime()
     property real avoidBurst: 0
 
-    // One-time pre-baked 512x512 (8x8 = 64 glyphs) monochrome texture atlas.
-    // Kept `visible: true` outside the clipped viewport (-1024, -1024) so Qt Quick
-    // guarantees immediate painting & keeps its GPU layer texture alive without ever
-    // peeking through the transparent unlock shockwave hole.
+    // One-time pre-baked 384x384 (8x8 = 64 glyphs, 48x48 each) monochrome texture atlas.
+    // Kept `visible: true` outside the clipped viewport (-1024, -1024) with a single-shot
+    // paint guard so it paints synchronously once on creation with zero redundant CPU passes
+    // and never peeks through the transparent unlock shockwave hole.
     Canvas {
         id: atlasCanvas
         x: -1024
         y: -1024
-        width: 512
-        height: 512
+        width: 384
+        height: 384
         z: -1
         renderTarget: Canvas.Image
+        renderStrategy: Canvas.Immediate
         layer.enabled: true
         layer.smooth: true
         property bool painted: false
+        property bool paintQueued: false
+
+        function queuePaint(force) {
+            if (force) {
+                painted = false
+                paintQueued = false
+            }
+            if (painted || paintQueued)
+                return
+            paintQueued = true
+            requestPaint()
+        }
 
         onPaint: {
             const ctx = getContext("2d")
             ctx.clearRect(0, 0, width, height)
             ctx.fillStyle = "#ffffff"
-            ctx.font = "700 44px \"" + Theme.monoFontFamily + "\", monospace"
+            ctx.font = "700 34px \"" + Theme.monoFontFamily + "\", monospace"
             ctx.textAlign = "center"
             ctx.textBaseline = "middle"
 
@@ -80,15 +93,16 @@ Item {
                 ctx.fillText(chStr, gx * cw + cw * 0.5, gy * ch + ch * 0.52)
             }
             atlasCanvas.painted = true
+            atlasCanvas.paintQueued = false
         }
 
-        Component.onCompleted: requestPaint()
+        Component.onCompleted: queuePaint(false)
     }
 
     Connections {
         target: Theme
         function onMonoFontFamilyChanged() {
-            atlasCanvas.requestPaint()
+            atlasCanvas.queuePaint(true)
         }
     }
 
@@ -166,15 +180,14 @@ Item {
 
     onRunningChanged: {
         if (running) {
-            if (!atlasCanvas.painted)
-                atlasCanvas.requestPaint()
+            atlasCanvas.queuePaint(false)
             root.simTime = MRM.advanceTime(Date.now(), root.speedMult)
         }
     }
 
     onVisibleChanged: {
-        if (visible && !atlasCanvas.painted)
-            atlasCanvas.requestPaint()
+        if (visible)
+            atlasCanvas.queuePaint(false)
     }
 
     Component.onCompleted: {

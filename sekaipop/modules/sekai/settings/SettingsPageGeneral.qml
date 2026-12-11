@@ -426,6 +426,32 @@ SettingsPage {
             onPicked: id => SettingsService.set("screensaver.speed", id)
         }
 
+        SettingChoice {
+            label: "Unlock blast"
+            sublabel: "Pacing curve for the expanding incineration shockwave on unlock"
+            current: {
+                const m = SettingsService.get("screensaver.unlockEasing")
+                return (m === "inOutCubic" || m === "linear") ? m : "outCubic"
+            }
+            options: [
+                { id: "outCubic", label: "Burst", icon: "flare" },
+                { id: "inOutCubic", label: "Smooth", icon: "waves" },
+                { id: "linear", label: "Steady", icon: "linear_scale" }
+            ]
+            onPicked: id => SettingsService.set("screensaver.unlockEasing", id)
+        }
+
+        SettingStepper {
+            icon: "timer"
+            label: "Unlock blast duration"
+            from: 400
+            to: 2500
+            step: 100
+            suffix: " ms"
+            value: SettingsService.get("screensaver.unlockDuration")
+            onMoved: v => SettingsService.set("screensaver.unlockDuration", v)
+        }
+
         SettingStepper {
             icon: "hourglass_top"
             label: "Screensaver after"

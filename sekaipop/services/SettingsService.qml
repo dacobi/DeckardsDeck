@@ -139,6 +139,8 @@ Singleton {
         "screensaver.enabled": true,
         "screensaver.color": "green",   // "green" (classic #00FF41 Matrix) | "theme" (active theme accent)
         "screensaver.speed": "normal",  // "slow" | "normal" | "fast" Matrix rain fall speed
+        "screensaver.unlockDuration": 1200, // ms for the expanding incineration circle on unlock (400-2500)
+        "screensaver.unlockEasing": "outCubic", // "outCubic" (Burst) | "inOutCubic" (Smooth) | "linear" (Steady)
         "idle.screensaver": 3,          // minutes of idle before screensaver starts, 0 = never
         "idle.lockDelay": 30,           // seconds after screensaver starts before locking, 0 = immediate
         // Idle: minutes of no input before the screen locks, the screen turns off and the

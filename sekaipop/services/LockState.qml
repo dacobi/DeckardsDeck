@@ -79,7 +79,11 @@ Singleton {
 
     // Matrix lock-in fade & radial incineration unlock timings (ms).
     readonly property int lockFadeMs: 350
-    readonly property int unlockBlastMs: 650
+    readonly property int unlockBlastMs: Math.max(400, Math.min(2500, Math.round(Number(SettingsService.get("screensaver.unlockDuration")) || 1200)))
+    readonly property string unlockEasingMode: {
+        const m = SettingsService.get("screensaver.unlockEasing")
+        return (m === "inOutCubic" || m === "linear") ? m : "outCubic"
+    }
 
     // Shared global desktop coordinates for the expanding incineration circle on unlock,
     // so the shockwave erupts from the unlock window's monitor and sweeps continuously

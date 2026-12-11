@@ -53,6 +53,16 @@ PanelWindow {
 
     property real fadeOpacity: 0
     property real unlockProgress: 0
+    // Keeps LockRing smoothly ticking for ~350ms right after locking -> locked so
+    // the rain never visibly freezes while WlSessionLockSurface maps over it.
+    property bool handoffRunning: false
+    property string lastPhase: "idle"
+
+    Timer {
+        id: lockHandoffTimer
+        interval: 350
+        onTriggered: win.handoffRunning = false
+    }
 
     readonly property real screenX: win.modelData ? (Number(win.modelData.x) || 0) : 0
     readonly property real screenY: win.modelData ? (Number(win.modelData.y) || 0) : 0
@@ -68,7 +78,7 @@ PanelWindow {
             screenName: win.modelData ? win.modelData.name : ""
             uiScale: ShellScale.forScreen(win.modelData)
             opacity: win.fadeOpacity
-            running: LockState.phase === "locking" || LockState.phase === "unlocking"
+            running: LockState.phase === "locking" || LockState.phase === "unlocking" || win.handoffRunning
             stepOwner: win.isPrimary
             unlockActive: LockState.phase === "unlocking"
             unlockCenterX: LockState.unlockOriginX - win.screenX
@@ -99,7 +109,9 @@ PanelWindow {
         from: 0.0
         to: 1.0
         duration: LockState.unlockBlastMs
-        easing.type: Easing.InOutCubic
+        easing.type: LockState.unlockEasingMode === "linear"
+            ? Easing.Linear
+            : (LockState.unlockEasingMode === "inOutCubic" ? Easing.InOutCubic : Easing.OutCubic)
         onFinished: {
             if (win.isPrimary && LockState.phase === "unlocking")
                 LockState.finishUnlock()
@@ -107,22 +119,37 @@ PanelWindow {
     }
 
     function syncPhase() {
+        const prev = win.lastPhase
         const ph = LockState.phase
+        win.lastPhase = ph
         lockFadeAnim.stop()
         unlockBlastAnim.stop()
 
         if (ph === "locking") {
+            win.handoffRunning = false
+            lockHandoffTimer.stop()
             win.unlockProgress = 0
             win.fadeOpacity = 0
             lockFadeAnim.restart()
         } else if (ph === "locked") {
             win.unlockProgress = 0
             win.fadeOpacity = 1
+            if (prev === "locking") {
+                win.handoffRunning = true
+                lockHandoffTimer.restart()
+            } else {
+                win.handoffRunning = false
+                lockHandoffTimer.stop()
+            }
         } else if (ph === "unlocking") {
+            win.handoffRunning = false
+            lockHandoffTimer.stop()
             win.fadeOpacity = 1
             win.unlockProgress = 0
             unlockBlastAnim.restart()
         } else {
+            win.handoffRunning = false
+            lockHandoffTimer.stop()
             win.fadeOpacity = 0
             win.unlockProgress = 0
         }

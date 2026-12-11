@@ -135,7 +135,8 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/function lockFromScreensaver\(\)/.test(lockState), "LockState.lockFromScreensaver");
     assert.ok(/function lockImmediate\(\)/.test(lockState), "LockState.lockImmediate");
     assert.ok(/readonly property int lockFadeMs: 350/.test(lockState), "LockState.lockFadeMs");
-    assert.ok(/readonly property int unlockBlastMs: 650/.test(lockState), "LockState.unlockBlastMs");
+    assert.ok(/readonly property int unlockBlastMs:[\s\S]*screensaver\.unlockDuration[\s\S]*1200/.test(lockState), "LockState.unlockBlastMs reads screensaver.unlockDuration (default 1200)");
+    assert.ok(/readonly property string unlockEasingMode:[\s\S]*screensaver\.unlockEasing/.test(lockState), "LockState.unlockEasingMode reads screensaver.unlockEasing");
     assert.ok(/function beginUnlock\(originScreenName\)/.test(lockState), "LockState.beginUnlock computes continuous multi-monitor shockwave origin");
     assert.ok(/if \(root\.phase === "screensaver"\) \{\s*root\.lockFromScreensaver\(\)/.test(lockState), "lock() hands off seamlessly from screensaver");
     assert.ok(/id: lockDelayTimer/.test(lockState), "LockState has lockDelayTimer");
@@ -145,7 +146,8 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/id: rainLoader[\s\S]*active: win\.ringActive[\s\S]*MatrixRainCanvas/.test(lockRing), "LockRing renders MatrixRainCanvas directly without FBO double-pass");
     assert.ok(/unlockCenterX: LockState\.unlockOriginX - win\.screenX/.test(lockRing), "LockRing maps global unlock origin into local monitor X");
     assert.ok(/unlockCenterY: LockState\.unlockOriginY - win\.screenY/.test(lockRing), "LockRing maps global unlock origin into local monitor Y");
-    assert.ok(/id: lockFadeAnim/.test(lockRing) && /id: unlockBlastAnim/.test(lockRing), "LockRing drives 350ms fade-in and 650ms incineration blast");
+    assert.ok(/id: lockFadeAnim/.test(lockRing) && /id: unlockBlastAnim/.test(lockRing), "LockRing drives 350ms fade-in and configurable incineration blast");
+    assert.ok(/id: lockHandoffTimer/.test(lockRing) && /win\.handoffRunning/.test(lockRing), "LockRing stays ticking across locking -> locked hand-off");
 
     const lockCtx = read("modules/sekai/lock/LockContext.qml");
     assert.ok(/property bool promptVisible: false/.test(lockCtx), "LockContext.promptVisible");
@@ -178,6 +180,8 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/screensaver\.enabled/.test(settings), "Settings toggles screensaver.enabled");
     assert.ok(/screensaver\.color/.test(settings), "Settings configures screensaver.color");
     assert.ok(/screensaver\.speed/.test(settings), "Settings configures screensaver.speed");
+    assert.ok(/screensaver\.unlockEasing/.test(settings), "Settings configures screensaver.unlockEasing");
+    assert.ok(/screensaver\.unlockDuration/.test(settings), "Settings configures screensaver.unlockDuration");
     assert.ok(/idle\.screensaver/.test(settings), "Settings configures idle.screensaver");
     assert.ok(/idle\.lockDelay/.test(settings), "Settings configures idle.lockDelay");
     assert.ok(/LockState\.startScreensaver\(true\)/.test(settings), "Settings has screensaver preview action");
