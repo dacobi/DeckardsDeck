@@ -913,12 +913,7 @@ ShellRoot {
     onDesktopAsleepChanged: {
         wakeTimer.stop()
         shellRoot.wakeStep = 0
-        if (shellRoot.desktopAsleep) {
-            // Give the widgets' loaders a moment to let go, then ask the JS engine to collect
-            // what they held (it only runs while nothing is on screen, so it cannot be seen).
-            gcTimer.restart()
-        } else {
-            gcTimer.stop()
+        if (!shellRoot.desktopAsleep) {
             // Unlocking: widget 0 is built at once (its loader sees `woke(0)`), the rest follow.
             wakeTimer.restart()
         }
@@ -932,17 +927,6 @@ ShellRoot {
             shellRoot.wakeStep = shellRoot.wakeStep + 1
             if (shellRoot.wakeStep >= 12)
                 wakeTimer.stop()
-        }
-    }
-
-    Timer {
-        id: gcTimer
-        interval: 1500
-        onTriggered: {
-            try {
-                gc()
-            } catch (e) {
-            }
         }
     }
 
