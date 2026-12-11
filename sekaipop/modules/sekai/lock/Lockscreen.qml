@@ -111,14 +111,28 @@ Scope {
         id: logindWatcher
         property bool awaitingSleepState: false
         property bool awaitingActiveValue: false
+        property bool wasInactive: false
         running: true
-        // Scope Session.Lock and PropertiesChanged strictly to THIS login session so
-        // locking another user on a multi-user system never collides, while still
-        // catching Lock and PrepareForSleep cleanly (with graceful fallback if busctl
-        // cannot resolve the session path).
+        // Resolve THIS login session's D-Bus object path robustly (works whether qs
+        // was started inside the session scope or via systemd --user):
+        //   1) $XDG_SESSION_ID -> GetSession
+        //   2) GetSessionByPID u $$
+        //   3) loginctl list-sessions for $USER on wayland/graphical seat -> GetSession
         command: [
             "sh", "-c",
-            "SID=$(busctl --system call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager GetSessionByPID u $$ 2>/dev/null | sed -n 's/^o \"\\(.*\\)\"$/\\1/p'); "
+            "SID=''; "
+            + "if [ -n \"$XDG_SESSION_ID\" ]; then "
+            + "  SID=$(busctl --system call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager GetSession s \"$XDG_SESSION_ID\" 2>/dev/null | sed -n 's/^o \"\\(.*\\)\"$/\\1/p'); "
+            + "fi; "
+            + "if [ -z \"$SID\" ]; then "
+            + "  SID=$(busctl --system call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager GetSessionByPID u $$ 2>/dev/null | sed -n 's/^o \"\\(.*\\)\"$/\\1/p'); "
+            + "fi; "
+            + "if [ -z \"$SID\" ]; then "
+            + "  ID=$(loginctl list-sessions --no-legend 2>/dev/null | awk -v u=\"$USER\" '$3==u && $4!=\"\" {print $1; exit}'); "
+            + "  if [ -n \"$ID\" ]; then "
+            + "    SID=$(busctl --system call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager GetSession s \"$ID\" 2>/dev/null | sed -n 's/^o \"\\(.*\\)\"$/\\1/p'); "
+            + "  fi; "
+            + "fi; "
             + "if [ -n \"$SID\" ]; then "
             + "  exec setpriv --pdeathsig TERM dbus-monitor --system "
             + "    \"type='signal',sender='org.freedesktop.login1',path='$SID',interface='org.freedesktop.login1.Session',member='Lock'\" "
@@ -133,6 +147,7 @@ Scope {
         stdout: SplitParser {
             onRead: line => {
                 const trimmed = line.trim()
+                const lockOnSwitch = Number(SettingsService.get("idle.lock")) > 0
                 // Engage WlSessionLock immediately (skipping animation) so user/VT
                 // switches and sleep lock cleanly before the compositor pauses the VT.
                 if (line.startsWith("signal ") && line.includes("member=Lock")) {
@@ -152,18 +167,30 @@ Scope {
                         lockContext.resumeFromSleep()
                     return
                 }
-                // Returning to an already-locked session after a user/VT switch:
-                // refresh keyboard focus on the lock surface (never locks an unlocked session).
+                // Track this session's Active property across GDM / user / VT switches:
+                //   - Active=false while idle.lock > 0: lock immediately before leaving
+                //     so returning from GDM always greets you with the lock screen in place.
+                //   - Active=true: safety-net lock if leaving raced with VT pause, and
+                //     refresh keyboard focus on the lock surface.
                 if (trimmed === 'string "Active"') {
                     logindWatcher.awaitingActiveValue = true
                     return
                 }
                 if (logindWatcher.awaitingActiveValue && trimmed !== "") {
-                    if (trimmed.includes("boolean true")) {
+                    if (trimmed.includes("boolean false")) {
                         logindWatcher.awaitingActiveValue = false
+                        logindWatcher.wasInactive = true
+                        if (lockOnSwitch)
+                            LockState.lockImmediate()
+                    } else if (trimmed.includes("boolean true")) {
+                        logindWatcher.awaitingActiveValue = false
+                        const returnedFromAway = logindWatcher.wasInactive
+                        logindWatcher.wasInactive = false
+                        if (returnedFromAway && lockOnSwitch && !LockState.locked)
+                            LockState.lockImmediate()
                         if (LockState.locked)
                             lockContext.focusRequested()
-                    } else if (trimmed.includes("boolean false") || trimmed.startsWith("signal ")) {
+                    } else if (trimmed.startsWith("signal ")) {
                         logindWatcher.awaitingActiveValue = false
                     }
                 }

@@ -465,19 +465,6 @@ SettingsPage {
             onMoved: v => SettingsService.set("idle.screensaver", v)
         }
 
-        SettingStepper {
-            icon: "lock_clock"
-            label: "Lock delay"
-            from: 0
-            to: 300
-            step: 10
-            suffix: " s"
-            specialValue: 0
-            specialText: "Immediate"
-            value: SettingsService.get("idle.lockDelay")
-            onMoved: v => SettingsService.set("idle.lockDelay", v)
-        }
-
         SettingAction {
             icon: "play_arrow"
             label: "Preview screensaver"

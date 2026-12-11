@@ -178,7 +178,6 @@ try {
     const settings = fs.readFileSync(path.join(top, "services", "SettingsService.qml"), "utf8")
     for (const [k, v] of [
         ["idle.screensaver", "3"],
-        ["idle.lockDelay", "30"],
         ["idle.lock", "5"],
         ["idle.screenOff", "10"],
         ["idle.sleep", "15"],

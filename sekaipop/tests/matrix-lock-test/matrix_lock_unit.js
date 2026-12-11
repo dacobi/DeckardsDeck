@@ -139,7 +139,7 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/readonly property string unlockEasingMode:[\s\S]*screensaver\.unlockEasing/.test(lockState), "LockState.unlockEasingMode reads screensaver.unlockEasing");
     assert.ok(/function beginUnlock\(originScreenName\)/.test(lockState), "LockState.beginUnlock computes continuous multi-monitor shockwave origin");
     assert.ok(/if \(root\.phase === "screensaver"\) \{\s*root\.lockFromScreensaver\(\)/.test(lockState), "lock() hands off seamlessly from screensaver");
-    assert.ok(/id: lockDelayTimer/.test(lockState), "LockState has lockDelayTimer");
+    assert.ok(!/lockDelayTimer/.test(lockState), "redundant lockDelayTimer removed from LockState");
     assert.ok(/id: handoffHoldTimer/.test(lockState), "LockState has handoffHoldTimer");
 
     const lockRing = read("modules/sekai/lock/LockRing.qml");
@@ -171,9 +171,10 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/ScreensaverOverlay \{\}/.test(lockscreen), "Lockscreen mounts ScreensaverOverlay per monitor");
     assert.ok(/target: "screensaver"/.test(lockscreen), "Lockscreen exposes screensaver IPC handler");
     assert.ok(/LockState\.beginUnlock\(lockContext\.promptScreen\)/.test(lockscreen), "Lockscreen passes promptScreen into beginUnlock");
-    assert.ok(/GetSessionByPID/.test(lockscreen), "logindWatcher scopes Lock signal to this session");
+    assert.ok(/XDG_SESSION_ID/.test(lockscreen) && /GetSessionByPID/.test(lockscreen), "logindWatcher resolves session via XDG_SESSION_ID and GetSessionByPID fallback");
     assert.ok(/member=Lock[\s\S]{0,120}LockState\.lockImmediate\(\)/.test(lockscreen), "logind Lock engages WlSessionLock immediately");
     assert.ok(/trimmed === "boolean true"[\s\S]{0,80}LockState\.lockImmediate\(\)/.test(lockscreen), "PrepareForSleep(true) engages WlSessionLock immediately");
+    assert.ok(/trimmed\.includes\("boolean false"\)[\s\S]{0,220}lockOnSwitch[\s\S]{0,80}LockState\.lockImmediate\(\)/.test(lockscreen), "Active=false locks immediately when idle.lock > 0");
 
     const settings = read("modules/sekai/settings/SettingsPageGeneral.qml");
     assert.ok(/title: "Screensaver"/.test(settings), "Settings has Screensaver card");
@@ -183,7 +184,7 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/screensaver\.unlockEasing/.test(settings), "Settings configures screensaver.unlockEasing");
     assert.ok(/screensaver\.unlockDuration/.test(settings), "Settings configures screensaver.unlockDuration");
     assert.ok(/idle\.screensaver/.test(settings), "Settings configures idle.screensaver");
-    assert.ok(/idle\.lockDelay/.test(settings), "Settings configures idle.lockDelay");
+    assert.ok(!/idle\.lockDelay/.test(settings), "redundant Lock delay removed from Settings");
     assert.ok(/LockState\.startScreensaver\(true\)/.test(settings), "Settings has screensaver preview action");
     assert.ok(!/Lockscreen style/.test(settings), "Legacy Gacha/Calendar style picker removed from Settings");
 });

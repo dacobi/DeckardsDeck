@@ -6,8 +6,8 @@ import qs.modules.common
 
 // Full-screen Matrix rain screensaver overlay (one per monitor).
 // Shares live MatrixRainMath state per monitor with LockMatrixSurface so that
-// when `idle.lockDelay` elapses and WlSessionLock engages, the rain continues
-// seamlessly without flickering or resetting.
+// when Idle & sleep's lock timer fires and WlSessionLock engages, the rain
+// continues seamlessly without flickering or resetting.
 PanelWindow {
     id: win
 

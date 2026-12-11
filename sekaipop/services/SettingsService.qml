@@ -135,14 +135,13 @@ Singleton {
         // the password field. Off by default — machines without fprintd will skip it cleanly.
         "lock.fingerprint": false,
         // Matrix screensaver: runs across all monitors after `idle.screensaver` minutes of
-        // inactivity, then seamlessly transitions into the lock screen after `idle.lockDelay` seconds.
+        // inactivity, then seamlessly hands off to the lock screen when `idle.lock` fires.
         "screensaver.enabled": true,
         "screensaver.color": "green",   // "green" (classic #00FF41 Matrix) | "theme" (active theme accent)
         "screensaver.speed": "normal",  // "slow" | "normal" | "fast" Matrix rain fall speed
         "screensaver.unlockDuration": 1200, // ms for the expanding incineration circle on unlock (400-2500)
         "screensaver.unlockEasing": "outCubic", // "outCubic" (Burst) | "inOutCubic" (Smooth) | "linear" (Steady)
         "idle.screensaver": 3,          // minutes of idle before screensaver starts, 0 = never
-        "idle.lockDelay": 30,           // seconds after screensaver starts before locking, 0 = immediate
         // Idle: minutes of no input before the screen locks, the screen turns off and the
         // machine sleeps, 0 = never; and whether it sleeps by suspending or hibernating.
         // hypridle waits for them (IdleService.qml writes its file). Out of the box they

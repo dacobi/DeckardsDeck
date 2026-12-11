@@ -96,16 +96,6 @@ Singleton {
     // Someone asked to lock while the unlock ring was still playing.
     property bool relockPending: false
 
-    // Counts down `idle.lockDelay` seconds after the screensaver starts before
-    // seamlessly transitioning into the session lock.
-    Timer {
-        id: lockDelayTimer
-        onTriggered: {
-            if (root.phase === "screensaver" && !root.screensaverPreview)
-                root.lockFromScreensaver()
-        }
-    }
-
     // Holds the screensaver overlay mapped for ~150ms during screensaver -> locked
     // so the compositor paints WlSessionLockSurface before the overlay unmaps.
     Timer {
@@ -123,32 +113,20 @@ Singleton {
         root.screensaverPreview = isPreview
         root.screensaverHolding = false
         handoffHoldTimer.stop()
-        lockDelayTimer.stop()
-        const delaySec = Math.max(0, Math.round(Number(SettingsService.get("idle.lockDelay")) || 0))
-        if (!isPreview && delaySec <= 0) {
-            root.lockFromScreensaver()
-            return
-        }
         root.phase = "screensaver"
-        if (!isPreview && delaySec > 0) {
-            lockDelayTimer.interval = delaySec * 1000
-            lockDelayTimer.restart()
-        }
     }
 
     function stopScreensaver() {
         if (root.phase !== "screensaver")
             return
-        lockDelayTimer.stop()
         root.screensaverPreview = false
         root.screensaverHolding = false
         root.phase = "idle"
     }
 
-    // Seamless screensaver -> lock screen handoff: skips the lock-in ring so the
+    // Seamless screensaver -> lock screen handoff: skips the lock-in fade so the
     // running Matrix rain continues uninterrupted while WlSessionLock engages.
     function lockFromScreensaver() {
-        lockDelayTimer.stop()
         root.screensaverPreview = false
         root.lockedAt = new Date()
         root.screensaverHolding = true
@@ -158,10 +136,9 @@ Singleton {
     }
 
     // Engages WlSessionLock immediately with zero animation delay (used by logind
-    // Lock & PrepareForSleep signals so user/VT switches and suspend lock before
-    // the compositor pauses the inactive VT).
+    // Lock, PrepareForSleep, and session deactivation signals so user/VT switches
+    // and suspend lock before the compositor pauses the inactive VT).
     function lockImmediate() {
-        lockDelayTimer.stop()
         root.relockPending = false
         root.screensaverPreview = false
         if (root.phase === "locked" && root.locked)

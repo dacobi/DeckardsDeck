@@ -30,7 +30,6 @@ Singleton {
 
     readonly property bool screensaverEnabled: SettingsService.flag("screensaver.enabled")
     readonly property int screensaverMinutes: SettingsService.get("idle.screensaver")
-    readonly property int lockDelaySeconds: SettingsService.get("idle.lockDelay")
     readonly property int lockMinutes: SettingsService.get("idle.lock")
     readonly property int screenOffMinutes: SettingsService.get("idle.screenOff")
     readonly property int sleepMinutes: SettingsService.get("idle.sleep")
@@ -175,7 +174,7 @@ Singleton {
 
         function status(): string {
             root.refresh()
-            return "screensaver " + (root.screensaverEnabled ? root.screensaverMinutes + " min (lock delay " + root.lockDelaySeconds + " s)" : "off")
+            return "screensaver " + (root.screensaverEnabled ? root.screensaverMinutes + " min" : "off")
                 + ", lock " + root.lockMinutes + " min, screen off " + root.screenOffMinutes
                 + " min, " + root.sleepAction + " " + root.sleepMinutes + " min (0 = never); "
                 + "hypridle.conf reads them: " + (root.linked || "?") + "; hypridle running: " + (root.running ? "yes" : "no")
