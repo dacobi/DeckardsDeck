@@ -74,11 +74,14 @@ dpms() {
 }
 
 render() {
-    lock="$1" off="$2" sleep="$3" action="$4"
+    lock="$1" off="$2" sleep="$3" action="$4" saver="${5:-0}"
     echo "# Written by SekaiPop: Settings > General > Idle & sleep (services/IdleService.qml)."
     echo "# Edits here are replaced the next time the times change; set them there, or with"
     echo "#   qs -c sekaipop ipc call options set idle.lock 10      (minutes, 0 = never)"
     echo "# hypridle.conf reads this file with \`source =\`."
+    if [ "$saver" -gt 0 ]; then
+        printf '\nlistener {\n    timeout = %s\n    on-timeout = qs -c sekaipop ipc call screensaver start\n    on-resume = qs -c sekaipop ipc call screensaver stop\n}\n' "$saver"
+    fi
     if [ "$lock" -gt 0 ]; then
         printf '\nlistener {\n    timeout = %s\n    on-timeout = loginctl lock-session\n}\n' "$lock"
     fi
@@ -130,14 +133,15 @@ case "$1" in
         ;;
     write)
         shift
-        for n in "$1" "$2" "$3"; do
-            is_count "$n" || { say "usage: $0 write LOCK SCREENOFF SLEEP suspend|hibernate (seconds, 0 = never)"; exit 2; }
+        saver="${5:-0}"
+        for n in "$1" "$2" "$3" "$saver"; do
+            is_count "$n" || { say "usage: $0 write LOCK SCREENOFF SLEEP suspend|hibernate [SCREENSAVER] (seconds, 0 = never)"; exit 2; }
         done
         case "$4" in
             suspend | hibernate) ;;
             *) say "the sleep action is suspend or hibernate, not '$4'"; exit 2 ;;
         esac
-        new=$(render "$1" "$2" "$3" "$4")
+        new=$(render "$1" "$2" "$3" "$4" "$saver")
         if [ -f "$file" ] && [ "$(cat "$file")" = "$new" ]; then
             echo changed=no
             exit 0

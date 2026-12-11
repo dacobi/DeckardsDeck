@@ -28,8 +28,8 @@ const m = /readonly property bool desktopAsleep: ([^\n]+)/.exec(lockState);
 ok(m, "LockState.desktopAsleep is declared");
 const asleep = (phase, setting) => new Function("root", "SettingsService",
     "return " + m[1])({ phase }, { flag: k => (k === "lock.sleepDesktop" ? setting : false) });
-for (const ph of ["idle", "locking", "unlocking"]) {
-    ok(asleep(ph, true) === false, "not asleep while " + ph + " (the desktop is on screen under the ring)");
+for (const ph of ["idle", "screensaver", "locking", "unlocking"]) {
+    ok(asleep(ph, true) === false, "not asleep while " + ph + " (the desktop is live or under the screensaver/ring)");
 }
 ok(asleep("locked", true) === true, "asleep while locked");
 ok(asleep("locked", false) === false, "the setting turns it off");
@@ -74,13 +74,14 @@ ok(/LazyLoader \{\s*\n\s*active: EditMode\.screenName !== ""\s*\n\s*\n?\s*Scope 
 ok(!/\n    Variants \{\n        model: Quickshell\.screens\n        EditGuides \{\}/.test(shell), "no always-built EditGuides left");
 
 // ---- the lockscreen copy in LockRing is only built while locking / locked / unlocking ----
-ok(/id: pic[\s\S]{0,300}live: LockState\.phase !== "idle"/.test(ring), "LockRing builds its copy only when not idle");
+ok(/readonly property bool ringActive: LockState\.phase === "locking"[\s\S]{0,120}LockState\.phase === "locked"[\s\S]{0,120}LockState\.phase === "unlocking"/.test(ring),
+   "LockRing ringActive covers locking, locked, and unlocking (excluding idle & screensaver)");
+ok(/id: pic[\s\S]{0,300}live: win\.ringActive/.test(ring), "LockRing builds its copy only when ringActive");
 ok(/property bool live: true/.test(host), "LockHost is live by default (the real lock surface)");
 ok(/id: face\s*\n\s*anchors\.fill: parent\s*\n\s*active: root\.live/.test(host), "LockHost's look sits behind the live switch");
 ok(!/live:/.test(lockscreen), "the real lock surface never sets `live`");
 ok(/wallpaperReady: face\.item \? face\.item\.wallpaperReady : false/.test(host), "no look -> not ready (the ring waits)");
-ok(/function warmCrop\(\)/.test(host) && /LockCropService\.request\(root\.warmFile\)/.test(host),
-   "LockHost keeps the Calendar crop map warm");
+ok(/LockMatrixSurface\s*\{/.test(host), "LockHost mounts LockMatrixSurface");
 ok(/id: armTimeout\s*\n(\s*\/\/[^\n]*\n)*\s*interval: 900/.test(ring), "the ring's arm fallback has room for a cold decode");
 
 // ---- the setting ----

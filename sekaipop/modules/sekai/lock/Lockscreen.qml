@@ -51,6 +51,13 @@ Scope {
         }
     }
 
+    // One Matrix rain screensaver overlay per screen (mapped during the
+    // "screensaver" phase and briefly held across the seamless lock hand-off).
+    Variants {
+        model: Quickshell.screens
+        ScreensaverOverlay {}
+    }
+
     // One transparent overlay per screen that plays the ring over the
     // live desktop (see LockRing.qml).
     Variants {
@@ -90,11 +97,10 @@ Scope {
         WlSessionLockSurface {
             id: lockWindow
 
-            // Opaque from the first frame: the compositor may show this
-            // the instant it's mapped, and the desktop must never peek
-            // through. The picture is drawn at once, no fade: LockRing.qml just
-            // showed the very same one.
-            color: LockPalette.cBorder
+            // Opaque dark Matrix base from the first frame: the compositor may
+            // show this the instant it's mapped, and the desktop must never peek
+            // through.
+            color: "#030604"
 
             LockHost {
                 anchors.fill: parent
@@ -147,6 +153,22 @@ Scope {
             logindWatcher.running = true
         }
     }
+    IpcHandler {
+        target: "screensaver"
+
+        function start(): void {
+            LockState.startScreensaver(false)
+        }
+
+        function stop(): void {
+            LockState.stopScreensaver()
+        }
+
+        function preview(): void {
+            LockState.startScreensaver(true)
+        }
+    }
+
     IpcHandler {
         target: "lock"
 

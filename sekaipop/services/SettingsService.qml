@@ -119,22 +119,27 @@ Singleton {
         "lock.animations": true,
         // The Settings page you left off on (a page id from SettingsFace.qml), "" = the menu.
         "settings.page": "",
-        // The lockscreen's look: gacha (the Project Sekai gacha screen) | calendar (framed pictures cut out of your wallpaper, the month, power keys).
-        "lock.style": "gacha",
-        // Calendar lockscreen: where each frame's picture comes from: auto (the interesting parts of the wallpaper) | fixed (always the same spots).
+        // The lockscreen's look: matrix (Deckard's Deck Matrix rain + cyberpunk unlock window).
+        "lock.style": "matrix",
+        // Calendar lockscreen legacy keys kept for config compatibility.
         "lock.crop": "auto",
-        // Calendar lockscreen: the pictures in colour (your theme's colours around them) | mono (black and white).
         "lock.tone": "color",
-        // Calendar lockscreen: Restart and Shut down keys beside the password field.
+        // Unlock window: Sleep, Restart and Shut down keys along the bottom rail.
         "lock.powerButtons": true,
         // While the screen is locked nothing but the lockscreen can be seen, so the desktop widgets are unloaded (their memory and
         // work come back) and the bar's audio tap stops; unlocking builds them again. Off = leave everything running while locked.
         "lock.sleepDesktop": true,
-        // Gacha lockscreen: the line of the song that is playing (and the next one) under the clock. Asks the lyrics providers for the song, like the desktop Lyrics widget.
+        // Legacy lyrics lockscreen setting.
         "lock.lyrics": false,
         // Fingerprint unlock: a second PAM context using pam_fprintd.so runs alongside
         // the password field. Off by default — machines without fprintd will skip it cleanly.
         "lock.fingerprint": false,
+        // Matrix screensaver: runs across all monitors after `idle.screensaver` minutes of
+        // inactivity, then seamlessly transitions into the lock screen after `idle.lockDelay` seconds.
+        "screensaver.enabled": true,
+        "screensaver.color": "green",   // "green" (classic #00FF41 Matrix) | "theme" (active theme accent)
+        "idle.screensaver": 3,          // minutes of idle before screensaver starts, 0 = never
+        "idle.lockDelay": 30,           // seconds after screensaver starts before locking, 0 = immediate
         // Idle: minutes of no input before the screen locks, the screen turns off and the
         // machine sleeps, 0 = never; and whether it sleeps by suspending or hibernating.
         // hypridle waits for them (IdleService.qml writes its file). Out of the box they

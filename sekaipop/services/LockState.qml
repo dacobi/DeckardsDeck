@@ -35,9 +35,18 @@ Singleton {
     // the "locked" phase.
     property bool locked: false
 
+    // "idle" | "screensaver" | "locking" | "locked" | "unlocking"
     property string phase: "idle"
 
-    // When the current lock began (the lockscreen shows "Locked since ...").
+    // True when the screensaver was started manually via Settings "Preview screensaver"
+    // so the auto-lock delay does not lock the user out during a preview.
+    property bool screensaverPreview: false
+
+    // Briefly true right after screensaver -> locked handoff so ScreensaverOverlay
+    // stays mapped until WlSessionLockSurface covers the screen (zero flicker).
+    property bool screensaverHolding: false
+
+    // When the current lock began.
     property date lockedAt: new Date()
 
     // True for exactly as long as the compositor's session lock is engaged (phase "locked"):
@@ -71,9 +80,74 @@ Singleton {
     // Someone asked to lock while the unlock ring was still playing.
     property bool relockPending: false
 
+    // Counts down `idle.lockDelay` seconds after the screensaver starts before
+    // seamlessly transitioning into the session lock.
+    Timer {
+        id: lockDelayTimer
+        onTriggered: {
+            if (root.phase === "screensaver" && !root.screensaverPreview)
+                root.lockFromScreensaver()
+        }
+    }
+
+    // Holds the screensaver overlay mapped for ~150ms during screensaver -> locked
+    // so the compositor paints WlSessionLockSurface before the overlay unmaps.
+    Timer {
+        id: handoffHoldTimer
+        interval: 150
+        onTriggered: root.screensaverHolding = false
+    }
+
+    function startScreensaver(preview) {
+        if (root.phase !== "idle")
+            return
+        const isPreview = preview === true
+        if (!isPreview && !SettingsService.flag("screensaver.enabled"))
+            return
+        root.screensaverPreview = isPreview
+        root.screensaverHolding = false
+        handoffHoldTimer.stop()
+        lockDelayTimer.stop()
+        const delaySec = Math.max(0, Math.round(Number(SettingsService.get("idle.lockDelay")) || 0))
+        if (!isPreview && delaySec <= 0) {
+            root.lockFromScreensaver()
+            return
+        }
+        root.phase = "screensaver"
+        if (!isPreview && delaySec > 0) {
+            lockDelayTimer.interval = delaySec * 1000
+            lockDelayTimer.restart()
+        }
+    }
+
+    function stopScreensaver() {
+        if (root.phase !== "screensaver")
+            return
+        lockDelayTimer.stop()
+        root.screensaverPreview = false
+        root.screensaverHolding = false
+        root.phase = "idle"
+    }
+
+    // Seamless screensaver -> lock screen handoff: skips the lock-in ring so the
+    // running Matrix rain continues uninterrupted while WlSessionLock engages.
+    function lockFromScreensaver() {
+        lockDelayTimer.stop()
+        root.screensaverPreview = false
+        root.lockedAt = new Date()
+        root.screensaverHolding = true
+        root.locked = true
+        root.phase = "locked"
+        handoffHoldTimer.restart()
+    }
+
     function lock() {
         if (root.phase === "unlocking") {
             root.relockPending = true
+            return
+        }
+        if (root.phase === "screensaver") {
+            root.lockFromScreensaver()
             return
         }
         if (root.phase !== "idle")

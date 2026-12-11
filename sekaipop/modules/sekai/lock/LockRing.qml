@@ -45,9 +45,13 @@ PanelWindow {
 
     screen: modelData
 
-    // Mapped from the start of the lock ring until the end of the unlock
-    // ring, and not at all the rest of the time.
-    visible: LockState.phase !== "idle"
+    // Mapped only during the lock / locked / unlock ring lifecycle — never during
+    // "idle" or "screensaver" (ScreensaverOverlay covers screensaver directly).
+    readonly property bool ringActive: LockState.phase === "locking"
+        || LockState.phase === "locked"
+        || LockState.phase === "unlocking"
+
+    visible: win.ringActive
 
     // Transparent: everything the shader doesn't cover is the live desktop.
     color: "transparent"
@@ -86,8 +90,9 @@ PanelWindow {
         width: win.modelData.width
         height: win.modelData.height
         // Only exists from the start of a lock until the end of an unlock (the same time
-        // the window is mapped). Idle, it is empty: no lockscreen tree, no wallpaper decode.
-        live: LockState.phase !== "idle"
+        // the window is mapped). Idle / screensaver, it is empty: no lockscreen tree.
+        live: win.ringActive
+        interactive: false
         context: win.context
         uiScale: ShellScale.forScreen(win.modelData)
         screenName: win.modelData ? win.modelData.name : ""

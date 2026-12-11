@@ -86,6 +86,15 @@ try {
     r = run(c, "write", "300", "600", "900", "suspend")
     eq(r.out, "changed=no\n", "the same times again change nothing")
 
+    // ---- write: with optional 5th screensaver timeout argument ----
+    r = run(c, "write", "300", "600", "900", "suspend", "180")
+    eq([r.code, r.out], [0, "changed=yes\n"], "adding screensaver timeout rewrites idle.conf")
+    f = read(c, "sekaipop/idle.conf")
+    eq(listeners(f), 4, "four listeners when screensaver is active")
+    ok(/timeout = 180\n    on-timeout = qs -c sekaipop ipc call screensaver start\n    on-resume = qs -c sekaipop ipc call screensaver stop/.test(f),
+        "screensaver listener starts & stops sekaipop screensaver IPC at 180 s")
+    eq(run(c, "write", "300", "600", "900", "suspend", "bad").code, 2, "a non-numeric screensaver time is refused")
+
     // ---- write: Never, hibernate, hyprland.conf ----
     c = setup({ "hyprland.conf": "# x\n" })
     run(c, "write", "0", "120", "0", "hibernate")
@@ -167,16 +176,29 @@ try {
 
     // ---- the QML around it ----
     const settings = fs.readFileSync(path.join(top, "services", "SettingsService.qml"), "utf8")
-    for (const [k, v] of [["idle.lock", "5"], ["idle.screenOff", "10"], ["idle.sleep", "15"], ["idle.sleepAction", '"suspend"']])
-        ok(new RegExp(`"${k.replace(".", "\\.")}": ${v},`).test(settings), k + " defaults to " + v + " (the old hypridle.conf's times)")
+    for (const [k, v] of [
+        ["idle.screensaver", "3"],
+        ["idle.lockDelay", "30"],
+        ["idle.lock", "5"],
+        ["idle.screenOff", "10"],
+        ["idle.sleep", "15"],
+        ["idle.sleepAction", '"suspend"'],
+        ["screensaver.enabled", "true"],
+        ["screensaver.color", '"green"']
+    ])
+        ok(new RegExp(`"${k.replace(".", "\\.")}": ${v},`).test(settings), k + " defaults to " + v)
     const presets = fs.readFileSync(path.join(top, "services", "DesktopPresetService.qml"), "utf8")
     ok(/keepPrefix: \[[^\]]*"idle\."/.test(presets), "presets never carry the idle times")
+    ok(/keepPrefix: \[[^\]]*"screensaver\."/.test(presets), "presets never carry the screensaver settings")
     ok(/IdleService\.ready/.test(fs.readFileSync(path.join(top, "shell.qml"), "utf8")), "shell.qml starts IdleService")
     const svc = fs.readFileSync(path.join(top, "services", "IdleService.qml"), "utf8")
     const m = /function args\(\) \{([\s\S]*?)\n    \}/.exec(svc)
     ok(m, "IdleService.args is there")
-    const args = new Function("root", m[1])({ lockMinutes: 5, screenOffMinutes: 0, sleepMinutes: 15.4, sleepAction: "hibernate" })
-    eq(args, ["300", "0", "900", "hibernate"], "minutes go to the script as whole seconds")
+    const argsFn = new Function("root", m[1])
+    eq(argsFn({ lockMinutes: 5, screenOffMinutes: 0, sleepMinutes: 15.4, sleepAction: "hibernate", screensaverEnabled: true, screensaverMinutes: 3 }),
+        ["300", "0", "900", "hibernate", "180"], "minutes go to the script as whole seconds (with screensaver enabled)")
+    eq(argsFn({ lockMinutes: 5, screenOffMinutes: 0, sleepMinutes: 15.4, sleepAction: "hibernate", screensaverEnabled: false, screensaverMinutes: 3 }),
+        ["300", "0", "900", "hibernate", "0"], "screensaver disabled passes 0 seconds")
     const install = fs.readFileSync(path.join(repo, "install.sh"), "utf8")
     ok(/IDLE_SH=.*idle-config\.sh"/.test(install) && /"\$IDLE_SH" write 300 600 900 suspend/.test(install), "install.sh writes the default times when there are none")
 } finally {

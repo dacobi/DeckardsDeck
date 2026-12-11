@@ -351,58 +351,12 @@ SettingsPage {
             onPicked: id => SettingsService.set("launcher.order", id)
         }
 
-        SettingChoice {
-            label: "Lockscreen style"
-            sublabel: "Gacha: the Project Sekai screen. Calendar: a printed poster with framed pictures from your wallpaper"
-            current: SettingsService.get("lock.style")
-            options: [
-                { id: "gacha", label: "Gacha", icon: "stars" },
-                { id: "calendar", label: "Calendar", icon: "calendar_month" }
-            ]
-            onPicked: id => SettingsService.set("lock.style", id)
-        }
-
-        SettingChoice {
-            visible: SettingsService.get("lock.style") === "calendar"
-            label: "Calendar pictures"
-            sublabel: "Auto looks at your wallpaper for the parts worth showing (needs ImageMagick); Fixed always shows the same spots"
-            current: SettingsService.get("lock.crop")
-            options: [
-                { id: "auto", label: "Auto", icon: "auto_awesome" },
-                { id: "fixed", label: "Fixed", icon: "crop" }
-            ]
-            onPicked: id => SettingsService.set("lock.crop", id)
-        }
-
-        SettingChoice {
-            visible: SettingsService.get("lock.style") === "calendar"
-            label: "Calendar colours"
-            sublabel: "Colour keeps your wallpaper's colours and prints your theme's inks around it; Black & white is the earlier monochrome poster"
-            current: SettingsService.get("lock.tone")
-            options: [
-                { id: "color", label: "Colour", icon: "palette" },
-                { id: "mono", label: "Black & white", icon: "contrast" }
-            ]
-            onPicked: id => SettingsService.set("lock.tone", id)
-        }
-
         SettingToggle {
-            visible: SettingsService.get("lock.style") === "calendar"
             icon: "power_settings_new"
             label: "Restart / Shut down keys"
-            detail: SettingsService.flag("lock.powerButtons") ? "On the Calendar lockscreen" : "OFF (Ctrl + Enter still sleeps)"
+            detail: SettingsService.flag("lock.powerButtons") ? "Sleep, Restart & Shut down keys on the unlock window" : "OFF (Ctrl + Enter still sleeps)"
             checked: SettingsService.flag("lock.powerButtons")
             onToggled: SettingsService.toggle("lock.powerButtons")
-        }
-
-        SettingToggle {
-            icon: "lyrics"
-            label: "Lyrics on the lockscreen"
-            detail: SettingsService.flag("lock.lyrics")
-                ? (SettingsService.get("lock.style") === "calendar" ? "Gacha lockscreen only" : "Asks the lyrics providers for the song that is playing")
-                : "OFF"
-            checked: SettingsService.flag("lock.lyrics")
-            onToggled: SettingsService.toggle("lock.lyrics")
         }
 
         SettingToggle {
@@ -411,22 +365,6 @@ SettingsPage {
             detail: SettingsService.flag("lock.sleepDesktop") ? "Widgets are unloaded and the audio tap stops; unlocking brings them back" : "OFF (everything keeps running while locked)"
             checked: SettingsService.flag("lock.sleepDesktop")
             onToggled: SettingsService.toggle("lock.sleepDesktop")
-        }
-
-        SettingToggle {
-            icon: "blur_on"
-            label: "Blur lock wallpaper"
-            detail: SettingsService.get("lock.style") === "calendar" ? "Gacha lockscreen only" : ""
-            checked: SettingsService.flag("lock.blur")
-            onToggled: SettingsService.toggle("lock.blur")
-        }
-
-        SettingToggle {
-            icon: "auto_awesome"
-            label: "Lockscreen animations"
-            detail: SettingsService.flag("lock.animations") ? (SettingsService.get("lock.style") === "calendar" ? "Gacha lockscreen only" : "Sparkles on (turn off to save GPU)") : "OFF (no sparkles, lighter on the GPU)"
-            checked: SettingsService.flag("lock.animations")
-            onToggled: SettingsService.toggle("lock.animations")
         }
 
         SettingToggle {
@@ -445,6 +383,68 @@ SettingsPage {
                 if (page.host)
                     page.host.closeRequested()
                 LockState.lock()
+            }
+        }
+    }
+
+    SectionCard {
+        title: "Screensaver"
+
+        SettingToggle {
+            icon: "terminal"
+            label: "Matrix screensaver"
+            detail: SettingsService.flag("screensaver.enabled")
+                ? "Digital rain across every monitor when idle, transitioning seamlessly into the lock screen"
+                : "OFF"
+            checked: SettingsService.flag("screensaver.enabled")
+            onToggled: SettingsService.toggle("screensaver.enabled")
+        }
+
+        SettingChoice {
+            label: "Rain colour"
+            sublabel: "Classic Matrix phosphor green, or follow your active Deckard's Deck theme accent"
+            current: SettingsService.get("screensaver.color") === "theme" ? "theme" : "green"
+            options: [
+                { id: "green", label: "Classic Green", icon: "code" },
+                { id: "theme", label: "Theme Accent", icon: "palette" }
+            ]
+            onPicked: id => SettingsService.set("screensaver.color", id)
+        }
+
+        SettingStepper {
+            icon: "hourglass_top"
+            label: "Screensaver after"
+            from: 0
+            to: 120
+            step: 1
+            suffix: " min"
+            specialValue: 0
+            specialText: "Never"
+            value: SettingsService.get("idle.screensaver")
+            onMoved: v => SettingsService.set("idle.screensaver", v)
+        }
+
+        SettingStepper {
+            icon: "lock_clock"
+            label: "Lock delay"
+            from: 0
+            to: 300
+            step: 10
+            suffix: " s"
+            specialValue: 0
+            specialText: "Immediate"
+            value: SettingsService.get("idle.lockDelay")
+            onMoved: v => SettingsService.set("idle.lockDelay", v)
+        }
+
+        SettingAction {
+            icon: "play_arrow"
+            label: "Preview screensaver"
+            detail: "Run Matrix rain across all monitors (move mouse or press any key to dismiss)"
+            onActivated: {
+                if (page.host)
+                    page.host.closeRequested()
+                LockState.startScreensaver(true)
             }
         }
     }

@@ -182,6 +182,7 @@ Singleton {
         "kb.",
         "updates.",
         "idle.",
+        "screensaver.",
         "appFonts.",
         "wallhaven.",
         "focus.",

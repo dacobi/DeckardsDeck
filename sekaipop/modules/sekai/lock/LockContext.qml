@@ -49,6 +49,40 @@ Scope {
     // Notifies every lock surface after logind resumes, even without fingerprint unlock.
     signal resumed()
 
+    // True while the cyberpunk unlock / password window is open on a monitor.
+    // While locked, pure Matrix rain plays until pointer or keyboard input wakes it.
+    property bool promptVisible: false
+    // Monitor name holding the mouse cursor (where the unlock window is centered).
+    property string promptScreen: ""
+
+    function wakePrompt(screenName) {
+        if (!LockState.locked)
+            return
+        if (screenName && screenName !== "")
+            root.promptScreen = screenName
+        root.promptVisible = true
+        promptIdleTimer.restart()
+    }
+
+    function hidePrompt() {
+        if (root.unlockInProgress)
+            return
+        root.promptVisible = false
+        promptIdleTimer.stop()
+    }
+
+    // Walked away without unlocking: retract the unlock window back to pure Matrix rain.
+    Timer {
+        id: promptIdleTimer
+        interval: 15000
+        onTriggered: {
+            if (!root.unlockInProgress) {
+                root.clearText()
+                root.hidePrompt()
+            }
+        }
+    }
+
     // Ctrl+A: the whole password is "selected" (the dots light up). The next
     // key typed replaces it, Backspace / Delete wipes it. Any change to the
     // text, or an empty field, drops the selection.
@@ -81,6 +115,8 @@ Scope {
         if (root.armed !== kind) {
             root.armed = kind
             armTimer.restart()
+            if (root.promptVisible)
+                promptIdleTimer.restart()
             return
         }
         armTimer.stop()
@@ -162,6 +198,9 @@ Scope {
         unlockInProgress = false
         ctrlHeld = false
         armed = ""
+        promptVisible = false
+        promptScreen = ""
+        promptIdleTimer.stop()
         if (LockState.locked)
             startFp()
     }
@@ -237,6 +276,8 @@ Scope {
         if (currentText.length > 0)
             failureText = ""
         idleClear.restart()
+        if (root.promptVisible)
+            promptIdleTimer.restart()
     }
 
     // Walked away mid-password: don't leave it sitting on the screen.
@@ -282,6 +323,8 @@ Scope {
             if (result === PamResult.Success) {
                 root.currentText = ""
                 root.failureText = ""
+                root.promptVisible = false
+                promptIdleTimer.stop()
                 root.unlocked()
                 return
             }
@@ -291,6 +334,8 @@ Scope {
 
             root.failureText = "Fingerprint not recognized"
             root.failureCount++
+            if (root.promptVisible)
+                promptIdleTimer.restart()
             if (result === PamResult.MaxTries)
                 root.fprintExhausted = true
         }
@@ -311,11 +356,15 @@ Scope {
             if (result === PamResult.Success) {
                 root.currentText = ""
                 root.failureText = ""
+                root.promptVisible = false
+                promptIdleTimer.stop()
                 root.unlocked()
                 return
             }
             root.currentText = ""
             root.failureCount++
+            if (root.promptVisible)
+                promptIdleTimer.restart()
             if (result === PamResult.Error)
                 root.failureText = "Couldn't check the password (PAM error)"
             else if (result === PamResult.MaxTries)

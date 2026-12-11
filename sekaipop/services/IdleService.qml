@@ -28,6 +28,9 @@ Singleton {
 
     readonly property string script: Directories.script("system/idle-config.sh")
 
+    readonly property bool screensaverEnabled: SettingsService.flag("screensaver.enabled")
+    readonly property int screensaverMinutes: SettingsService.get("idle.screensaver")
+    readonly property int lockDelaySeconds: SettingsService.get("idle.lockDelay")
     readonly property int lockMinutes: SettingsService.get("idle.lock")
     readonly property int screenOffMinutes: SettingsService.get("idle.screenOff")
     readonly property int sleepMinutes: SettingsService.get("idle.sleep")
@@ -48,7 +51,8 @@ Singleton {
 
     function args() {
         const sec = m => String(Math.max(0, Math.round(m)) * 60)
-        return [sec(root.lockMinutes), sec(root.screenOffMinutes), sec(root.sleepMinutes), root.sleepAction]
+        const saverSec = root.screensaverEnabled ? sec(root.screensaverMinutes) : "0"
+        return [sec(root.lockMinutes), sec(root.screenOffMinutes), sec(root.sleepMinutes), root.sleepAction, saverSec]
     }
 
     function refresh() {
@@ -83,6 +87,8 @@ Singleton {
         writer.exec(["sh", root.script, "write"].concat(root.args()))
     }
 
+    onScreensaverEnabledChanged: if (SettingsService.loaded) settle.restart()
+    onScreensaverMinutesChanged: if (SettingsService.loaded) settle.restart()
     onLockMinutesChanged: if (SettingsService.loaded) settle.restart()
     onScreenOffMinutesChanged: if (SettingsService.loaded) settle.restart()
     onSleepMinutesChanged: if (SettingsService.loaded) settle.restart()
@@ -169,7 +175,8 @@ Singleton {
 
         function status(): string {
             root.refresh()
-            return "lock " + root.lockMinutes + " min, screen off " + root.screenOffMinutes
+            return "screensaver " + (root.screensaverEnabled ? root.screensaverMinutes + " min (lock delay " + root.lockDelaySeconds + " s)" : "off")
+                + ", lock " + root.lockMinutes + " min, screen off " + root.screenOffMinutes
                 + " min, " + root.sleepAction + " " + root.sleepMinutes + " min (0 = never); "
                 + "hypridle.conf reads them: " + (root.linked || "?") + "; hypridle running: " + (root.running ? "yes" : "no")
         }
