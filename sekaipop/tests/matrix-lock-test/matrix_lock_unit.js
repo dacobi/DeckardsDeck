@@ -63,9 +63,9 @@ ok("advanceTime shares a monotonic speed-scaled clock without double-stepping", 
     const t1Dup = MRM.advanceTime(1050, 1.0);
     assert.strictEqual(t1Dup, t1, "same-frame call from second monitor does not double-step");
 
-    // Fast mode scales delta smoothly without jumping
+    // Fast mode scales delta proportionally faster than normal
     const t2 = MRM.advanceTime(1100, MRM.speedMultiplier("fast"));
-    assert.ok(t2 > t1 + 0.07, "fast speed advances proportionally faster");
+    assert.ok(Math.abs((t2 - t1) - 0.05 * MRM.speedMultiplier("fast")) < 1e-6, "fast speed advances by exact scaled delta");
     assert.strictEqual(MRM.currentTime(), t2);
 });
 

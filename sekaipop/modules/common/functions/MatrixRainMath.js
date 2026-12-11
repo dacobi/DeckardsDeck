@@ -25,10 +25,10 @@ function clamp(v, lo, hi) {
 
 function speedMultiplier(mode) {
     if (mode === "slow")
-        return 0.62
+        return 0.28
     if (mode === "fast")
-        return 1.55
-    return 1.0
+        return 0.80
+    return 0.48
 }
 
 // Deterministic per-monitor seed in [1, 997] so each screen gets distinct streams
