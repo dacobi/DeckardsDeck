@@ -127,13 +127,14 @@ Scope {
             powerOffAction.running = true
     }
 
-    // Suspend to RAM. The session is already locked, so it wakes up on this screen.
+    // Suspend to RAM. Pause all GPU Matrix rain rendering before suspending.
     function sleep() {
         if (LockState.phase !== "locked")
             return
         root.armed = ""
         stopFp()
         root.clearText()
+        LockState.beginSleep()
         sleepAction.running = true
     }
 

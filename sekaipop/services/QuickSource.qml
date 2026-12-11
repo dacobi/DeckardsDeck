@@ -1920,13 +1920,18 @@ Scope {
 
     function lockThen(action) {
         if (LockState.phase === "locked") {
+            if (action === "sleep" || action === "hibernate")
+                LockState.beginSleep()
             root.pendingAfterLock = action
             settleTimer.restart()
             return
         }
         root.pendingAfterLock = action
         lockSafety.restart()
-        LockState.lock()
+        if (action === "sleep" || action === "hibernate")
+            LockState.beginSleep()
+        else
+            LockState.lock()
     }
 
     function runPending() {

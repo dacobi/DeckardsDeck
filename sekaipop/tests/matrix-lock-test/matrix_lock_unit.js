@@ -129,7 +129,7 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(fs.statSync(path.join(top, "assets/images/matrix-glyphs.png")).size > 5000, "matrix-glyphs.png non-empty");
 
     const canvasQml = read("modules/sekai/lock/MatrixRainCanvas.qml");
-    assert.ok(/FrameAnimation\s*\{/.test(canvasQml), "MatrixRainCanvas drives shader via native vsync FrameAnimation");
+    assert.ok(/FrameAnimation\s*\{[\s\S]{0,120}!LockState\.systemSleeping/.test(canvasQml), "MatrixRainCanvas pauses GPU FrameAnimation during system sleep");
     assert.ok(/Directories\.asset\("images\/matrix-glyphs\.png"\)/.test(canvasQml), "MatrixRainCanvas loads pre-baked PNG atlas (zero CPU Canvas paint)");
     assert.ok(!/Canvas\s*\{/.test(canvasQml), "no slow runtime Canvas left in MatrixRainCanvas");
     assert.ok(/visible: !root\.unlockActive/.test(canvasQml), "MatrixRainCanvas hides opaque backdrop during unlock shockwave");
@@ -143,6 +143,9 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/property string screensaverCursorScreen: ""/.test(lockState), "LockState tracks cursor display during screensaver");
     assert.ok(/function lockFromScreensaver\(\)/.test(lockState), "LockState.lockFromScreensaver");
     assert.ok(/function lockImmediate\(\)/.test(lockState), "LockState.lockImmediate");
+    assert.ok(/property bool systemSleeping: false/.test(lockState)
+        && /function beginSleep\(\)/.test(lockState)
+        && /function endSleep\(\)/.test(lockState), "LockState tracks systemSleeping across suspend/resume");
     assert.ok(/property bool fadeInOnLock: false/.test(lockState), "LockState.fadeInOnLock");
     assert.ok(/readonly property int lockFadeMs: 350/.test(lockState), "LockState.lockFadeMs");
     assert.ok(/readonly property int unlockBlastMs:[\s\S]*screensaver\.unlockDuration[\s\S]*1200/.test(lockState), "LockState.unlockBlastMs reads screensaver.unlockDuration (default 1200)");
@@ -188,7 +191,9 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/target: "screensaver"/.test(lockscreen), "Lockscreen exposes screensaver IPC handler");
     assert.ok(/LockState\.beginUnlock\(lockContext\.promptScreen\)/.test(lockscreen), "Lockscreen passes promptScreen into beginUnlock");
     assert.ok(/Directories\.script\("system\/logind-watch\.sh"\)/.test(lockscreen), "logindWatcher runs scripts/system/logind-watch.sh");
-    assert.ok(/ev === "LOCK" \|\| ev === "SLEEP_START"[\s\S]{0,80}LockState\.lockImmediate\(\)/.test(lockscreen), "LOCK and SLEEP_START engage WlSessionLock immediately");
+    assert.ok(/ev === "LOCK"[\s\S]{0,60}LockState\.lockImmediate\(\)/.test(lockscreen), "LOCK engages WlSessionLock immediately");
+    assert.ok(/ev === "SLEEP_START"[\s\S]{0,80}LockState\.beginSleep\(\)/.test(lockscreen), "SLEEP_START pauses GPU rain and locks immediately");
+    assert.ok(/ev === "SLEEP_END"[\s\S]{0,120}LockState\.endSleep\(\)/.test(lockscreen), "SLEEP_END resumes GPU rain and wakes monitors");
     assert.ok(/ev === "ACTIVE=false"[\s\S]{0,140}lockOnSwitch[\s\S]{0,80}LockState\.lockImmediate\(\)/.test(lockscreen), "ACTIVE=false locks immediately when idle.lock > 0");
     assert.ok(/ev === "ACTIVE=true"[\s\S]{0,400}lockContext\.resumed\(\)/.test(lockscreen), "ACTIVE=true refreshes render & focus on return");
     assert.ok(/id: vtWakeTimer/.test(lockscreen) && /Directories\.script\("system\/lock-wake\.sh"\)/.test(lockscreen), "Lockscreen schedules staggered lock-wake.sh pulses on VT return");

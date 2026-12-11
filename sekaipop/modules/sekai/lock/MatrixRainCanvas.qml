@@ -128,10 +128,20 @@ Item {
     }
 
     // Native compositor-vsync clock driver (updates only 1 float uniform per frame).
+    // Pauses immediately while LockState.systemSleeping is true so zero GPU flips
+    // are submitted while the display driver suspends.
     FrameAnimation {
-        running: root.running && root.width >= 16 && root.height >= 16
+        running: root.running && !LockState.systemSleeping && root.width >= 16 && root.height >= 16
         onTriggered: {
             root.simTime = MRM.advanceTime(Date.now(), root.speedMult)
+        }
+    }
+
+    Connections {
+        target: LockState
+        function onSystemSleepingChanged() {
+            if (!LockState.systemSleeping && root.running)
+                root.kick()
         }
     }
 

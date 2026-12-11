@@ -43,6 +43,11 @@ Singleton {
     // so the auto-lock delay does not lock the user out during a preview.
     property bool screensaverPreview: false
 
+    // True while the system is preparing for or inside suspend/hibernate so all
+    // Matrix rain GPU shaders and lockscreen animations pause cleanly (preventing
+    // active DRM atomic flips from colliding with nvidia_drm suspend).
+    property bool systemSleeping: false
+
     // Briefly true right after screensaver -> locked handoff so ScreensaverOverlay
     // stays mapped until WlSessionLockSurface covers the screen (zero flicker).
     property bool screensaverHolding: false
@@ -110,6 +115,14 @@ Singleton {
         id: handoffHoldTimer
         interval: 150
         onTriggered: root.screensaverHolding = false
+    }
+
+    // Safety net: if a suspend request is cancelled/inhibited and PrepareForSleep(false)
+    // never arrives after 30s of awake time, unpause Matrix rain automatically.
+    Timer {
+        id: sleepGuardTimer
+        interval: 30000
+        onTriggered: root.systemSleeping = false
     }
 
     function startScreensaver(preview) {
@@ -226,6 +239,20 @@ Singleton {
         root.phase = "locked"
     }
 
+    // Engages WlSessionLock immediately and pauses all GPU Matrix rain rendering
+    // right before suspend/hibernate so zero DRM atomic flips are in flight while
+    // the display driver enters S3/S4.
+    function beginSleep() {
+        root.systemSleeping = true
+        sleepGuardTimer.restart()
+        root.lockImmediate()
+    }
+
+    function endSleep() {
+        sleepGuardTimer.stop()
+        root.systemSleeping = false
+    }
+
     // Manual lock (SUPER+L / Lock now): engages WlSessionLock immediately so there
     // is never a mid-rain 3-monitor window swap, and signals LockMatrixSurface to
     // fade the live Matrix rain smoothly in from #030604 over lockFadeMs (350ms).
@@ -262,6 +289,8 @@ Singleton {
     function beginUnlock(originScreenName) {
         if (root.phase !== "locked")
             return
+        sleepGuardTimer.stop()
+        root.systemSleeping = false
         root.configureBlast(originScreenName, 115)
         root.locked = false
         WallpaperService.rollLockStyle()

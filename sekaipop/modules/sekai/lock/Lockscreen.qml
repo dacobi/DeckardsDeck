@@ -127,10 +127,18 @@ Scope {
             onRead: line => {
                 const ev = line.trim()
                 const lockOnSwitch = Number(SettingsService.get("idle.lock")) > 0
-                if (ev === "LOCK" || ev === "SLEEP_START") {
+                if (ev === "LOCK") {
                     LockState.lockImmediate()
+                } else if (ev === "SLEEP_START") {
+                    vtWakeTimer.stop()
+                    LockState.beginSleep()
                 } else if (ev === "SLEEP_END") {
+                    LockState.endSleep()
                     lockContext.resumeFromSleep()
+                    if (LockState.locked) {
+                        lockContext.focusRequested()
+                        vtWakeTimer.begin()
+                    }
                 } else if (ev === "ACTIVE=false") {
                     logindWatcher.wasInactive = true
                     if (lockOnSwitch)
