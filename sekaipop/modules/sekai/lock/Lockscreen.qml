@@ -78,6 +78,11 @@ Scope {
         interval: LockState.unlockBlastMs + 1000
         onTriggered: LockState.finishUnlock()
     }
+    Timer {
+        running: LockState.phase === "screensaver_exiting"
+        interval: LockState.unlockBlastMs + 1000
+        onTriggered: LockState.finishScreensaverExit()
+    }
 
     // A fresh lock starts with an empty field.
     Connections {

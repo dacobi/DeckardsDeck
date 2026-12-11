@@ -28,7 +28,7 @@ const m = /readonly property bool desktopAsleep: ([^\n]+)/.exec(lockState);
 ok(m, "LockState.desktopAsleep is declared");
 const asleep = (phase, setting) => new Function("root", "SettingsService",
     "return " + m[1])({ phase }, { flag: k => (k === "lock.sleepDesktop" ? setting : false) });
-for (const ph of ["idle", "screensaver", "locking", "unlocking"]) {
+for (const ph of ["idle", "screensaver", "screensaver_exiting", "locking", "unlocking"]) {
     ok(asleep(ph, true) === false, "not asleep while " + ph + " (the desktop is live or under the screensaver/ring)");
 }
 ok(asleep("locked", true) === true, "asleep while locked");

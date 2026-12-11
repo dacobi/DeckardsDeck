@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 
 // Whether the screen is locked — state only, same role as
 // WallpaperService.qml: no window, no PAM, no UI. Lockscreen.qml turns
@@ -35,7 +36,7 @@ Singleton {
     // the "locked" phase.
     property bool locked: false
 
-    // "idle" | "screensaver" | "locking" | "locked" | "unlocking"
+    // "idle" | "screensaver" | "screensaver_exiting" | "locking" | "locked" | "unlocking"
     property string phase: "idle"
 
     // True when the screensaver was started manually via Settings "Preview screensaver"
@@ -45,6 +46,9 @@ Singleton {
     // Briefly true right after screensaver -> locked handoff so ScreensaverOverlay
     // stays mapped until WlSessionLockSurface covers the screen (zero flicker).
     property bool screensaverHolding: false
+
+    // Monitor name currently holding the mouse cursor while the screensaver is active.
+    property string screensaverCursorScreen: ""
 
     // True when manually locking from idle so LockMatrixSurface smoothly fades
     // the Matrix rain in from #030604 inside the real lock surface (zero window swap).
@@ -116,16 +120,76 @@ Singleton {
             return
         root.screensaverPreview = isPreview
         root.screensaverHolding = false
+        root.screensaverCursorScreen = ""
         handoffHoldTimer.stop()
         root.phase = "screensaver"
     }
 
-    function stopScreensaver() {
+    // Computes global origin (center of the monitor holding the cursor / unlock card)
+    // and max radius covering every corner of every monitor for the continuous radial
+    // incineration shockwave used by both unlock and screensaver exit.
+    function configureBlast(originScreenName, startRadiusDesignPx) {
+        const screens = Quickshell.screens
+        let preferred = originScreenName || ""
+        if (preferred === "")
+            preferred = root.screensaverCursorScreen || ""
+        if (preferred === "" && Hyprland.focusedMonitor)
+            preferred = Hyprland.focusedMonitor.name || ""
+
+        let originScreen = screens.length > 0 ? screens[0] : null
+        if (preferred !== "") {
+            for (let i = 0; i < screens.length; i++) {
+                if (screens[i].name === preferred) {
+                    originScreen = screens[i]
+                    break
+                }
+            }
+        }
+        if (originScreen) {
+            const ox = (Number(originScreen.x) || 0) + (Number(originScreen.width) || 1920) * 0.5
+            const oy = (Number(originScreen.y) || 0) + (Number(originScreen.height) || 1080) * 0.5
+            root.unlockOriginX = ox
+            root.unlockOriginY = oy
+            root.unlockStartRadius = Math.round(startRadiusDesignPx * ShellScale.forScreen(originScreen))
+            let maxR = 0
+            for (let i = 0; i < screens.length; i++) {
+                const s = screens[i]
+                const sx = Number(s.x) || 0
+                const sy = Number(s.y) || 0
+                const sw = Number(s.width) || 1920
+                const sh = Number(s.height) || 1080
+                const corners = [
+                    [sx, sy], [sx + sw, sy],
+                    [sx, sy + sh], [sx + sw, sy + sh]
+                ]
+                for (let c = 0; c < corners.length; c++) {
+                    const d = Math.hypot(corners[c][0] - ox, corners[c][1] - oy)
+                    if (d > maxR)
+                        maxR = d
+                }
+            }
+            root.unlockMaxRadius = Math.max(800, Math.ceil(maxR + 120))
+        }
+    }
+
+    function stopScreensaver(originScreenName) {
         if (root.phase !== "screensaver")
             return
+        root.configureBlast(originScreenName, 20)
         root.screensaverPreview = false
         root.screensaverHolding = false
+        root.phase = "screensaver_exiting"
+    }
+
+    function finishScreensaverExit() {
+        if (root.phase !== "screensaver_exiting")
+            return
+        root.screensaverCursorScreen = ""
         root.phase = "idle"
+        if (root.relockPending) {
+            root.relockPending = false
+            root.lock()
+        }
     }
 
     // Seamless screensaver -> lock screen handoff: skips the fade-in so the
@@ -166,7 +230,7 @@ Singleton {
     // is never a mid-rain 3-monitor window swap, and signals LockMatrixSurface to
     // fade the live Matrix rain smoothly in from #030604 over lockFadeMs (350ms).
     function lock() {
-        if (root.phase === "unlocking") {
+        if (root.phase === "unlocking" || root.phase === "screensaver_exiting") {
             root.relockPending = true
             return
         }
@@ -198,41 +262,7 @@ Singleton {
     function beginUnlock(originScreenName) {
         if (root.phase !== "locked")
             return
-        const screens = Quickshell.screens
-        let originScreen = screens.length > 0 ? screens[0] : null
-        if (originScreenName && originScreenName !== "") {
-            for (let i = 0; i < screens.length; i++) {
-                if (screens[i].name === originScreenName) {
-                    originScreen = screens[i]
-                    break
-                }
-            }
-        }
-        if (originScreen) {
-            const ox = (Number(originScreen.x) || 0) + (Number(originScreen.width) || 1920) * 0.5
-            const oy = (Number(originScreen.y) || 0) + (Number(originScreen.height) || 1080) * 0.5
-            root.unlockOriginX = ox
-            root.unlockOriginY = oy
-            root.unlockStartRadius = Math.round(115 * ShellScale.forScreen(originScreen))
-            let maxR = 0
-            for (let i = 0; i < screens.length; i++) {
-                const s = screens[i]
-                const sx = Number(s.x) || 0
-                const sy = Number(s.y) || 0
-                const sw = Number(s.width) || 1920
-                const sh = Number(s.height) || 1080
-                const corners = [
-                    [sx, sy], [sx + sw, sy],
-                    [sx, sy + sh], [sx + sw, sy + sh]
-                ]
-                for (let c = 0; c < corners.length; c++) {
-                    const d = Math.hypot(corners[c][0] - ox, corners[c][1] - oy)
-                    if (d > maxR)
-                        maxR = d
-                }
-            }
-            root.unlockMaxRadius = Math.max(800, Math.ceil(maxR + 120))
-        }
+        root.configureBlast(originScreenName, 115)
         root.locked = false
         WallpaperService.rollLockStyle()
         root.phase = "unlocking"

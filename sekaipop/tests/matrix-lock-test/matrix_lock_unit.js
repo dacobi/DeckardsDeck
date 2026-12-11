@@ -137,7 +137,10 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
 
     const lockState = read("services/LockState.qml");
     assert.ok(/function startScreensaver\(preview\)/.test(lockState), "LockState.startScreensaver");
-    assert.ok(/function stopScreensaver\(\)/.test(lockState), "LockState.stopScreensaver");
+    assert.ok(/function stopScreensaver\(originScreenName\)/.test(lockState), "LockState.stopScreensaver accepts cursor display");
+    assert.ok(/function finishScreensaverExit\(\)/.test(lockState), "LockState.finishScreensaverExit");
+    assert.ok(/function configureBlast\(originScreenName, startRadiusDesignPx\)/.test(lockState), "LockState.configureBlast shared by unlock and screensaver exit");
+    assert.ok(/property string screensaverCursorScreen: ""/.test(lockState), "LockState tracks cursor display during screensaver");
     assert.ok(/function lockFromScreensaver\(\)/.test(lockState), "LockState.lockFromScreensaver");
     assert.ok(/function lockImmediate\(\)/.test(lockState), "LockState.lockImmediate");
     assert.ok(/property bool fadeInOnLock: false/.test(lockState), "LockState.fadeInOnLock");
@@ -170,9 +173,15 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
 
     const overlay = read("modules/sekai/lock/ScreensaverOverlay.qml");
     assert.ok(/WlrLayershell\.layer: WlrLayer\.Overlay/.test(overlay), "ScreensaverOverlay uses Overlay layer");
+    assert.ok(/color: "transparent"/.test(overlay), "ScreensaverOverlay is transparent so exit incineration reveals live desktop");
     assert.ok(/activeSaver: LockState\.phase === "screensaver"/.test(overlay)
-        && /visible: win\.activeSaver \|\| LockState\.screensaverHolding/.test(overlay),
-        "ScreensaverOverlay holds across hand-off");
+        && /exitingSaver: LockState\.phase === "screensaver_exiting"/.test(overlay)
+        && /visible: win\.activeSaver \|\| win\.exitingSaver \|\| LockState\.screensaverHolding/.test(overlay),
+        "ScreensaverOverlay stays visible across screensaver, exit incineration blast, and lock hand-off");
+    assert.ok(/id: exitBlastAnim/.test(overlay) && /unlockActive: win\.exitingSaver/.test(overlay),
+        "ScreensaverOverlay runs expanding incineration circle on exit");
+    assert.ok(/LockState\.screensaverCursorScreen = win\.screenName/.test(overlay),
+        "ScreensaverOverlay tracks cursor screen for blast origin");
 
     const lockscreen = read("modules/sekai/lock/Lockscreen.qml");
     assert.ok(/ScreensaverOverlay \{\}/.test(lockscreen), "Lockscreen mounts ScreensaverOverlay per monitor");
