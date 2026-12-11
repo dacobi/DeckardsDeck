@@ -313,6 +313,7 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
     ok(!/sourceItem: root\.show/.test(letter), "a part that is off is emptied, never unhooked (a ShaderEffectSource with no source un-hides the raw item)")
     ok(!/root\.slot \* 0\.8|root\.slot \* 1\.1/.test(pop) && /idleSkew/.test(pop) && /idleSkew/.test(logo), "the letters float on one wave through the word, not each on a phase of its own")
     ok(/fxPhase/.test(logo) && /wavePoly/.test(logo) && !/waveBand/.test(logo), "the wave texture is one set of bands with one phase in the logo's coordinates")
+    ok(!/WelcomeSquiggle/.test(logo) && !/WelcomeSparkle/.test(logo), "decorative corner sparkles and squiggle are removed so only DECKARDS DECK is framed")
 }
 // ---- the combined stroke: an even outline that is never cut off ----
 {

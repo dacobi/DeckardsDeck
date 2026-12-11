@@ -285,29 +285,9 @@ Item {
         }
     }
 
-    // A decorative sparkle: it comes out of the middle a short way, hops past its
-    // size and turns into place, and it goes back the same way.
-    component Decor: WelcomeSparkle {
-        required property int order
-        property real homeX: 0
-        property real homeY: 0
-        property real fly: 0.6
-        property real twinkleAt: 0
-
-        readonly property real run: root.leaving ? 0 : WM.decorRun(root.reveal, order)
-        readonly property real gone: WM.leaveDecor(root.leave)
-
-        fill: root.sparkFill
-        ink: root.ink
-        pop: root.leaving ? Math.max(0, 1 - WM.easeInBack(gone, 1.4)) : WM.springEx(run, 0.42, 15, 0.56)
-        x: homeX + (root.origin.x - homeX - width / 2) * (1 - pop) * fly
-        y: homeY + (root.origin.y - homeY - height / 2) * (1 - pop) * fly
-        twinkle: root.idling ? Math.sin(root.idle * 2 + twinkleAt) : 0
-    }
-
     // Everything inside `comp` is the logo as one piece (stroke, dots and letters);
     // the wave pass takes a picture of it and shows that picture moving. Its box
-    // is bigger than the logo, so the stroke and the sparkles are not cut off.
+    // is bigger than the logo, so the stroke is not cut off.
     Item {
         id: comp
 
@@ -782,50 +762,6 @@ Item {
                 maskSource: faces2Tex
                 autoPaddingEnabled: false
                 visible: root.fxDots > 0.001 || root.fxWave > 0.001 || root.shineU > 0.001
-            }
-
-            // ---- the squiggle, lower left, drawn on ----
-            WelcomeSquiggle {
-                x: root.pad - root.size * 0.12
-                y: root.pad + root.size * 1.34
-                length: root.size * 0.62
-                amplitude: root.size * 0.05
-                stroke: Math.max(2, root.size * 0.03)
-                fill: root.sparkFill
-                ink: root.ink
-                draw: root.leaving ? 1 - WM.leaveDecor(root.leave) : WM.squiggleRun(root.reveal)
-            }
-
-            // ---- sparkles: two at the top right, two at the lower left ----
-            Decor {
-                order: 0
-                homeX: root.pad + root.width * 0.82
-                homeY: root.pad - root.size * 0.18
-                size: root.size * 0.36
-            }
-
-            Decor {
-                order: 1
-                homeX: root.pad + root.width * 0.70
-                homeY: root.pad - root.size * 0.28
-                size: root.size * 0.19
-                twinkleAt: 1.6
-            }
-
-            Decor {
-                order: 2
-                homeX: root.pad - root.size * 0.2
-                homeY: root.pad + root.size * 1.12
-                size: root.size * 0.36
-                twinkleAt: 3.1
-            }
-
-            Decor {
-                order: 3
-                homeX: root.pad + root.size * 0.1
-                homeY: root.pad + root.size * 1.0
-                size: root.size * 0.17
-                twinkleAt: 4.4
             }
         }
     }

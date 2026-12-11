@@ -28,7 +28,7 @@
 var SLIDES = [
     {
         kind: "logo",
-        title: "Welcome to Deckard's Deck,\nyour Blade Runner noir desktop",
+        title: "Welcome to Deckard's Deck,\nyour Blade Runner Noir desktop",
         sub: "",
         top: true,
         ghost: true
@@ -38,14 +38,14 @@ var SLIDES = [
         glyph: "terminal",
         glyphFill: 0,
         title: "The Cyberdeck",
-        sub: "Quick controls, apps, wallpapers and overview\nare all screens of one front-facing cyberdeck",
+        sub: "Quick controls, apps, wallpapers and overview\nare all screens of one front-facing Cyberdeck",
         top: false,
         ghost: false
     },
     {
         kind: "units",
         title: "Pick Your Sector",
-        sub: "Six noir sector palettes, or let matugen follow your city wallpaper",
+        sub: "Six Noir sector palettes, or let matugen follow your city wallpaper",
         top: false,
         ghost: false
     },
@@ -60,8 +60,8 @@ var SLIDES = [
         kind: "credits",
         title: "Baseline Verified.",
         lines: [
-            "Open the cyberdeck: qs -c sekaipop ipc call phone toggle",
-            "Settings and noir themes are on the deck",
+            "Open the Cyberdeck: qs -c sekaipop ipc call phone toggle",
+            "Settings and Noir themes are on the deck",
             "Replay baseline briefing: qs -c sekaipop ipc call welcome show"
         ],
         top: false,

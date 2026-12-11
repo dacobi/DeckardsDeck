@@ -134,7 +134,7 @@ SettingsPage {
             }
 
             Text {
-                text: "A Blade Runner noir Quickshell cyberdeck for Hyprland."
+                text: "A Blade Runner Noir Quickshell Cyberdeck for Hyprland."
                 color: mt.pInkSub
                 font.family: mt.fontFamily
                 font.pixelSize: 17
