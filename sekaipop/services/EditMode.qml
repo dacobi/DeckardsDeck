@@ -191,7 +191,7 @@ Singleton {
         { id: "image", title: "Image", icon: "add_photo_alternate" },
         { id: "palettecard", title: "Palette", icon: "palette" },
         { id: "lyrics", title: "Lyrics", icon: "lyrics" },
-        { id: "launcherbar", title: "Launcher", icon: "apps" }
+        { id: "launcherbar", title: "Launcher", icon: "apps", thumb: "edgebar" }
     ]
 
     // What the shelf shows: the widgets above, then the desktop widget plugins that loaded

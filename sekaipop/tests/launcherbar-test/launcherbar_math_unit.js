@@ -10,10 +10,12 @@ const names = [
     "POSITIONS", "ORIENTATIONS", "STYLES", "HIDE_MODES",
     "MIN_ICON_SIZE", "MAX_ICON_SIZE", "DEFAULT_ICON_SIZE",
     "MIN_HOVER_DELAY_MS", "MAX_HOVER_DELAY_MS", "DEFAULT_HOVER_DELAY_MS",
+    "MIN_SHRINK_HOVER_MS", "MAX_SHRINK_HOVER_MS", "DEFAULT_SHRINK_HOVER_MS",
+    "MIN_SHRINK_STAY_MS", "MAX_SHRINK_STAY_MS", "DEFAULT_SHRINK_STAY_MS",
     "clamp", "num", "pick", "newId",
     "isEdgeVertical", "defaultOrientation", "isVertical", "isAnchorAtEnd", "anchorThickness",
     "normalizeApp", "defaults", "normalize", "migrateState",
-    "nearestEdge", "clampEdgeOffset", "pickNewPlacement",
+    "nearestEdge", "clampEdgeOffset", "checkCornerTurn", "pickNewPlacement",
     "normClassKey", "classTokens", "appTokens", "matchesApp"
 ];
 const LBM = new Function(src + "; return {" + names.map(n => n + ":" + n).join(",") + "};")();
@@ -76,6 +78,22 @@ eq(norm.addHoverDelayMs, LBM.MIN_HOVER_DELAY_MS, "addHoverDelayMs clamped to MIN
 eq(norm.hideMode, "off", "legacy hideMode='reserve' maps to hideMode='off'");
 eq(norm.reserveSpace, true, "legacy hideMode='reserve' sets reserveSpace=true");
 eq(norm.locked, true, "locked preserved");
+eq(norm.collapsed, false, "collapsed defaults to false");
+eq(norm.autoShrink, false, "autoShrink defaults to false");
+eq(norm.shrinkHoverOpen, false, "shrinkHoverOpen defaults to false");
+eq(norm.shrinkHoverDelayMs, 0, "shrinkHoverDelayMs defaults to 0 (instant when hover-to-open is on)");
+eq(norm.shrinkStayMs, LBM.DEFAULT_SHRINK_STAY_MS, "shrinkStayMs defaults to 2000ms");
+const normShrink = LBM.normalize({
+    id: "lb4", locked: true, collapsed: true, autoShrink: true,
+    shrinkHoverOpen: true, shrinkHoverDelayMs: -100, shrinkStayMs: 100
+});
+eq(normShrink.collapsed, true, "collapsed preserved when locked");
+eq(normShrink.autoShrink, true, "autoShrink preserved");
+eq(normShrink.shrinkHoverOpen, true, "shrinkHoverOpen preserved");
+eq(normShrink.shrinkHoverDelayMs, LBM.MIN_SHRINK_HOVER_MS, "shrinkHoverDelayMs clamped to 0");
+eq(normShrink.shrinkStayMs, LBM.MIN_SHRINK_STAY_MS, "shrinkStayMs clamped to MIN_SHRINK_STAY_MS");
+const normUnlockedCollapse = LBM.normalize({ id: "lb5", locked: false, collapsed: true });
+eq(normUnlockedCollapse.collapsed, false, "unlocked launcher cannot be collapsed");
 eq(norm.alwaysOnTop, false, "alwaysOnTop=false preserved");
 eq(norm.apps.length, 2, "duplicate apps deduplicated case-insensitively");
 eq(norm.apps[1].wmClass, "org.mozilla.firefox", "wmClass preserved");
@@ -116,6 +134,31 @@ eq(LBM.nearestEdge(640, 1050, 1920, 1080), { position: "bottom", orientation: "v
 eq(LBM.clampEdgeOffset(-1, 200, 1000), 400, "negative offset centers along edge");
 eq(LBM.clampEdgeOffset(950, 200, 1000), 800, "offset clamped to edgeLen - pillLen");
 eq(LBM.clampEdgeOffset(-50, 200, 1000), 400, "any negative offset centers");
+
+// 5b. checkCornerTurn(): preserves orientation & prevents growing off-screen
+// Right + Vertical dragged to top-right corner and pulled left -> snaps to Top + Vertical (grows down)
+const turnRVTop = LBM.checkCornerTurn("right", "vertical", true, 1838, 10, 74, 200, 1920, 1080, -40, 0);
+ok(turnRVTop !== null, "right+vertical at top-right pulling left snaps to top");
+eq(turnRVTop.position, "top", "snapped to top edge");
+eq(turnRVTop.orientation, "vertical", "orientation preserved as vertical");
+eq(turnRVTop.growReverse, false, "top+vertical anchors at top edge and grows down into desktop");
+
+// Right + Horizontal dragged to top-right corner and pulled left -> snaps to Top + Horizontal (grows left)
+const turnRHTop = LBM.checkCornerTurn("right", "horizontal", false, 1712, 10, 200, 74, 1920, 1080, -40, 0);
+ok(turnRHTop !== null, "right+horizontal at top-right pulling left snaps to top");
+eq(turnRHTop.position, "top", "snapped to top edge");
+eq(turnRHTop.orientation, "horizontal", "orientation preserved as horizontal");
+eq(turnRHTop.growReverse, true, "top+horizontal entering from right corner reverses growth to grow left");
+
+// Bottom + Vertical dragged to bottom-right corner and pulled up -> snaps to Right + Vertical (grows up)
+const turnBVRight = LBM.checkCornerTurn("bottom", "vertical", false, 1840, 872, 74, 200, 1920, 1080, 0, -40);
+ok(turnBVRight !== null, "bottom+vertical at bottom-right pulling up snaps to right");
+eq(turnBVRight.position, "right", "snapped to right edge");
+eq(turnBVRight.orientation, "vertical", "orientation preserved as vertical");
+eq(turnBVRight.growReverse, true, "right+vertical entering from bottom corner reverses growth to grow up");
+
+// Mid-edge pull does NOT trigger corner turn
+eq(LBM.checkCornerTurn("right", "vertical", false, 1838, 400, 74, 200, 1920, 1080, -60, 0), null, "mid-edge inward pull does not snap");
 
 // 6. pickNewPlacement() avoids occupied edges first
 eq(LBM.pickNewPlacement([], "DP-1").position, "left", "first launcher defaults to left");

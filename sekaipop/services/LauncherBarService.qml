@@ -182,6 +182,8 @@ Singleton {
         } else if (patch.orientation !== undefined && patch.orientation !== old.orientation && patch.growReverse === undefined) {
             merged.growReverse = false
         }
+        if (patch.locked === false)
+            merged.collapsed = false
         const next = LBM.normalize(merged)
         if (!next)
             return false

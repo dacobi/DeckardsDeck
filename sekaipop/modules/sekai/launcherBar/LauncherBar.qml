@@ -53,8 +53,14 @@ PanelWindow {
     readonly property bool alwaysOnTop: launcherWin.rec ? launcherWin.rec.alwaysOnTop : true
     readonly property bool reserveSpace: launcherWin.rec ? launcherWin.rec.reserveSpace : false
     readonly property bool locked: launcherWin.rec ? launcherWin.rec.locked : false
+    readonly property bool collapsed: launcherWin.rec ? launcherWin.rec.collapsed : false
+    readonly property bool autoShrink: launcherWin.rec ? launcherWin.rec.autoShrink : false
+    readonly property bool shrinkHoverOpen: launcherWin.rec ? launcherWin.rec.shrinkHoverOpen : false
+    readonly property int shrinkHoverDelayMs: launcherWin.rec ? launcherWin.rec.shrinkHoverDelayMs : LBM.DEFAULT_SHRINK_HOVER_MS
+    readonly property int shrinkStayMs: launcherWin.rec ? launcherWin.rec.shrinkStayMs : LBM.DEFAULT_SHRINK_STAY_MS
     readonly property int addHoverDelayMs: launcherWin.rec ? launcherWin.rec.addHoverDelayMs : LBM.DEFAULT_HOVER_DELAY_MS
     readonly property var apps: launcherWin.rec ? launcherWin.rec.apps : []
+    readonly property bool iconsHidden: launcherWin.locked && launcherWin.collapsed && !launcherWin.editing
 
     readonly property real uiScale: ShellScale.forScreen(launcherWin.screen)
     readonly property real fullW: launcherWin.screen ? launcherWin.screen.width : 1920
@@ -98,10 +104,22 @@ PanelWindow {
     readonly property bool dragRemoveZoneOpen: launcherWin.dragging && !launcherWin.locked && launcherWin.dragRemoveReady
     readonly property bool dragRemove: launcherWin.dragRemoveZoneOpen
     readonly property bool dragChargingRemove: launcherWin.dragging && !launcherWin.locked && launcherWin.dragOverAnchor && !launcherWin.dragRemoveReady
+    readonly property bool barPointerInside: stripHover.hovered || anchorHover.hovered
+    readonly property bool shrinkHoverCharging: launcherWin.iconsHidden && launcherWin.autoShrink && launcherWin.shrinkHoverOpen
+        && launcherWin.shrinkHoverDelayMs > 0 && launcherWin.anchorHovered && !launcherWin.anchorMenuOpen
 
-    // The "+" / "X" dynamic slot immediately adjacent to the Anchor Strip.
-    readonly property bool actionSlotVisible: launcherWin.addRevealed || launcherWin.pickingHere || launcherWin.dragRemoveZoneOpen
+    // The "+" / "X" dynamic slot immediately adjacent to the Anchor Strip (never shown while locked).
+    readonly property bool actionSlotVisible: !launcherWin.locked && (launcherWin.addRevealed || launcherWin.pickingHere || launcherWin.dragRemoveZoneOpen)
     readonly property bool actionSlotIsRemove: launcherWin.dragRemoveZoneOpen
+
+    function setCollapsed(nextCollapsed) {
+        if (!launcherWin.rec || !launcherWin.locked)
+            return
+        const val = nextCollapsed === true
+        if (launcherWin.collapsed === val)
+            return
+        LauncherBarService.updateLauncher(launcherWin.launcherId, { collapsed: val }, true)
+    }
 
     Timer {
         id: addRevealTimer
@@ -122,6 +140,29 @@ PanelWindow {
     }
 
     Timer {
+        id: shrinkExpandTimer
+        interval: Math.max(1, launcherWin.shrinkHoverDelayMs)
+        onTriggered: {
+            if (launcherWin.iconsHidden && launcherWin.autoShrink && launcherWin.shrinkHoverOpen
+                    && launcherWin.anchorHovered && !launcherWin.anchorMenuOpen) {
+                launcherWin.anchorCharge = 0
+                launcherWin.setCollapsed(false)
+            }
+        }
+    }
+
+    Timer {
+        id: autoShrinkTimer
+        interval: launcherWin.shrinkStayMs
+        onTriggered: {
+            if (launcherWin.locked && launcherWin.autoShrink && !launcherWin.collapsed
+                    && !launcherWin.barPointerInside && !launcherWin.anchorMenuOpen
+                    && !launcherWin.appMenuOpen && !launcherWin.editing)
+                launcherWin.setCollapsed(true)
+        }
+    }
+
+    Timer {
         id: addGraceTimer
         interval: 600
         onTriggered: {
@@ -136,7 +177,7 @@ PanelWindow {
         property: "anchorCharge"
         from: 0
         to: 1
-        duration: launcherWin.addHoverDelayMs
+        duration: launcherWin.shrinkHoverCharging ? launcherWin.shrinkHoverDelayMs : launcherWin.addHoverDelayMs
         easing.type: Easing.Linear
     }
 
@@ -149,7 +190,7 @@ PanelWindow {
             }
         } else {
             addRevealTimer.stop()
-            if (!launcherWin.dragging) {
+            if (!launcherWin.dragging && !launcherWin.shrinkHoverCharging) {
                 chargeAnim.stop()
                 launcherWin.anchorCharge = 0
             }
@@ -160,10 +201,61 @@ PanelWindow {
         }
     }
 
-    onAnchorHoveredChanged: launcherWin.updateAnchorHover()
-    onAnchorMenuOpenChanged: launcherWin.updateAnchorHover()
-    onEditingChanged: launcherWin.updateAnchorHover()
-    onLockedChanged: launcherWin.updateAnchorHover()
+    function updateAutoShrink() {
+        if (!launcherWin.locked || !launcherWin.autoShrink || launcherWin.editing) {
+            autoShrinkTimer.stop()
+            shrinkExpandTimer.stop()
+            return
+        }
+        if (launcherWin.iconsHidden) {
+            autoShrinkTimer.stop()
+            if (launcherWin.shrinkHoverOpen && launcherWin.anchorHovered && !launcherWin.anchorMenuOpen) {
+                if (launcherWin.shrinkHoverDelayMs <= 0) {
+                    shrinkExpandTimer.stop()
+                    chargeAnim.stop()
+                    launcherWin.anchorCharge = 0
+                    launcherWin.setCollapsed(false)
+                } else {
+                    shrinkExpandTimer.restart()
+                    chargeAnim.restart()
+                }
+            } else {
+                shrinkExpandTimer.stop()
+                if (!launcherWin.dragging) {
+                    chargeAnim.stop()
+                    launcherWin.anchorCharge = 0
+                }
+            }
+        } else {
+            shrinkExpandTimer.stop()
+            if (launcherWin.barPointerInside || launcherWin.anchorMenuOpen || launcherWin.appMenuOpen)
+                autoShrinkTimer.stop()
+            else
+                autoShrinkTimer.restart()
+        }
+    }
+
+    onAnchorHoveredChanged: {
+        launcherWin.updateAnchorHover()
+        launcherWin.updateAutoShrink()
+    }
+    onAnchorMenuOpenChanged: {
+        launcherWin.updateAnchorHover()
+        launcherWin.updateAutoShrink()
+    }
+    onAppMenuOpenChanged: launcherWin.updateAutoShrink()
+    onEditingChanged: {
+        launcherWin.updateAnchorHover()
+        launcherWin.updateAutoShrink()
+    }
+    onLockedChanged: {
+        launcherWin.updateAnchorHover()
+        launcherWin.updateAutoShrink()
+    }
+    onCollapsedChanged: launcherWin.updateAutoShrink()
+    onAutoShrinkChanged: launcherWin.updateAutoShrink()
+    onShrinkHoverOpenChanged: launcherWin.updateAutoShrink()
+    onBarPointerInsideChanged: launcherWin.updateAutoShrink()
     onPickingHereChanged: {
         if (!launcherWin.pickingHere && !launcherWin.anchorHovered && !launcherWin.actionHovered)
             launcherWin.addRevealed = false
@@ -541,7 +633,7 @@ PanelWindow {
     readonly property real actionBlockLength: launcherWin.actionSlotVisible
         ? (launcherWin.keySize + (launcherWin.visualAppSlots > 0 ? launcherWin.iconGap : 0))
         : 0
-    readonly property bool hasAnySlots: launcherWin.visualAppSlots > 0 || launcherWin.actionSlotVisible
+    readonly property bool hasAnySlots: !launcherWin.iconsHidden && (launcherWin.visualAppSlots > 0 || launcherWin.actionSlotVisible)
 
     readonly property real naturalLength: launcherWin.hasAnySlots
         ? (launcherWin.anchorLength + launcherWin.anchorGap + launcherWin.actionBlockLength + launcherWin.appBlockLength + launcherWin.padEnd)
@@ -770,6 +862,7 @@ PanelWindow {
         DockService.hold(launcherWin.holdKey, launcherWin.smartOn)
         AppDragService.registerTarget(launcherWin)
         launcherWin.syncPillPosition()
+        launcherWin.updateAutoShrink()
     }
     Component.onDestruction: {
         if (launcherWin.holdKey !== "")
@@ -866,13 +959,6 @@ PanelWindow {
         ]
     }
 
-    // Snapshot for Edit Desktop's Widgets shelf (first launcher supplies preview).
-    EditPreview {
-        widgetId: "launcherbar"
-        target: pillBox
-        pixelRatio: launcherWin.uiScale
-    }
-
     EditStage {
         id: stage
         screenObj: launcherWin.screen
@@ -896,38 +982,91 @@ PanelWindow {
                 DropArea { id: hotDrop; anchors.fill: parent }
             }
 
-            // Main Launcher Bar container (docked to its edge; constrained to glide along edge in Edit Desktop).
+            // Main Launcher Bar container (docked to its edge; glides along edge and snaps around corners in Edit Desktop).
             Item {
                 id: pillBox
                 width: launcherWin.pillW
                 height: launcherWin.pillH
 
-                // Keep pill snapped strictly to its docked edge while dragged via EditChrome.
+                // Keep pill snapped to its docked edge while dragged in Edit Desktop,
+                // accumulating inward corner pull so dragging around a corner snaps smoothly
+                // to the adjacent edge while preserving orientation.
                 property bool clamping: false
-                onXChanged: {
+                property real cornerPullX: 0
+                property real cornerPullY: 0
+
+                Timer {
+                    id: cornerSnapCooldown
+                    interval: 250
+                }
+
+                function resetCornerPull() {
+                    pillBox.cornerPullX = 0
+                    pillBox.cornerPullY = 0
+                }
+
+                function clampAndCheckCorner() {
                     if (pillBox.clamping)
                         return
-                    if (chrome.gripped || deskDrag.drag.active) {
-                        pillBox.clamping = true
-                        if (launcherWin.edgeVertical)
-                            pillBox.x = launcherWin.edgeFixedX
-                        else
-                            pillBox.x = LBM.clamp(pillBox.x, 0, Math.max(0, launcherWin.screenW - pillBox.width))
-                        pillBox.clamping = false
-                    }
-                }
-                onYChanged: {
-                    if (pillBox.clamping)
+                    if (!(chrome.gripped || deskDrag.drag.active))
                         return
-                    if (chrome.gripped || deskDrag.drag.active) {
-                        pillBox.clamping = true
-                        if (!launcherWin.edgeVertical)
-                            pillBox.y = launcherWin.edgeFixedY
+                    pillBox.clamping = true
+                    const rawX = pillBox.x
+                    const rawY = pillBox.y
+                    if (launcherWin.edgeVertical) {
+                        const clampedY = LBM.clamp(rawY, 0, Math.max(0, launcherWin.screenH - pillBox.height))
+                        const nearCornerY = clampedY <= 48 || (clampedY + pillBox.height) >= (launcherWin.screenH - 48)
+                        if (nearCornerY && !cornerSnapCooldown.running)
+                            pillBox.cornerPullX += (rawX - launcherWin.edgeFixedX)
                         else
-                            pillBox.y = LBM.clamp(pillBox.y, 0, Math.max(0, launcherWin.screenH - pillBox.height))
-                        pillBox.clamping = false
+                            pillBox.cornerPullX = 0
+                        pillBox.x = launcherWin.edgeFixedX
+                        pillBox.y = clampedY
+                    } else {
+                        const clampedX = LBM.clamp(rawX, 0, Math.max(0, launcherWin.screenW - pillBox.width))
+                        const nearCornerX = clampedX <= 48 || (clampedX + pillBox.width) >= (launcherWin.screenW - 48)
+                        if (nearCornerX && !cornerSnapCooldown.running)
+                            pillBox.cornerPullY += (rawY - launcherWin.edgeFixedY)
+                        else
+                            pillBox.cornerPullY = 0
+                        pillBox.x = clampedX
+                        pillBox.y = launcherWin.edgeFixedY
                     }
+
+                    if (!cornerSnapCooldown.running && !launcherWin.stretchEdge && launcherWin.rec) {
+                        const turn = LBM.checkCornerTurn(
+                            launcherWin.position,
+                            launcherWin.orientation,
+                            launcherWin.growReverse,
+                            pillBox.x,
+                            pillBox.y,
+                            pillBox.width,
+                            pillBox.height,
+                            launcherWin.screenW,
+                            launcherWin.screenH,
+                            pillBox.cornerPullX,
+                            pillBox.cornerPullY
+                        )
+                        if (turn) {
+                            pillBox.resetCornerPull()
+                            cornerSnapCooldown.restart()
+                            LauncherBarService.updateLauncher(launcherWin.launcherId, {
+                                position: turn.position,
+                                orientation: turn.orientation,
+                                growReverse: turn.growReverse,
+                                edgeOffset: turn.edgeOffset,
+                                scale: launcherWin.uiScale,
+                                screen: launcherWin.screen ? launcherWin.screen.name : launcherWin.rec.screen
+                            }, true)
+                            pillBox.x = launcherWin.baseX + launcherWin.slideDx
+                            pillBox.y = launcherWin.baseY + launcherWin.slideDy
+                        }
+                    }
+                    pillBox.clamping = false
                 }
+
+                onXChanged: pillBox.clampAndCheckCorner()
+                onYChanged: pillBox.clampAndCheckCorner()
 
                 Behavior on width {
                     enabled: !launcherWin.sizing
@@ -1051,11 +1190,12 @@ PanelWindow {
                                 : (launcherWin.locked ? mt.accentYellow : mt.accentCyan)
                         }
 
-                        // Hover-delay charge bar (cyan while charging "+", coral while charging "X")
+                        // Hover-delay charge bar (cyan while charging "+" or locked hover-open, coral while charging "X")
                         Rectangle {
                             visible: launcherWin.anchorCharge > 0.01
-                                && ((!launcherWin.addRevealed && !launcherWin.pickingHere && !launcherWin.dragging)
-                                    || launcherWin.dragChargingRemove)
+                                && ((!launcherWin.addRevealed && !launcherWin.pickingHere && !launcherWin.dragging && !launcherWin.locked)
+                                    || launcherWin.dragChargingRemove
+                                    || launcherWin.shrinkHoverCharging)
                             x: launcherWin.vertical ? 2 : (launcherWin.anchorAtEnd ? 1 : parent.width - 4)
                             y: launcherWin.vertical ? (launcherWin.anchorAtEnd ? 1 : parent.height - 4) : 2
                             width: launcherWin.vertical ? (parent.width - 4) * launcherWin.anchorCharge : 3
@@ -1076,7 +1216,9 @@ PanelWindow {
                         shown: anchorHover.hovered && !launcherWin.dragging && !launcherWin.anchorMenuOpen && !launcherWin.editing
                         pressed: anchorArea.pressed
                         text: launcherWin.locked
-                            ? "Locked · Right-click for settings"
+                            ? (launcherWin.collapsed
+                                ? "Locked · Click: show icons · Right-click: settings"
+                                : "Locked · Click: hide icons · Right-click: settings")
                             : "Anchor · Right-click: settings · Hold: show +"
                         barPosition: launcherWin.position
                     }
@@ -1094,6 +1236,9 @@ PanelWindow {
                                 const wasOpen = launcherWin.anchorMenuOpen
                                 launcherWin.closePopups()
                                 launcherWin.anchorMenuOpen = !wasOpen
+                            } else if (mouse.button === Qt.LeftButton && launcherWin.locked) {
+                                launcherWin.closePopups()
+                                launcherWin.setCollapsed(!launcherWin.collapsed)
                             }
                         }
                     }
@@ -1218,6 +1363,12 @@ PanelWindow {
                         width: launcherWin.keySize
                         height: launcherWin.keySize
                         z: keySlot.isDragged ? 20 : 1
+                        visible: !launcherWin.iconsHidden
+                        opacity: launcherWin.iconsHidden ? 0 : 1
+
+                        Behavior on opacity {
+                            NumberAnimation { duration: 140 }
+                        }
 
                         Behavior on x {
                             enabled: !keySlot.isDragged
@@ -1429,11 +1580,12 @@ PanelWindow {
                     roomW: launcherWin.screenW
                     roomH: launcherWin.screenH
                     screenName: launcherWin.screen ? launcherWin.screen.name : ""
+                    onGrippedChanged: pillBox.resetCornerPull()
                     onMoved: launcherWin.commitEdgeMove()
                     onRemoveRequested: LauncherBarService.removeLauncher(launcherWin.launcherId)
                 }
 
-                // Selected-in-Edit-Desktop edge drag handle (kept at z: 0 so live bar controls stay unobstructed)
+                // Selected-in-Edit-Desktop edge drag handle (XAndYAxis so corner-turn snapping works identically)
                 MouseArea {
                     id: deskDrag
                     z: 0
@@ -1442,13 +1594,14 @@ PanelWindow {
                     enabled: chrome.selected && !launcherWin.stretchEdge
                     cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                     drag.target: pillBox
-                    drag.axis: launcherWin.edgeVertical ? Drag.YAxis : Drag.XAxis
-                    drag.minimumX: launcherWin.edgeVertical ? launcherWin.edgeFixedX : 0
-                    drag.maximumX: launcherWin.edgeVertical ? launcherWin.edgeFixedX : Math.max(0, launcherWin.screenW - pillBox.width)
-                    drag.minimumY: launcherWin.edgeVertical ? 0 : launcherWin.edgeFixedY
-                    drag.maximumY: launcherWin.edgeVertical ? Math.max(0, launcherWin.screenH - pillBox.height) : launcherWin.edgeFixedY
+                    drag.axis: Drag.XAndYAxis
+                    drag.minimumX: 0
+                    drag.maximumX: Math.max(0, launcherWin.screenW - pillBox.width)
+                    drag.minimumY: 0
+                    drag.maximumY: Math.max(0, launcherWin.screenH - pillBox.height)
                     drag.onActiveChanged: {
                         chrome.ownDrag = drag.active
+                        pillBox.resetCornerPull()
                         if (!drag.active)
                             launcherWin.commitEdgeMove()
                     }

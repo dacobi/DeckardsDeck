@@ -25,6 +25,10 @@ DockCard {
     readonly property string curHide: root.rec ? root.rec.hideMode : "off"
     readonly property string curStyle: root.rec ? root.rec.style : "float"
     readonly property bool curLocked: root.rec ? root.rec.locked : false
+    readonly property bool curAutoShrink: root.rec ? root.rec.autoShrink : false
+    readonly property bool curShrinkHoverOpen: root.rec ? root.rec.shrinkHoverOpen : false
+    readonly property int curShrinkHoverMs: root.rec ? root.rec.shrinkHoverDelayMs : LBM.DEFAULT_SHRINK_HOVER_MS
+    readonly property int curShrinkStayMs: root.rec ? root.rec.shrinkStayMs : LBM.DEFAULT_SHRINK_STAY_MS
     readonly property bool curOnTop: root.rec ? root.rec.alwaysOnTop : true
     readonly property bool curReserve: root.rec ? root.rec.reserveSpace : false
     readonly property int curIconSize: root.rec ? root.rec.iconSize : LBM.DEFAULT_ICON_SIZE
@@ -262,6 +266,41 @@ DockCard {
             onToggled: root.patch({ locked: !root.curLocked })
         }
 
+        // Auto-shrink (available when Launcher is locked)
+        ToggleRow {
+            visible: root.curLocked
+            icon: "unfold_less"
+            label: "Auto-shrink"
+            checked: root.curAutoShrink
+            onToggled: root.patch({ autoShrink: !root.curAutoShrink })
+        }
+
+        ToggleRow {
+            visible: root.curLocked && root.curAutoShrink
+            icon: "ads_click"
+            label: "Hover to open"
+            checked: root.curShrinkHoverOpen
+            onToggled: root.patch({ shrinkHoverOpen: !root.curShrinkHoverOpen })
+        }
+
+        StepRow {
+            visible: root.curLocked && root.curAutoShrink && root.curShrinkHoverOpen
+            icon: "hourglass_top"
+            label: "Open hover"
+            valueText: root.curShrinkHoverMs === 0 ? "0.0s" : (root.curShrinkHoverMs / 1000).toFixed(1) + "s"
+            onDec: root.patch({ shrinkHoverDelayMs: Math.max(LBM.MIN_SHRINK_HOVER_MS, root.curShrinkHoverMs - 200) })
+            onInc: root.patch({ shrinkHoverDelayMs: Math.min(LBM.MAX_SHRINK_HOVER_MS, root.curShrinkHoverMs + 200) })
+        }
+
+        StepRow {
+            visible: root.curLocked && root.curAutoShrink
+            icon: "schedule"
+            label: "Stay visible"
+            valueText: (root.curShrinkStayMs / 1000).toFixed(1) + "s"
+            onDec: root.patch({ shrinkStayMs: Math.max(LBM.MIN_SHRINK_STAY_MS, root.curShrinkStayMs - 200) })
+            onInc: root.patch({ shrinkStayMs: Math.min(LBM.MAX_SHRINK_STAY_MS, root.curShrinkStayMs + 200) })
+        }
+
         Rectangle { width: root.menuW; height: 2; radius: 1; color: mt.surfaceDivider }
 
         // Alignment: Up / Down / Left / Right
@@ -445,6 +484,7 @@ DockCard {
         }
 
         StepRow {
+            visible: !root.curLocked
             icon: "timer"
             label: "+ Hover delay"
             valueText: (root.curHoverMs / 1000).toFixed(1) + "s"

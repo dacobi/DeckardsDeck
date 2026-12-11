@@ -46,11 +46,22 @@ PanelWindow {
 
     mask: Region {}
 
-    readonly property string url: EditMode.previewUrls[win.id_] ?? ""
+    readonly property string thumb: {
+        for (const w of EditMode.shelfList) {
+            if (w.id === win.id_)
+                return w.thumb ?? ""
+        }
+        return ""
+    }
+    readonly property bool hasStaticThumb: win.thumb === "edgebar"
+
+    readonly property string url: win.hasStaticThumb ? "" : (EditMode.previewUrls[win.id_] ?? "")
     readonly property var size: EditMode.previewSizes[win.id_] ?? ({ w: 0, h: 0 })
     readonly property real cardScale: win.screen
         ? EditMode.cardRect(win.screen.width, win.screen.height, win.uiScale).s : 1
-    readonly property var real: SDM.ghostSize(win.size.w, win.size.h, win.uiScale, win.cardScale, 96)
+    readonly property var real: win.hasStaticThumb
+        ? ({ w: Math.max(120, Math.round(184 * win.uiScale * win.cardScale)), h: Math.max(42, Math.round(64 * win.uiScale * win.cardScale)) })
+        : SDM.ghostSize(win.size.w, win.size.h, win.uiScale, win.cardScale, 96)
 
     readonly property string over: EditMode.dragOver
 
@@ -106,10 +117,19 @@ PanelWindow {
             fillMode: Image.Stretch
         }
 
+        Loader {
+            anchors.fill: parent
+            active: win.hasStaticThumb
+            sourceComponent: EdgeBarThumb {
+                width: ghost.width
+                height: ghost.height
+            }
+        }
+
         // No picture: a chip with the widget's icon.
         Rectangle {
             anchors.fill: parent
-            visible: win.url === ""
+            visible: win.url === "" && !win.hasStaticThumb
             radius: 16
             color: win.mt.pSurface
             border.width: win.mt.borderWidth

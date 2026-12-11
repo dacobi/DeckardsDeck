@@ -17,6 +17,14 @@ var MIN_HOVER_DELAY_MS = 200
 var MAX_HOVER_DELAY_MS = 5000
 var DEFAULT_HOVER_DELAY_MS = 1000
 
+var MIN_SHRINK_HOVER_MS = 0
+var MAX_SHRINK_HOVER_MS = 5000
+var DEFAULT_SHRINK_HOVER_MS = 0
+
+var MIN_SHRINK_STAY_MS = 400
+var MAX_SHRINK_STAY_MS = 10000
+var DEFAULT_SHRINK_STAY_MS = 2000
+
 function clamp(v, lo, hi) {
     v = Number(v)
     if (!isFinite(v))
@@ -114,6 +122,11 @@ function defaults(id) {
         alwaysOnTop: true,
         reserveSpace: false,
         locked: false,
+        collapsed: false,
+        autoShrink: false,
+        shrinkHoverOpen: false,
+        shrinkHoverDelayMs: DEFAULT_SHRINK_HOVER_MS,
+        shrinkStayMs: DEFAULT_SHRINK_STAY_MS,
         addHoverDelayMs: DEFAULT_HOVER_DELAY_MS,
         apps: []
     }
@@ -161,6 +174,11 @@ function normalize(raw) {
         alwaysOnTop: raw.alwaysOnTop !== undefined ? raw.alwaysOnTop === true : d.alwaysOnTop,
         reserveSpace: reserve,
         locked: raw.locked === true,
+        collapsed: raw.locked === true && raw.collapsed === true,
+        autoShrink: raw.autoShrink === true,
+        shrinkHoverOpen: raw.shrinkHoverOpen === true,
+        shrinkHoverDelayMs: Math.round(clamp(num(raw.shrinkHoverDelayMs, d.shrinkHoverDelayMs), MIN_SHRINK_HOVER_MS, MAX_SHRINK_HOVER_MS)),
+        shrinkStayMs: Math.round(clamp(num(raw.shrinkStayMs, d.shrinkStayMs), MIN_SHRINK_STAY_MS, MAX_SHRINK_STAY_MS)),
         addHoverDelayMs: Math.round(clamp(num(raw.addHoverDelayMs, d.addHoverDelayMs), MIN_HOVER_DELAY_MS, MAX_HOVER_DELAY_MS)),
         apps: apps
     }
@@ -248,6 +266,72 @@ function clampEdgeOffset(offset, pillLen, edgeLen) {
     if (num(offset, -1) < 0)
         return Math.round(maxOff / 2)
     return Math.round(clamp(offset, 0, maxOff))
+}
+
+// Detect a corner-turn edge snap while dragging a Launcher in Edit Desktop.
+// Preserves `orientation` across the corner and adjusts `growReverse` whenever
+// needed so the Launcher never grows off the desktop.
+function checkCornerTurn(position, orientation, growReverse, x, y, pillW, pillH, screenW, screenH, pullX, pullY, cornerZone, turnPull) {
+    var cz = num(cornerZone, 48)
+    var tp = num(turnPull, 36)
+    var sw = Math.max(1, num(screenW, 1920))
+    var sh = Math.max(1, num(screenH, 1080))
+    var pw = Math.max(1, num(pillW, 60))
+    var ph = Math.max(1, num(pillH, 60))
+    var px = num(pullX, 0)
+    var py = num(pullY, 0)
+    var orient = pick(ORIENTATIONS, orientation, defaultOrientation(position))
+    var barVert = orient === "vertical"
+
+    var nextPos = ""
+    var enteredFar = false
+
+    if (position === "right") {
+        if (px <= -tp && y <= cz) {
+            nextPos = "top"; enteredFar = true
+        } else if (px <= -tp && (y + ph) >= (sh - cz)) {
+            nextPos = "bottom"; enteredFar = true
+        }
+    } else if (position === "left") {
+        if (px >= tp && y <= cz) {
+            nextPos = "top"; enteredFar = false
+        } else if (px >= tp && (y + ph) >= (sh - cz)) {
+            nextPos = "bottom"; enteredFar = false
+        }
+    } else if (position === "top") {
+        if (py >= tp && x <= cz) {
+            nextPos = "left"; enteredFar = false
+        } else if (py >= tp && (x + pw) >= (sw - cz)) {
+            nextPos = "right"; enteredFar = false
+        }
+    } else if (position === "bottom") {
+        if (py <= -tp && x <= cz) {
+            nextPos = "left"; enteredFar = true
+        } else if (py <= -tp && (x + pw) >= (sw - cz)) {
+            nextPos = "right"; enteredFar = true
+        }
+    }
+
+    if (nextPos === "")
+        return null
+
+    var nextEdgeVert = isEdgeVertical(nextPos)
+    var nextParallel = (nextEdgeVert === barVert)
+    var nextGrowRev = nextParallel ? enteredFar : false
+    var nextAnchorAtEnd = isAnchorAtEnd(nextPos, orient, nextGrowRev)
+    var nextPinFar = nextAnchorAtEnd && nextParallel
+
+    var nextEdgeLen = nextEdgeVert ? sh : sw
+    var nextAlongSpan = nextEdgeVert ? ph : pw
+    var startAtCorner = enteredFar ? Math.max(0, nextEdgeLen - nextAlongSpan - 8) : 8
+    var nextOffset = Math.round(nextPinFar ? (startAtCorner + nextAlongSpan) : startAtCorner)
+
+    return {
+        position: nextPos,
+        orientation: orient,
+        growReverse: nextGrowRev,
+        edgeOffset: nextOffset
+    }
 }
 
 // Pick a default position for a newly added launcher that avoids piling on existing ones.

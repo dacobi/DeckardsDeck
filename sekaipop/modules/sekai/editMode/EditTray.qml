@@ -807,6 +807,7 @@ PanelWindow {
                             widgetId: modelData.id
                             title: modelData.title
                             icon: modelData.icon
+                            thumb: modelData.thumb ?? ""
                             slotIndex: index
                         }
                     }

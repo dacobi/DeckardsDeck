@@ -35,13 +35,15 @@ Item {
     property string widgetId: ""
     property string title: ""
     property string icon: ""
+    property string thumb: ""
     // Position on the shelf: odd and even slots lean opposite ways.
     property int slotIndex: 0
 
     // ===== what the shelf knows =====
     readonly property bool placed: EditMode.widgetOn(root.widgetId)
     readonly property bool editing: root.placed && EditMode.editTarget === root.widgetId
-    readonly property string previewUrl: EditMode.previewUrls[root.widgetId] ?? ""
+    readonly property bool hasStaticThumb: root.thumb === "edgebar"
+    readonly property string previewUrl: root.hasStaticThumb ? "" : (EditMode.previewUrls[root.widgetId] ?? "")
     readonly property var previewSize: EditMode.previewSizes[root.widgetId] ?? ({ w: 0, h: 0 })
 
     // ===== the picture's size =====
@@ -49,11 +51,11 @@ Item {
     readonly property real boxH: 100
     readonly property real pw: root.previewSize.w
     readonly property real ph: root.previewSize.h
-    readonly property bool hasPreview: root.previewUrl !== "" && root.pw > 1 && root.ph > 1
+    readonly property bool hasPreview: !root.hasStaticThumb && root.previewUrl !== "" && root.pw > 1 && root.ph > 1
     readonly property real fit: root.hasPreview
         ? Math.max(0.3, Math.min(root.boxW / root.pw, root.boxH / root.ph, 0.62)) : 1
-    readonly property real shownW: root.hasPreview ? Math.min(root.pw * root.fit, root.boxW) : 84
-    readonly property real shownH: root.hasPreview ? Math.min(root.ph * root.fit, root.boxH) : 84
+    readonly property real shownW: root.hasStaticThumb ? 148 : (root.hasPreview ? Math.min(root.pw * root.fit, root.boxW) : 84)
+    readonly property real shownH: root.hasStaticThumb ? 52 : (root.hasPreview ? Math.min(root.ph * root.fit, root.boxH) : 84)
 
     readonly property real mountH: 130          // the framed screen, hard shadow included
 
@@ -172,12 +174,25 @@ Item {
                     }
                 }
 
+                // Static vector thumbnail for widgets that supply their own shelf representation.
+                Loader {
+                    active: root.hasStaticThumb
+                    width: root.shownW
+                    height: root.shownH
+                    x: (screen.width - width) / 2
+                    y: Math.max(4, (screen.height - 14 - height) / 2 + 2)
+                    sourceComponent: EdgeBarThumb {
+                        width: root.shownW
+                        height: root.shownH
+                    }
+                }
+
                 // Until the first picture arrives (or if one never does): the
                 // widget's icon.
                 MaterialIcon {
                     anchors.centerIn: parent
                     anchors.verticalCenterOffset: -6
-                    visible: !root.hasPreview
+                    visible: !root.hasPreview && !root.hasStaticThumb
                     name: root.icon
                     size: 44
                     weight: 600

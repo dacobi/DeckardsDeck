@@ -25,11 +25,15 @@ const rowSrc = read("modules/sekai/launcher/AppResultRow.qml");
 const pageSrc = read("modules/sekai/settings/SettingsPageDesktop.qml");
 const shellSrc = read("shell.qml");
 const editSrc = read("services/EditMode.qml");
+const traySrc = read("modules/sekai/editMode/EditTray.qml");
+const slotSrc = read("modules/sekai/editMode/EditTraySlot.qml");
+const editGhostSrc = read("modules/sekai/editMode/EditDragGhost.qml");
+const thumbSrc = read("modules/sekai/editMode/EdgeBarThumb.qml");
 const presetSrc = read("services/PresetWidgets.qml");
 
 // 1. LauncherBarMath pure helpers
 ok(/^\.pragma library/.test(mathSrc), "LauncherBarMath is a QML JS library");
-for (const fn of ["anchorThickness", "defaultOrientation", "isEdgeVertical", "isAnchorAtEnd", "normalize", "migrateState", "nearestEdge", "clampEdgeOffset", "matchesApp"]) {
+for (const fn of ["anchorThickness", "defaultOrientation", "isEdgeVertical", "isAnchorAtEnd", "checkCornerTurn", "normalize", "migrateState", "nearestEdge", "clampEdgeOffset", "matchesApp"]) {
     ok(new RegExp("function\\s+" + fn + "\\s*\\(").test(mathSrc), "LauncherBarMath defines " + fn + "()");
 }
 
@@ -69,10 +73,13 @@ ok(/!launcherWin\.locked/.test(barSrc) && /LauncherBarService\.removeAppAt\(laun
 ok(/DockRunDot/.test(barSrc) && /runningInfoForApp/.test(barSrc) && /LauncherBarService\.ownerLauncherForClass/.test(barSrc), "LauncherBar displays running-app indicators & controls for owned apps");
 ok(/DockService\.hold\(/.test(barSrc) && /DockService\.covers\(/.test(barSrc), "LauncherBar supports Dock-parity Smart Hide");
 ok(/EditChrome \{/.test(barSrc) && /id:\s*resizeHandle/.test(barSrc) && /id:\s*alignToolbar/.test(barSrc), "LauncherBar integrates EditChrome, resize handle, and edge alignment in Edit Desktop");
+ok(!/EditPreview\s*\{/.test(barSrc), "LauncherBar does not use competing per-instance EditPreview grabs");
+ok(/LBM\.checkCornerTurn\(/.test(barSrc) && /id:\s*cornerSnapCooldown/.test(barSrc), "LauncherBar supports corner-turn edge snapping in Edit Desktop");
+ok(/id:\s*autoShrinkTimer/.test(barSrc) && /id:\s*shrinkExpandTimer/.test(barSrc) && /launcherWin\.setCollapsed\(/.test(barSrc), "LauncherBar supports locked click-to-shrink and auto-shrink timers");
 ok(/AppDragService\.registerTarget\(launcherWin\)/.test(barSrc), "LauncherBar registers with AppDragService");
 
 // 5. LauncherAnchorMenu controls
-ok(/Lock Launcher/.test(menuSrc) && /Orientation/.test(menuSrc) && /Growth direction/.test(menuSrc) && /Always on top/.test(menuSrc) && /Smart/.test(menuSrc) && /\+ Hover delay/.test(menuSrc) && /Delete Launcher/.test(menuSrc), "LauncherAnchorMenu exposes Lock, Alignment, Orientation, Growth direction, Hiding, Always on Top, Hover Delay, and Delete");
+ok(/Lock Launcher/.test(menuSrc) && /Auto-shrink/.test(menuSrc) && /Hover to open/.test(menuSrc) && /Stay visible/.test(menuSrc) && /Orientation/.test(menuSrc) && /Growth direction/.test(menuSrc) && /Always on top/.test(menuSrc) && /Smart/.test(menuSrc) && /\+ Hover delay/.test(menuSrc) && /Delete Launcher/.test(menuSrc), "LauncherAnchorMenu exposes Lock, Auto-shrink, Hover-to-open, Stay visible, Alignment, Orientation, Growth direction, Hiding, Always on Top, Hover Delay, and Delete");
 
 // 6. Dock integration (suppresses Launcher-owned open apps & drags open apps to Launcher)
 ok(/!LauncherBarService\.ownsRunningClass\(cls\)/.test(dockSrc), "Dock suppresses unpinned open-app icons owned by a Launcher");
@@ -85,7 +92,8 @@ ok(/AppDragService\.startDrag\(/.test(rowSrc) && /AppDragService\.endDrag\(\)/.t
 
 // 8. EditMode, PresetWidgets, Settings, and shell.qml multi-instance wiring
 ok(/title: "Launcher"/.test(pageSrc) && /Add new Launcher/.test(pageSrc), "SettingsPageDesktop has multi-instance Launcher controls");
-ok(/\{ id: "launcherbar", title: "Launcher", icon: "apps" \}/.test(editSrc), "EditMode.widgetList includes Launcher");
+ok(/\{ id: "launcherbar", title: "Launcher", icon: "apps", thumb: "edgebar" \}/.test(editSrc), "EditMode.widgetList includes Launcher with static edgebar thumb");
+ok(/EdgeBarThumb/.test(slotSrc) && /EdgeBarThumb/.test(editGhostSrc) && /thumb: modelData\.thumb/.test(traySrc) && /CyberStripe/.test(thumbSrc), "Edit Desktop shelf & drag ghost render static EdgeBarThumb preview");
 ok(/id\.indexOf\("launcherbar:"\) === 0/.test(editSrc) && /LBM\.nearestEdge\(/.test(editSrc), "EditMode handles multi-instance launcherbar:<id> and nearest-edge drop");
 ok(/id: "launcherbar", service: LauncherBarService, skip: \["apps", "items"\]/.test(presetSrc), "PresetWidgets registers launcherbar with skip: ['apps', 'items']");
 ok(/return LauncherBarService\.ids/.test(shellSrc) && /LauncherBar \{/.test(shellSrc) && /AppDragGhost \{\}/.test(shellSrc), "shell.qml spawns multi-instance LauncherBar Variants over LauncherBarService.ids");
