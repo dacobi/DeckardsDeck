@@ -257,7 +257,7 @@ Singleton {
         // Remembered between visits; not part of a desktop preset (browsing, not the look).
         // (A merge once dropped these and set() ignores a key with no default, so every
         // choice was thrown away: tests/settings-test/keys_have_defaults_test.js guards it.)
-        "wallhaven.query": "cyberpunk", // remembered search query (default "cyberpunk" for Deckard's Deck)
+        "wallhaven.query": 'cyberpunk "blade runner"', // remembered search query (default Cyberpunk + Blade Runner for Deckard's Deck)
         "wallhaven.sort": "toplist",    // "" = relevance for a search, toplist without one
         "wallhaven.topRange": "1y",
         "wallhaven.categories": "general",

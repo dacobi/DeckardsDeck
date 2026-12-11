@@ -42,6 +42,7 @@ var QUICK_TAGS = [
     { id: "cityscape", label: "Cityscape" },
     { id: "", label: "All" }
 ]
+var DEFAULT_QUERY = 'cyberpunk "blade runner"'
 
 // The Filters card's choices. `ratios` is what Wallhaven gets ("" = no filter).
 var SHAPES = [
@@ -85,6 +86,43 @@ function sameCats(a, b) {
             return false
     }
     return true
+}
+
+function formatQuickTag(tagId) {
+    var t = String(tagId || "").trim()
+    if (t === "")
+        return ""
+    return /\s/.test(t) ? '"' + t + '"' : t
+}
+
+function quickTagRegex(tagId) {
+    var esc = String(tagId || "").trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")
+    return new RegExp('(^|\\s)(?:"' + esc + '"|' + esc + ')(?=\\s|$)', "gi")
+}
+
+function hasQuickTag(query, tagId) {
+    var q = String(query || "").trim()
+    var t = String(tagId || "").trim()
+    if (t === "")
+        return q === ""
+    return quickTagRegex(t).test(q)
+}
+
+// Toggle a quick tag inside `query` in-place, preserving any custom typed words.
+// Passing "" ("All") clears the query.
+function toggleQuickTag(query, tagId) {
+    var q = String(query || "").trim()
+    var t = String(tagId || "").trim()
+    if (t === "")
+        return ""
+    if (quickTagRegex(t).test(q))
+        return q.replace(quickTagRegex(t), "$1").replace(/\s+/g, " ").trim()
+    var tok = formatQuickTag(t)
+    return q === "" ? tok : (q + " " + tok)
+}
+
+function isDefaultQuery(query) {
+    return String(query || "").trim().replace(/\s+/g, " ").toLowerCase() === DEFAULT_QUERY.toLowerCase()
 }
 
 // What to sort by when nothing was chosen: relevance for a search, the year's top

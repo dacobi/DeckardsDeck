@@ -91,8 +91,8 @@ Item {
                     delegate: WallhavenChip {
                         required property var modelData
                         text: modelData.label
-                        on: root.query.trim().toLowerCase() === modelData.id
-                        onClicked: root.queryPicked(modelData.id)
+                        on: WH.hasQuickTag(root.query, modelData.id)
+                        onClicked: root.queryPicked(WH.toggleQuickTag(root.query, modelData.id))
                     }
                 }
             }
@@ -219,7 +219,7 @@ Item {
                     id: resetChip
                     anchors.right: parent.right
                     text: "Reset filters"
-                    available: WH.filterCount(root.filters) > 0
+                    available: WH.filterCount(root.filters) > 0 || !WH.isDefaultQuery(root.query)
                     onClicked: root.resetRequested()
                 }
             }

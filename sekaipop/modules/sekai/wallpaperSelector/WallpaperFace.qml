@@ -1306,7 +1306,12 @@ Item {
         filters: WallhavenService.filters
         retryIn: WallhavenService.retryIn
         onRetry: WallhavenService.retry()
-        onClearFilters: WallhavenService.resetFilters()
+        onClearFilters: {
+            search.text = WallhavenService.defaultQuery
+            face.searchText = WallhavenService.defaultQuery
+            whSearchDelay.stop()
+            WallhavenService.resetFilters()
+        }
         onEditSearch: search.begin("")
         onBackToFolder: face.setSource("folder")
     }
@@ -1484,7 +1489,12 @@ Item {
             }
             onCategoriesPicked: list => WallhavenService.setFilter("categories", list)
             onPicked: (key, value) => WallhavenService.setFilter(key, value)
-            onResetRequested: WallhavenService.resetFilters()
+            onResetRequested: {
+                search.text = WallhavenService.defaultQuery
+                face.searchText = WallhavenService.defaultQuery
+                whSearchDelay.stop()
+                WallhavenService.resetFilters()
+            }
         }
     }
 

@@ -60,7 +60,8 @@ Singleton {
     property string seed: ""
 
     // ===== the query, sort and filters (remembered: settings wallhaven.*) =====
-    readonly property string savedQuery: String(SettingsService.get("wallhaven.query") ?? "cyberpunk")
+    readonly property string defaultQuery: WH.DEFAULT_QUERY
+    readonly property string savedQuery: String(SettingsService.get("wallhaven.query") ?? WH.DEFAULT_QUERY)
     readonly property string sort: String(SettingsService.get("wallhaven.sort") || "")
     readonly property string topRange: String(SettingsService.get("wallhaven.topRange") || "1y")
     readonly property var filters: {
@@ -95,6 +96,8 @@ Singleton {
     }
 
     function resetFilters() {
+        root.query = WH.DEFAULT_QUERY
+        SettingsService.set("wallhaven.query", WH.DEFAULT_QUERY)
         SettingsService.set("wallhaven.categories", WH.DEFAULT_FILTERS.categories.join(","))
         SettingsService.set("wallhaven.shape", WH.DEFAULT_FILTERS.shape)
         SettingsService.set("wallhaven.atLeast", WH.DEFAULT_FILTERS.atLeast)

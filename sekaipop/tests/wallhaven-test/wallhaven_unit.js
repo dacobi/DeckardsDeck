@@ -7,7 +7,7 @@ const top = path.join(__dirname, "..", "..")
 const read = f => fs.readFileSync(require("../lib/locate")(f), "utf8")
 const src = read("modules/common/functions/WallhavenMath.js").replace(".pragma library", "")
 const W = {}
-new Function("W", src + ";Object.assign(W,{API,SORTS,TOP_RANGES,CATEGORIES,QUICK_TAGS,SHAPES,AT_LEAST,COLOURS,DEFAULT_FILTERS,defaultSort,searchUrl,parseSearch,extOf,fileName,idOf,humanSize,waitFor,filterCount,sortLabel,describe,filtersSentence,progress,countdown,atLeastSize})")(W)
+new Function("W", src + ";Object.assign(W,{API,SORTS,TOP_RANGES,CATEGORIES,QUICK_TAGS,DEFAULT_QUERY,SHAPES,AT_LEAST,COLOURS,DEFAULT_FILTERS,defaultSort,searchUrl,parseSearch,extOf,fileName,idOf,humanSize,waitFor,filterCount,sortLabel,describe,filtersSentence,progress,countdown,atLeastSize,hasQuickTag,toggleQuickTag,isDefaultQuery})")(W)
 const params = url => Object.fromEntries(new URL(url).searchParams)
 
 // ---------- the search URL ----------
@@ -31,6 +31,18 @@ assert.strictEqual(params(W.searchUrl({ atLeast: "3840x2160", minWidth: 2560, mi
 assert.ok(!("atleast" in params(W.searchUrl({ atLeast: "any", minWidth: 2560, minHeight: 1440 }))))
 assert.strictEqual(W.COLOURS.length, 29)
 assert.deepStrictEqual(W.QUICK_TAGS.map(t => t.id), ["cyberpunk", "blade runner", "sci-fi", "synthwave", "cityscape", ""])
+assert.strictEqual(W.DEFAULT_QUERY, 'cyberpunk "blade runner"', "default query selects Cyberpunk + Blade Runner")
+assert.ok(W.hasQuickTag(W.DEFAULT_QUERY, "cyberpunk") && W.hasQuickTag(W.DEFAULT_QUERY, "blade runner"), "both default tags active")
+assert.ok(!W.hasQuickTag(W.DEFAULT_QUERY, "sci-fi") && !W.hasQuickTag(W.DEFAULT_QUERY, ""), "other tags and All inactive on default query")
+assert.ok(W.hasQuickTag("blade runner neon", "blade runner"), "matches unquoted multi-word tag")
+assert.ok(!W.hasQuickTag("cyberpunk2077", "cyberpunk"), "does not match partial word")
+assert.strictEqual(W.toggleQuickTag(W.DEFAULT_QUERY, "sci-fi"), 'cyberpunk "blade runner" sci-fi', "adds another tag")
+assert.strictEqual(W.toggleQuickTag('cyberpunk "blade runner" neon', "blade runner"), "cyberpunk neon", "removes quoted tag preserving custom text")
+assert.strictEqual(W.toggleQuickTag("neon", "blade runner"), 'neon "blade runner"', "quotes multi-word tag when adding")
+assert.strictEqual(W.toggleQuickTag(W.DEFAULT_QUERY, ""), "", "All clears the query")
+assert.ok(W.hasQuickTag("", ""), "All is active when query is empty")
+assert.ok(W.isDefaultQuery('  Cyberpunk   "Blade Runner" '), "isDefaultQuery normalizes whitespace and case")
+assert.ok(!W.isDefaultQuery("cyberpunk"), "single tag differs from default query")
 
 // ---------- the filters, in words ----------
 assert.strictEqual(W.filterCount(W.DEFAULT_FILTERS), 0)
@@ -144,7 +156,8 @@ assert.ok(/WallhavenService\.fetch\(wh, p => face\.setDesktop\(all, p\)\)/.test(
 assert.ok(/WallhavenService\.cancelFetch\(\)/.test(face), "Esc stops a download")
 assert.ok(/WallhavenMessage \{/.test(face) && /WallhavenSortCard \{/.test(face) && /WallhavenFilterCard \{/.test(face), "the messages, sort menu and Filters card")
 assert.ok(/SettingsService\.set\("wallhaven\.query"/.test(svc) && /WallhavenService\.savedQuery/.test(face), "remembered query persisted and restored when switching to Wallhaven")
-assert.ok(/WH\.QUICK_TAGS/.test(read("modules/sekai/wallpaperSelector/WallhavenFilterCard.qml")), "Filters card includes quick-tag chips")
+const card = read("modules/sekai/wallpaperSelector/WallhavenFilterCard.qml")
+assert.ok(/WH\.QUICK_TAGS/.test(card) && /WH\.hasQuickTag\(/.test(card) && /WH\.toggleQuickTag\(/.test(card), "Filters card includes multi-select quick-tag chips")
 assert.ok(/WallhavenService\.takeSource\(\)/.test(read("modules/sekai/settings/SettingsStage.qml")), "every open starts on the folder unless Wallhaven was asked for")
 assert.ok(/function wallhaven\(\): void/.test(read("modules/sekai/quickPanel/QuickPanel.qml")), "ipc wallpaperpicker wallhaven")
 // Nothing sized by hand around words: chips, the switch and the sort chip measure their text.
