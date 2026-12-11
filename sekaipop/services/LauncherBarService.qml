@@ -32,6 +32,10 @@ Singleton {
     // from a specific Launcher (breaks ties when the same app lives in 2+ Launchers).
     property var launchClaims: ({})
 
+    // Non-empty while the Cyberdeck Apps screen was opened from a Launcher's "+" button:
+    // clicking an app in Cyberdeck adds it to this Launcher and closes Cyberdeck instead of launching.
+    property string pickingLauncherId: ""
+
     // True a moment after startup load completes so newly added launchers pop in.
     property bool settled: false
     Timer {
@@ -146,6 +150,8 @@ Singleton {
     function removeLauncher(id) {
         if (!root.byId[id])
             return false
+        if (root.pickingLauncherId === id)
+            root.pickingLauncherId = ""
         if (EditMode.editTarget === "launcherbar:" + id)
             EditMode.select("")
         const next = root.items.filter(r => r.id !== id)
@@ -168,8 +174,14 @@ Singleton {
         if (!old || !patch || typeof patch !== "object")
             return false
         const merged = Object.assign({}, old, patch, { id: id })
-        if (patch.position !== undefined && patch.position !== old.position && patch.orientation === undefined)
-            merged.orientation = LBM.defaultOrientation(patch.position)
+        if (patch.position !== undefined && patch.position !== old.position) {
+            if (patch.orientation === undefined)
+                merged.orientation = LBM.defaultOrientation(patch.position)
+            if (patch.growReverse === undefined)
+                merged.growReverse = false
+        } else if (patch.orientation !== undefined && patch.orientation !== old.orientation && patch.growReverse === undefined) {
+            merged.growReverse = false
+        }
         const next = LBM.normalize(merged)
         if (!next)
             return false

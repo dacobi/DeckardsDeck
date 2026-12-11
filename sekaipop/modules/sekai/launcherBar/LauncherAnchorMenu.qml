@@ -14,11 +14,14 @@ DockCard {
 
     property string launcherId: ""
     property var rec: null
+    signal growReversePicked(bool reverse)
     signal closeRequested()
 
     readonly property real menuW: 256
     readonly property string curPos: root.rec ? root.rec.position : "left"
     readonly property string curOrientation: root.rec ? root.rec.orientation : LBM.defaultOrientation(root.curPos)
+    readonly property bool curGrowReverse: root.rec ? root.rec.growReverse : false
+    readonly property bool curParallel: LBM.isEdgeVertical(root.curPos) === (root.curOrientation === "vertical")
     readonly property string curHide: root.rec ? root.rec.hideMode : "off"
     readonly property string curStyle: root.rec ? root.rec.style : "float"
     readonly property bool curLocked: root.rec ? root.rec.locked : false
@@ -294,7 +297,7 @@ DockCard {
             }
         }
 
-        // Orientation: Vertical / Horizontal
+        // Orientation: Horizontal / Vertical
         Text {
             x: 8
             text: "Orientation"
@@ -310,12 +313,44 @@ DockCard {
             readonly property real cw: Math.floor((root.menuW - 4) / 2)
 
             ChoiceChip {
+                width: parent.cw; label: "Horizontal"; active: root.curOrientation === "horizontal"
+                onClicked: root.patch({ orientation: "horizontal" })
+            }
+            ChoiceChip {
                 width: parent.cw; label: "Vertical"; active: root.curOrientation === "vertical"
                 onClicked: root.patch({ orientation: "vertical" })
             }
+        }
+
+        // Growth direction when oriented parallel to the docked screen edge
+        Text {
+            visible: root.curParallel
+            x: 8
+            text: "Growth direction"
+            color: mt.inkSub
+            font.family: mt.fontFamily
+            font.pixelSize: 11
+            font.weight: Font.ExtraBold
+        }
+
+        Row {
+            visible: root.curParallel
+            width: root.menuW
+            spacing: 4
+            readonly property real cw: Math.floor((root.menuW - 4) / 2)
+            readonly property bool isVert: root.curOrientation === "vertical"
+
             ChoiceChip {
-                width: parent.cw; label: "Horizontal"; active: root.curOrientation === "horizontal"
-                onClicked: root.patch({ orientation: "horizontal" })
+                width: parent.cw
+                label: parent.isVert ? "Down" : "Right"
+                active: !root.curGrowReverse
+                onClicked: root.growReversePicked(false)
+            }
+            ChoiceChip {
+                width: parent.cw
+                label: parent.isVert ? "Up" : "Left"
+                active: root.curGrowReverse
+                onClicked: root.growReversePicked(true)
             }
         }
 

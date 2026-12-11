@@ -31,18 +31,22 @@ eq(LBM.anchorThickness(24), 12, "small bar respects 12px minimum floor");
 // 2. Orientation & alignment helpers
 ok(LBM.isEdgeVertical("left") && LBM.isEdgeVertical("right"), "left/right are vertical edges");
 ok(!LBM.isEdgeVertical("top") && !LBM.isEdgeVertical("bottom"), "top/bottom are horizontal edges");
-eq(LBM.defaultOrientation("left"), "vertical", "left defaults to vertical");
-eq(LBM.defaultOrientation("top"), "horizontal", "top defaults to horizontal");
-ok(LBM.isVertical("left") && LBM.isVertical("right"), "left/right default to vertical");
-ok(!LBM.isVertical("top") && !LBM.isVertical("bottom"), "top/bottom default to horizontal");
-ok(LBM.isVertical("top", "vertical"), "explicit vertical overrides top");
-ok(!LBM.isVertical("left", "horizontal"), "explicit horizontal overrides left");
+eq(LBM.defaultOrientation("left"), "horizontal", "left defaults to horizontal (grows outward into screen)");
+eq(LBM.defaultOrientation("right"), "horizontal", "right defaults to horizontal (grows outward into screen)");
+eq(LBM.defaultOrientation("top"), "vertical", "top defaults to vertical (grows outward into screen)");
+eq(LBM.defaultOrientation("bottom"), "vertical", "bottom defaults to vertical (grows outward into screen)");
+ok(!LBM.isVertical("left") && !LBM.isVertical("right"), "left/right default to horizontal");
+ok(LBM.isVertical("top") && LBM.isVertical("bottom"), "top/bottom default to vertical");
+ok(LBM.isVertical("left", "vertical"), "explicit vertical overrides left");
+ok(!LBM.isVertical("top", "horizontal"), "explicit horizontal overrides top");
 ok(LBM.isAnchorAtEnd("right", "horizontal"), "right+horizontal places anchor at far (right) end");
 ok(LBM.isAnchorAtEnd("bottom", "vertical"), "bottom+vertical places anchor at far (bottom) end");
 ok(!LBM.isAnchorAtEnd("left", "horizontal"), "left+horizontal keeps anchor at left end");
 ok(!LBM.isAnchorAtEnd("top", "vertical"), "top+vertical keeps anchor at top end");
-ok(!LBM.isAnchorAtEnd("right", "vertical"), "right+vertical keeps anchor at top end");
-ok(!LBM.isAnchorAtEnd("bottom", "horizontal"), "bottom+horizontal keeps anchor at left end");
+ok(!LBM.isAnchorAtEnd("left", "vertical", false), "left+vertical grow down keeps anchor at top");
+ok(LBM.isAnchorAtEnd("left", "vertical", true), "left+vertical grow up flips anchor to bottom");
+ok(!LBM.isAnchorAtEnd("top", "horizontal", false), "top+horizontal grow right keeps anchor at left");
+ok(LBM.isAnchorAtEnd("top", "horizontal", true), "top+horizontal grow left flips anchor to right");
 
 // 3. normalize() bounds & legacy reserve mapping
 const norm = LBM.normalize({
@@ -60,11 +64,13 @@ const norm = LBM.normalize({
     ]
 });
 eq(norm.position, "left", "invalid position falls back to left");
-eq(norm.orientation, "vertical", "missing orientation defaults to matching edge orientation");
-const normOverride = LBM.normalize({ id: "lb2", position: "right", orientation: "horizontal" });
-eq(normOverride.orientation, "horizontal", "explicit perpendicular orientation preserved");
+eq(norm.orientation, "horizontal", "missing orientation defaults to outward edge orientation");
+eq(norm.growReverse, false, "growReverse defaults to false");
+const normOverride = LBM.normalize({ id: "lb2", position: "left", orientation: "vertical", growReverse: true });
+eq(normOverride.orientation, "vertical", "explicit parallel orientation preserved");
+eq(normOverride.growReverse, true, "growReverse=true preserved");
 const normTopDefault = LBM.normalize({ id: "lb3", position: "top" });
-eq(normTopDefault.orientation, "horizontal", "top position without orientation defaults to horizontal");
+eq(normTopDefault.orientation, "vertical", "top position without orientation defaults to vertical");
 eq(norm.iconSize, LBM.MAX_ICON_SIZE, "iconSize clamped to MAX");
 eq(norm.addHoverDelayMs, LBM.MIN_HOVER_DELAY_MS, "addHoverDelayMs clamped to MIN");
 eq(norm.hideMode, "off", "legacy hideMode='reserve' maps to hideMode='off'");
@@ -103,10 +109,10 @@ eq(v2.items[1].position, "top", "second launcher keeps position");
 eq(v2.items[1].addHoverDelayMs, 2500, "second launcher keeps addHoverDelayMs");
 
 // 5. nearestEdge() & clampEdgeOffset()
-eq(LBM.nearestEdge(40, 500, 1920, 1080), { position: "left", orientation: "vertical", edgeOffset: 500 }, "near left edge");
-eq(LBM.nearestEdge(1880, 320, 1920, 1080), { position: "right", orientation: "vertical", edgeOffset: 320 }, "near right edge");
-eq(LBM.nearestEdge(900, 30, 1920, 1080), { position: "top", orientation: "horizontal", edgeOffset: 900 }, "near top edge");
-eq(LBM.nearestEdge(640, 1050, 1920, 1080), { position: "bottom", orientation: "horizontal", edgeOffset: 640 }, "near bottom edge");
+eq(LBM.nearestEdge(40, 500, 1920, 1080), { position: "left", orientation: "horizontal", edgeOffset: 500 }, "near left edge");
+eq(LBM.nearestEdge(1880, 320, 1920, 1080), { position: "right", orientation: "horizontal", edgeOffset: 320 }, "near right edge");
+eq(LBM.nearestEdge(900, 30, 1920, 1080), { position: "top", orientation: "vertical", edgeOffset: 900 }, "near top edge");
+eq(LBM.nearestEdge(640, 1050, 1920, 1080), { position: "bottom", orientation: "vertical", edgeOffset: 640 }, "near bottom edge");
 eq(LBM.clampEdgeOffset(-1, 200, 1000), 400, "negative offset centers along edge");
 eq(LBM.clampEdgeOffset(950, 200, 1000), 800, "offset clamped to edgeLen - pillLen");
 eq(LBM.clampEdgeOffset(-50, 200, 1000), 400, "any negative offset centers");

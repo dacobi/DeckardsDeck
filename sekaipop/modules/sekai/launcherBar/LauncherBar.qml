@@ -40,10 +40,12 @@ PanelWindow {
     // ===== per-launcher settings =====
     readonly property string position: launcherWin.rec ? launcherWin.rec.position : "left"
     readonly property string orientation: launcherWin.rec ? launcherWin.rec.orientation : LBM.defaultOrientation(launcherWin.position)
+    readonly property bool growReverse: launcherWin.rec ? launcherWin.rec.growReverse : false
     readonly property bool vertical: LBM.isVertical(launcherWin.position, launcherWin.orientation)
     readonly property bool edgeVertical: LBM.isEdgeVertical(launcherWin.position)
     readonly property bool parallel: launcherWin.vertical === launcherWin.edgeVertical
-    readonly property bool anchorAtEnd: LBM.isAnchorAtEnd(launcherWin.position, launcherWin.orientation)
+    readonly property bool anchorAtEnd: LBM.isAnchorAtEnd(launcherWin.position, launcherWin.orientation, launcherWin.growReverse)
+    readonly property bool pinFarEdge: launcherWin.anchorAtEnd && launcherWin.parallel
     readonly property string look: launcherWin.rec ? launcherWin.rec.style : "float"
     readonly property bool fullBar: launcherWin.look === "bar"
     readonly property bool capKeys: launcherWin.look === "capsule"
@@ -79,23 +81,26 @@ PanelWindow {
     readonly property real pillThickness: launcherWin.keySize + launcherWin.padAcross * 2
     readonly property real anchorLength: LBM.anchorThickness(launcherWin.pillThickness)
 
-    // ===== Anchor Strip hover -> delayed "+" button, and drag-to-"X" removal =====
+    // ===== Anchor Strip hover -> delayed "+" button, and hover-delayed drag-to-"X" removal =====
     property bool addRevealed: false
     readonly property bool anchorHovered: anchorHover.hovered
     readonly property bool actionHovered: actionHover.hovered
+    readonly property bool pickingHere: LauncherBarService.pickingLauncherId === launcherWin.launcherId
     property real anchorCharge: 0
 
-    // Internal drag (reorder or drag to anchor strip / X to remove)
+    // Internal drag (reorder or hold on anchor strip for hover delay -> X to remove)
     property bool dragging: false
     property int dragIdx: -1
     property real dragAlong: 0
     property int dragTarget: -1
-    property bool dragNearAnchor: false
-    readonly property bool dragRemoveZoneOpen: launcherWin.dragging && !launcherWin.locked && launcherWin.dragNearAnchor
+    property bool dragOverAnchor: false
+    property bool dragRemoveReady: false
+    readonly property bool dragRemoveZoneOpen: launcherWin.dragging && !launcherWin.locked && launcherWin.dragRemoveReady
     readonly property bool dragRemove: launcherWin.dragRemoveZoneOpen
+    readonly property bool dragChargingRemove: launcherWin.dragging && !launcherWin.locked && launcherWin.dragOverAnchor && !launcherWin.dragRemoveReady
 
     // The "+" / "X" dynamic slot immediately adjacent to the Anchor Strip.
-    readonly property bool actionSlotVisible: launcherWin.addRevealed || launcherWin.dragRemoveZoneOpen
+    readonly property bool actionSlotVisible: launcherWin.addRevealed || launcherWin.pickingHere || launcherWin.dragRemoveZoneOpen
     readonly property bool actionSlotIsRemove: launcherWin.dragRemoveZoneOpen
 
     Timer {
@@ -108,10 +113,19 @@ PanelWindow {
     }
 
     Timer {
+        id: removeRevealTimer
+        interval: launcherWin.addHoverDelayMs
+        onTriggered: {
+            if (launcherWin.dragging && !launcherWin.locked && launcherWin.dragOverAnchor)
+                launcherWin.dragRemoveReady = true
+        }
+    }
+
+    Timer {
         id: addGraceTimer
         interval: 600
         onTriggered: {
-            if (!launcherWin.anchorHovered && !launcherWin.actionHovered)
+            if (!launcherWin.anchorHovered && !launcherWin.actionHovered && !launcherWin.pickingHere)
                 launcherWin.addRevealed = false
         }
     }
@@ -129,17 +143,19 @@ PanelWindow {
     function updateAnchorHover() {
         if (launcherWin.anchorHovered && !launcherWin.dragging && !launcherWin.anchorMenuOpen && !launcherWin.editing && !launcherWin.locked) {
             addGraceTimer.stop()
-            if (!launcherWin.addRevealed) {
+            if (!launcherWin.addRevealed && !launcherWin.pickingHere) {
                 addRevealTimer.restart()
                 chargeAnim.restart()
             }
         } else {
             addRevealTimer.stop()
-            chargeAnim.stop()
-            launcherWin.anchorCharge = 0
+            if (!launcherWin.dragging) {
+                chargeAnim.stop()
+                launcherWin.anchorCharge = 0
+            }
             if (launcherWin.locked)
                 launcherWin.addRevealed = false
-            else if (launcherWin.addRevealed && !launcherWin.actionHovered)
+            else if (launcherWin.addRevealed && !launcherWin.actionHovered && !launcherWin.pickingHere)
                 addGraceTimer.restart()
         }
     }
@@ -148,20 +164,48 @@ PanelWindow {
     onAnchorMenuOpenChanged: launcherWin.updateAnchorHover()
     onEditingChanged: launcherWin.updateAnchorHover()
     onLockedChanged: launcherWin.updateAnchorHover()
+    onPickingHereChanged: {
+        if (!launcherWin.pickingHere && !launcherWin.anchorHovered && !launcherWin.actionHovered)
+            launcherWin.addRevealed = false
+    }
     onActionHoveredChanged: {
         if (launcherWin.actionHovered)
             addGraceTimer.stop()
-        else if (launcherWin.addRevealed && !launcherWin.anchorHovered)
+        else if (launcherWin.addRevealed && !launcherWin.anchorHovered && !launcherWin.pickingHere)
             addGraceTimer.restart()
+    }
+    onDragOverAnchorChanged: {
+        if (launcherWin.dragging && !launcherWin.locked && launcherWin.dragOverAnchor) {
+            if (!launcherWin.dragRemoveReady) {
+                removeRevealTimer.restart()
+                chargeAnim.restart()
+            }
+        } else {
+            removeRevealTimer.stop()
+            if (launcherWin.dragging) {
+                chargeAnim.stop()
+                launcherWin.anchorCharge = 0
+            }
+            launcherWin.dragRemoveReady = false
+        }
     }
     onDraggingChanged: {
         if (launcherWin.dragging) {
             addRevealTimer.stop()
             addGraceTimer.stop()
+            removeRevealTimer.stop()
             chargeAnim.stop()
             launcherWin.anchorCharge = 0
             launcherWin.addRevealed = false
+            launcherWin.dragOverAnchor = false
+            launcherWin.dragRemoveReady = false
             launcherWin.closePopups()
+        } else {
+            removeRevealTimer.stop()
+            chargeAnim.stop()
+            launcherWin.anchorCharge = 0
+            launcherWin.dragOverAnchor = false
+            launcherWin.dragRemoveReady = false
         }
     }
 
@@ -457,6 +501,7 @@ PanelWindow {
         || !launcherWin.wantsHidden
         || launcherWin.editing
         || launcherWin.peeked
+        || launcherWin.pickingHere
         || launcherWin.dragging
         || launcherWin.externalDragOver
         || AppDragService.active
@@ -519,8 +564,16 @@ PanelWindow {
     }
     readonly property real edgeLen: launcherWin.edgeVertical ? launcherWin.screenH : launcherWin.screenW
     readonly property real alongEdgeSpan: launcherWin.edgeVertical ? launcherWin.pillH : launcherWin.pillW
-    readonly property real clampedEdgeOffset: launcherWin.stretchEdge
-        ? 0 : LBM.clampEdgeOffset(launcherWin.scaledEdgeOffset, launcherWin.alongEdgeSpan, launcherWin.edgeLen)
+    readonly property real clampedEdgeOffset: {
+        if (launcherWin.stretchEdge)
+            return 0
+        if (launcherWin.scaledEdgeOffset < 0)
+            return LBM.clampEdgeOffset(-1, launcherWin.alongEdgeSpan, launcherWin.edgeLen)
+        const startOff = launcherWin.pinFarEdge
+            ? (launcherWin.scaledEdgeOffset - launcherWin.alongEdgeSpan)
+            : launcherWin.scaledEdgeOffset
+        return LBM.clampEdgeOffset(startOff, launcherWin.alongEdgeSpan, launcherWin.edgeLen)
+    }
 
     readonly property real edgeFixedX: launcherWin.position === "left"
         ? launcherWin.edgeMargin
@@ -617,7 +670,7 @@ PanelWindow {
         launcherWin.externalInsertIdx = -1
     }
 
-    // ===== internal drag helpers (reorder & drag to Anchor Strip / X to remove) =====
+    // ===== internal drag helpers (reorder & hold on Anchor Strip for hover delay -> X to remove) =====
     function startDrag(idx, along) {
         if (launcherWin.locked)
             return
@@ -625,7 +678,8 @@ PanelWindow {
         launcherWin.dragIdx = idx
         launcherWin.dragTarget = idx
         launcherWin.dragAlong = along
-        launcherWin.dragNearAnchor = false
+        launcherWin.dragOverAnchor = false
+        launcherWin.dragRemoveReady = false
     }
 
     function moveDrag(along) {
@@ -633,13 +687,12 @@ PanelWindow {
             return
         launcherWin.dragAlong = along
         const dFromAnchor = launcherWin.distFromAnchor(along)
-        // Dragging onto the Anchor Strip or the revealed "X" field beside it triggers removal.
-        const removeThreshold = launcherWin.actionStartOffset + launcherWin.keySize * 0.85
-        const nearTrigger = launcherWin.dragNearAnchor
-            ? (dFromAnchor <= removeThreshold + 12)
-            : (dFromAnchor <= launcherWin.anchorLength + launcherWin.anchorGap + launcherWin.keySize * 0.45)
-        launcherWin.dragNearAnchor = nearTrigger
-        if (launcherWin.dragNearAnchor)
+        // Holding over the Anchor Strip charges for `addHoverDelayMs` before opening the "X" delete target.
+        const overThreshold = launcherWin.dragRemoveReady
+            ? (launcherWin.actionStartOffset + launcherWin.keySize + 12)
+            : (launcherWin.anchorLength + launcherWin.anchorGap + launcherWin.keySize * 0.35)
+        launcherWin.dragOverAnchor = (dFromAnchor <= overThreshold)
+        if (launcherWin.dragRemoveReady)
             return
         const n = launcherWin.appCount
         let best = launcherWin.dragIdx
@@ -660,11 +713,12 @@ PanelWindow {
             return
         const from = launcherWin.dragIdx
         const to = launcherWin.dragTarget
-        const remove = launcherWin.dragRemove
+        const remove = launcherWin.dragRemoveReady
         launcherWin.dragging = false
         launcherWin.dragIdx = -1
         launcherWin.dragTarget = -1
-        launcherWin.dragNearAnchor = false
+        launcherWin.dragOverAnchor = false
+        launcherWin.dragRemoveReady = false
         if (remove)
             LauncherBarService.removeAppAt(launcherWin.launcherId, from)
         else if (from >= 0 && to >= 0 && from !== to)
@@ -674,12 +728,28 @@ PanelWindow {
     function commitEdgeMove() {
         if (!launcherWin.rec || launcherWin.stretchEdge)
             return
-        const off = launcherWin.edgeVertical ? Math.round(pillBox.y) : Math.round(pillBox.x)
+        const base = launcherWin.edgeVertical ? pillBox.y : pillBox.x
+        const span = launcherWin.edgeVertical ? pillBox.height : pillBox.width
+        const off = Math.round(launcherWin.pinFarEdge ? (base + span) : base)
         LauncherBarService.updateLauncher(launcherWin.launcherId, {
             edgeOffset: off,
             scale: launcherWin.uiScale,
             screen: launcherWin.screen ? launcherWin.screen.name : launcherWin.rec.screen
         }, true)
+    }
+
+    function setGrowReverse(rev) {
+        if (!launcherWin.rec)
+            return
+        const nextRev = rev === true
+        const patch = { growReverse: nextRev }
+        if (launcherWin.parallel && launcherWin.rec.edgeOffset >= 0) {
+            const base = launcherWin.edgeVertical ? pillBox.y : pillBox.x
+            const span = launcherWin.edgeVertical ? pillBox.height : pillBox.width
+            patch.edgeOffset = Math.round(nextRev ? (base + span) : base)
+            patch.scale = launcherWin.uiScale
+        }
+        LauncherBarService.updateLauncher(launcherWin.launcherId, patch, true)
     }
 
     // Sync pillBox position with baseX/baseY when not being dragged in Edit Desktop.
@@ -931,19 +1001,19 @@ PanelWindow {
                     width: launcherWin.vertical ? pillBox.width : launcherWin.anchorLength
                     height: launcherWin.vertical ? launcherWin.anchorLength : pillBox.height
 
-                    readonly property color accentCol: launcherWin.dragRemove
+                    readonly property color accentCol: (launcherWin.dragRemove || launcherWin.dragChargingRemove)
                         ? ScrapbookTheme.tapeCoral
                         : (launcherWin.locked ? mt.accentYellow
-                            : ((launcherWin.anchorHovered || launcherWin.anchorMenuOpen) ? mt.accentCyan : mt.accentFrame))
+                            : ((launcherWin.anchorHovered || launcherWin.anchorMenuOpen || launcherWin.pickingHere) ? mt.accentCyan : mt.accentFrame))
 
                     // Cyberpunk metallic anchor cap
                     Rectangle {
                         anchors.fill: parent
                         anchors.margins: 2
                         radius: launcherWin.fullBar ? 2 : (mt.edgy ? 4 : 8)
-                        color: launcherWin.dragRemove
-                            ? Qt.rgba(0.95, 0.25, 0.35, 0.35)
-                            : ((launcherWin.anchorHovered || launcherWin.anchorMenuOpen)
+                        color: (launcherWin.dragRemove || launcherWin.dragChargingRemove)
+                            ? Qt.rgba(0.95, 0.25, 0.35, launcherWin.dragRemove ? 0.35 : 0.22)
+                            : ((launcherWin.anchorHovered || launcherWin.anchorMenuOpen || launcherWin.pickingHere)
                                 ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.26)
                                 : Qt.darker(mt.hudSurface, 1.3))
                         border.width: 2
@@ -953,11 +1023,14 @@ PanelWindow {
                         Behavior on border.color { ColorAnimation { duration: 120 } }
                         Behavior on color { ColorAnimation { duration: 120 } }
 
-                        // Diagonal cyberpunk telemetry stripes across the anchor strip
+                        // Diagonal cyberpunk telemetry stripes across the anchor strip.
+                        // Rotated 90° in horizontal launcher mode so the stripes span the
+                        // full vertical length of the narrow anchor cap without clipping.
                         CyberStripe {
                             anchors.centerIn: parent
-                            width: launcherWin.vertical ? Math.max(8, parent.width - 14) : Math.max(6, parent.width - 6)
-                            height: launcherWin.vertical ? Math.max(5, parent.height - 8) : Math.max(8, parent.height - 16)
+                            width: launcherWin.vertical ? Math.max(8, parent.width - 14) : Math.max(8, parent.height - 14)
+                            height: launcherWin.vertical ? Math.max(5, parent.height - 8) : Math.max(5, parent.width - 8)
+                            rotation: launcherWin.vertical ? 0 : 90
                             barWidth: 2
                             gap: 2
                             color: Qt.rgba(anchorStrip.accentCol.r, anchorStrip.accentCol.g, anchorStrip.accentCol.b, 0.7)
@@ -965,26 +1038,30 @@ PanelWindow {
 
                         // Status LED / Lock pip
                         Rectangle {
-                            anchors.horizontalCenter: launcherWin.vertical ? parent.horizontalCenter : undefined
-                            anchors.verticalCenter: launcherWin.vertical ? undefined : parent.verticalCenter
-                            x: launcherWin.vertical ? 0 : (launcherWin.anchorAtEnd ? parent.width - 9 : 4)
-                            y: launcherWin.vertical ? (launcherWin.anchorAtEnd ? parent.height - 9 : 4) : 0
+                            x: launcherWin.vertical
+                                ? (parent.width - width) / 2
+                                : (launcherWin.anchorAtEnd ? parent.width - width - 3 : 3)
+                            y: launcherWin.vertical
+                                ? (launcherWin.anchorAtEnd ? parent.height - height - 3 : 3)
+                                : (parent.height - height) / 2
                             width: 5
                             height: 5
                             radius: launcherWin.locked ? 1 : 3
-                            color: launcherWin.dragRemove ? "#ff4060"
+                            color: (launcherWin.dragRemove || launcherWin.dragChargingRemove) ? "#ff4060"
                                 : (launcherWin.locked ? mt.accentYellow : mt.accentCyan)
                         }
 
-                        // Hover-delay charge bar (fills along inner edge while counting down to reveal "+")
+                        // Hover-delay charge bar (cyan while charging "+", coral while charging "X")
                         Rectangle {
-                            visible: launcherWin.anchorCharge > 0.01 && !launcherWin.addRevealed && !launcherWin.dragging
+                            visible: launcherWin.anchorCharge > 0.01
+                                && ((!launcherWin.addRevealed && !launcherWin.pickingHere && !launcherWin.dragging)
+                                    || launcherWin.dragChargingRemove)
                             x: launcherWin.vertical ? 2 : (launcherWin.anchorAtEnd ? 1 : parent.width - 4)
                             y: launcherWin.vertical ? (launcherWin.anchorAtEnd ? 1 : parent.height - 4) : 2
                             width: launcherWin.vertical ? (parent.width - 4) * launcherWin.anchorCharge : 3
                             height: launcherWin.vertical ? 3 : (parent.height - 4) * launcherWin.anchorCharge
                             radius: 1
-                            color: mt.accentCyan
+                            color: launcherWin.dragChargingRemove ? "#ff4060" : mt.accentCyan
                         }
                     }
 
@@ -1046,12 +1123,12 @@ PanelWindow {
                         pressed: actionArea.pressed && !launcherWin.actionSlotIsRemove
                         fillColor: launcherWin.actionSlotIsRemove
                             ? ScrapbookTheme.tapeCoral
-                            : (actionHover.hovered
+                            : ((actionHover.hovered || launcherWin.pickingHere)
                                 ? (mt.edgy ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.25) : mt.accentMint)
                                 : (mt.edgy ? Qt.darker(mt.hudSurface, 1.1) : mt.chipFill))
                         ringColorTop: launcherWin.actionSlotIsRemove
                             ? "#ff3b5c"
-                            : (actionHover.hovered ? mt.accentCyan : (mt.edgy ? mt.accentFrame : mt.ringWhite))
+                            : ((actionHover.hovered || launcherWin.pickingHere) ? mt.accentCyan : (mt.edgy ? mt.accentFrame : mt.ringWhite))
                         ringColorBottom: ringColorTop
                         shadowDx: 0
                         shadowDy: mt.edgy ? 2 : 3
@@ -1089,7 +1166,9 @@ PanelWindow {
                         onClicked: {
                             if (!launcherWin.quickPanel)
                                 return
-                            if (launcherWin.quickPanel.openAppsOn)
+                            if (launcherWin.quickPanel.openAppsForLauncher)
+                                launcherWin.quickPanel.openAppsForLauncher(launcherWin.screen, launcherWin.launcherId)
+                            else if (launcherWin.quickPanel.openAppsOn)
                                 launcherWin.quickPanel.openAppsOn(launcherWin.screen)
                             else if (launcherWin.quickPanel.openLauncher)
                                 launcherWin.quickPanel.openLauncher()
@@ -1258,8 +1337,10 @@ PanelWindow {
                             pressed: keyArea.pressed && !keySlot.isDragged
                             text: (keySlot.isDragged && launcherWin.dragRemove)
                                 ? "Release on X to remove " + (keySlot.modelData ? keySlot.modelData.name : "")
-                                : ((keySlot.modelData ? keySlot.modelData.name : "")
-                                    + (keySlot.winCount > 1 ? " (" + keySlot.winCount + ")" : ""))
+                                : ((keySlot.isDragged && launcherWin.dragChargingRemove)
+                                    ? "Hold on Anchor to remove " + (keySlot.modelData ? keySlot.modelData.name : "")
+                                    : ((keySlot.modelData ? keySlot.modelData.name : "")
+                                        + (keySlot.winCount > 1 ? " (" + keySlot.winCount + ")" : "")))
                             barPosition: launcherWin.position
                         }
 
@@ -1523,8 +1604,8 @@ PanelWindow {
 
                     Repeater {
                         model: [
-                            { id: "vertical", label: "V" },
-                            { id: "horizontal", label: "H" }
+                            { id: "horizontal", label: "H" },
+                            { id: "vertical", label: "V" }
                         ]
                         delegate: Rectangle {
                             required property var modelData
@@ -1570,6 +1651,7 @@ PanelWindow {
                     anchorX: pillBox.x + anchorStrip.x + anchorStrip.width / 2
                     anchorY: pillBox.y + anchorStrip.y + anchorStrip.height / 2
                     open: launcherWin.anchorMenuOpen && !launcherWin.editing
+                    onGrowReversePicked: rev => launcherWin.setGrowReverse(rev)
                     onCloseRequested: launcherWin.anchorMenuOpen = false
                 }
 

@@ -739,7 +739,11 @@ Scope {
         routeAnim.to = want
         armPrep(routePrep)
     }
-    onFaceScreenChanged: syncFace()
+    onFaceScreenChanged: {
+        if (faceScreen !== "apps")
+            LauncherBarService.pickingLauncherId = ""
+        syncFace()
+    }
 
     // Whatever the Quick screen had open beside it is put away.
     function closeQuickDialogs() {
@@ -765,6 +769,7 @@ Scope {
     // Open on the Apps screen: the phone's floor is Apps, so Escape closes it
     // (a launcher, not a detour through Quick).
     function openAppsOn(screen) {
+        LauncherBarService.pickingLauncherId = ""
         if (open && !settingsShown && (!screen || screen === targetScreen)) {
             goApps("")
             return
@@ -775,6 +780,13 @@ Scope {
         // Already up (on another monitor, say): it moves there and Apps is its floor.
         if (wasOpen)
             setRoute(PR.open("apps"))
+    }
+
+    // Open on the Apps screen in single-pick mode for a specific Launcher bar's "+" button:
+    // clicking an app adds it to `launcherId` and immediately closes the Cyberdeck.
+    function openAppsForLauncher(screen, launcherId) {
+        openAppsOn(screen)
+        LauncherBarService.pickingLauncherId = typeof launcherId === "string" ? launcherId : ""
     }
 
     // The Apps screen as a toggle: up on Apps -> away, otherwise open on Apps. This
@@ -1026,8 +1038,10 @@ Scope {
     onOpenChanged: {
         // The keybinds panel may have paused every shortcut to record one: a panel
         // that goes away must never leave them paused.
-        if (!open)
+        if (!open) {
             KeybindService.resume()
+            LauncherBarService.pickingLauncherId = ""
+        }
         if (open) {
             focusTimer.restart()
             alertUp = false
@@ -3049,6 +3063,13 @@ Scope {
                         uploadBps: root.source.uploadBps
 
                         onAppActivated: app => {
+                            const targetId = LauncherBarService.pickingLauncherId
+                            if (targetId !== "") {
+                                LauncherBarService.pickingLauncherId = ""
+                                LauncherBarService.addApp(targetId, app)
+                                root.close()
+                                return
+                            }
                             root.close()
                             if (root.appSource)
                                 root.appSource.launch(app)

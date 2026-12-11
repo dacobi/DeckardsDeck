@@ -92,6 +92,7 @@ Item {
     // ===== state =====
     readonly property string query: input.text
     readonly property bool searching: query.trim().length > 0
+    readonly property bool pickingForLauncher: LauncherBarService.pickingLauncherId !== ""
     // The pick comes from the arrow keys (not the mouse): only then is one
     // tile picked out. Typing sets it back to false, so Left / Right move the
     // caret in what is typed again until Down goes back into the grid.
@@ -430,13 +431,14 @@ Item {
         radius: 14
         color: mt.pSurface
         border.width: 3
-        border.color: mt.pLine
+        border.color: face.pickingForLauncher ? mt.accentCyan : mt.pLine
         antialiasing: true
 
         MaterialIcon {
             x: 24
             anchors.verticalCenter: parent.verticalCenter
-            name: "search"
+            name: face.pickingForLauncher ? "add_circle" : "search"
+            color: face.pickingForLauncher ? mt.accentCyan : mt.pInk
             size: 30
         }
 
@@ -444,8 +446,8 @@ Item {
             x: 70
             anchors.verticalCenter: parent.verticalCenter
             visible: input.text.length === 0
-            text: "Search apps"
-            color: mt.pInkSub
+            text: face.pickingForLauncher ? "Add app to Launcher..." : "Search apps"
+            color: face.pickingForLauncher ? mt.accentCyan : mt.pInkSub
             font.family: mt.fontFamily
             font.pixelSize: 24
             font.weight: Font.Bold

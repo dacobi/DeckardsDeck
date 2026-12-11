@@ -41,8 +41,11 @@ function isEdgeVertical(position) {
     return position === "left" || position === "right"
 }
 
+// Default outward growth orientation for a docked edge:
+// Left/Right side edges start horizontal (growing inward across the screen);
+// Top/Bottom edges start vertical (growing inward down/up from the edge).
 function defaultOrientation(position) {
-    return isEdgeVertical(position) ? "vertical" : "horizontal"
+    return isEdgeVertical(position) ? "horizontal" : "vertical"
 }
 
 function isVertical(position, orientation) {
@@ -50,16 +53,23 @@ function isVertical(position, orientation) {
         return true
     if (orientation === "horizontal")
         return false
-    return isEdgeVertical(position)
+    return defaultOrientation(position) === "vertical"
 }
 
-// When oriented perpendicular to the docked screen edge on the right or bottom
-// side, place the Anchor Strip at the far (docked) end so icons grow inward and
-// the anchor stays stationary as slots expand or collapse.
-function isAnchorAtEnd(position, orientation) {
+// Determines which end of the bar holds the cyberpunk Anchor Strip:
+// - Perpendicular to docked edge: anchor sits against the screen border
+//   (right end for Right+Horizontal, bottom end for Bottom+Vertical).
+// - Parallel to docked edge: growReverse=true flips anchor to the far end
+//   (bottom for Left/Right+Vertical so it grows Up; right for Top/Bottom+Horizontal so it grows Left).
+function isAnchorAtEnd(position, orientation, growReverse) {
     var orient = pick(ORIENTATIONS, orientation, defaultOrientation(position))
-    return (position === "right" && orient === "horizontal")
-        || (position === "bottom" && orient === "vertical")
+    var edgeVert = isEdgeVertical(position)
+    var barVert = orient === "vertical"
+    if (edgeVert !== barVert) {
+        return (position === "right" && !barVert)
+            || (position === "bottom" && barVert)
+    }
+    return growReverse === true
 }
 
 // Cyberpunk anchor strip length along the launcher's main axis:
@@ -94,7 +104,8 @@ function defaults(id) {
         id: id || newId(),
         screen: "",
         position: "left",
-        orientation: "vertical",
+        orientation: "horizontal",
+        growReverse: false,
         edgeOffset: -1,
         scale: 0,
         iconSize: DEFAULT_ICON_SIZE,
@@ -141,6 +152,7 @@ function normalize(raw) {
         screen: typeof raw.screen === "string" ? raw.screen : d.screen,
         position: pos,
         orientation: orient,
+        growReverse: raw.growReverse === true,
         edgeOffset: num(raw.edgeOffset, d.edgeOffset),
         scale: Math.max(0, num(raw.scale, d.scale)),
         iconSize: Math.round(clamp(num(raw.iconSize, d.iconSize), MIN_ICON_SIZE, MAX_ICON_SIZE)),
