@@ -148,14 +148,44 @@ try:
 except Exception:
     sys.exit(0)
 
-card_idx = None
+target_card = None
 for c in cards:
     if isinstance(c, dict) and c.get("name") == card_name:
-        card_idx = c.get("index")
+        target_card = c
         break
 
-if card_idx is None:
+if target_card is None:
     sys.exit(0)
+
+c_idx = target_card.get("index")
+c_props = target_card.get("properties") if isinstance(target_card.get("properties"), dict) else {}
+c_obj_id = str(c_props.get("object.id") or "").strip()
+c_alsa = str(c_props.get("alsa.card") or "").strip()
+c_stem = ""
+for cp in ("alsa_card.", "bluez_card."):
+    if card_name.startswith(cp):
+        c_stem = card_name[len(cp):]
+        break
+
+def belongs_to_card(n):
+    props = n.get("properties") if isinstance(n.get("properties"), dict) else {}
+    n_dev = str(props.get("device.id") or "").strip()
+    if n_dev and (n_dev == c_obj_id or (c_idx is not None and n_dev == str(c_idx))):
+        return True
+    nc = n.get("card")
+    if isinstance(nc, int) and c_idx is not None and nc == c_idx:
+        return True
+    n_alsa = str(props.get("alsa.card") or "").strip()
+    if c_alsa and n_alsa and n_alsa == c_alsa:
+        return True
+    n_name = str(n.get("name") or "")
+    if c_stem:
+        for np in ("alsa_output.", "alsa_input.", "bluez_output.", "bluez_input."):
+            if n_name.startswith(np):
+                rest = n_name[len(np):]
+                if rest == c_stem or rest.startswith(c_stem + "."):
+                    return True
+    return False
 
 matches = []
 for n in nodes:
@@ -166,15 +196,7 @@ for n in nodes:
         continue
     if kind == "source" and name.endswith(".monitor"):
         continue
-    props = n.get("properties") if isinstance(n.get("properties"), dict) else {}
-    nc = n.get("card")
-    if nc is None:
-        dev_id = props.get("device.id")
-        try:
-            nc = int(dev_id) if dev_id is not None else None
-        except (TypeError, ValueError):
-            nc = None
-    if nc != card_idx:
+    if not belongs_to_card(n):
         continue
     ports = [str(p.get("name") or "") for p in (n.get("ports") or []) if isinstance(p, dict)]
     if port_name:
@@ -217,24 +239,52 @@ sinks_in = load_list(sinks_raw)
 sources_in = load_list(sources_raw)
 cards_in = load_list(cards_raw)
 
-card_by_idx = {}
+card_by_name = {}
 for c in cards_in:
-    if isinstance(c, dict) and c.get("index") is not None:
-        card_by_idx[int(c["index"])] = c
+    if isinstance(c, dict) and c.get("name"):
+        card_by_name[str(c["name"])] = c
 
-def node_card_idx(entry):
-    c = entry.get("card")
-    if isinstance(c, int) and c >= 0:
-        return c
-    props = entry.get("properties")
-    if isinstance(props, dict):
-        dev_id = props.get("device.id")
-        if dev_id is not None:
-            try:
-                return int(dev_id)
-            except (TypeError, ValueError):
-                pass
-    return None
+def match_card_name(entry):
+    props = entry.get("properties") if isinstance(entry.get("properties"), dict) else {}
+    n_dev_id = str(props.get("device.id") or "").strip()
+    n_card = entry.get("card")
+    n_alsa = str(props.get("alsa.card") or "").strip()
+    n_name = str(entry.get("name") or "")
+
+    # 1. PipeWire object.id == device.id (or card.index == device.id)
+    if n_dev_id:
+        for cname, c in card_by_name.items():
+            cprops = c.get("properties") if isinstance(c.get("properties"), dict) else {}
+            if str(cprops.get("object.id") or "").strip() == n_dev_id:
+                return cname
+        for cname, c in card_by_name.items():
+            if c.get("index") is not None and str(c.get("index")) == n_dev_id:
+                return cname
+
+    # 2. Classic PulseAudio card index
+    if isinstance(n_card, int) and n_card >= 0:
+        for cname, c in card_by_name.items():
+            if c.get("index") == n_card:
+                return cname
+
+    # 3. ALSA kernel card number
+    if n_alsa:
+        for cname, c in card_by_name.items():
+            cprops = c.get("properties") if isinstance(c.get("properties"), dict) else {}
+            if str(cprops.get("alsa.card") or "").strip() == n_alsa:
+                return cname
+
+    # 4. Card name stem (alsa_card.<X> <-> alsa_output.<X>.*, bluez_card.<X> <-> bluez_output.<X>.*)
+    for np in ("alsa_output.", "alsa_input.", "bluez_output.", "bluez_input."):
+        if n_name.startswith(np):
+            rest = n_name[len(np):]
+            cp = "alsa_card." if np.startswith("alsa_") else "bluez_card."
+            for cname in card_by_name:
+                if cname.startswith(cp):
+                    stem = cname[len(cp):]
+                    if stem and (rest == stem or rest.startswith(stem + ".")):
+                        return cname
+    return ""
 
 def parse_vol(entry):
     vol = entry.get("volume")
@@ -347,20 +397,20 @@ def parse_channels(entry):
             ordered.append(c)
     return ordered
 
-# Index live sinks & hardware sources by card index
+# Index live sinks & hardware sources by matched card name
 sinks_by_card = {}
 for s in sinks_in:
     if isinstance(s, dict) and s.get("name"):
-        ci = node_card_idx(s)
-        if ci is not None:
-            sinks_by_card.setdefault(ci, []).append(s)
+        cn = match_card_name(s)
+        if cn:
+            sinks_by_card.setdefault(cn, []).append(s)
 
 sources_by_card = {}
 for s in sources_in:
     if isinstance(s, dict) and s.get("name") and not str(s["name"]).endswith(".monitor"):
-        ci = node_card_idx(s)
-        if ci is not None:
-            sources_by_card.setdefault(ci, []).append(s)
+        cn = match_card_name(s)
+        if cn:
+            sources_by_card.setdefault(cn, []).append(s)
 
 def match_live_node(nodes_on_card, port_name):
     for n in nodes_on_card:
@@ -378,7 +428,6 @@ cards_with_in_ports = set()
 for card in cards_in:
     if not isinstance(card, dict) or not card.get("name"):
         continue
-    cidx = int(card.get("index", -1))
     cname = str(card["name"])
     cprops = card.get("properties") if isinstance(card.get("properties"), dict) else {}
     cdesc = str(cprops.get("device.description") or cprops.get("device.nick") or cname)
@@ -390,9 +439,9 @@ for card in cards_in:
             continue
         direction = port_direction(pname, pinfo, card)
         if direction == "output":
-            cards_with_out_ports.add(cidx)
+            cards_with_out_ports.add(cname)
         else:
-            cards_with_in_ports.add(cidx)
+            cards_with_in_ports.add(cname)
 
         avail = str(pinfo.get("availability") or "").lower()
         is_unplugged = (avail == "not available")
@@ -402,7 +451,7 @@ for card in cards_in:
         pprofs = pinfo.get("profiles") if isinstance(pinfo.get("profiles"), list) else []
         best_prof, prof_list = profiles_for_port(card, pprofs, direction)
 
-        nodes_on_card = sinks_by_card.get(cidx, []) if direction == "output" else sources_by_card.get(cidx, [])
+        nodes_on_card = sinks_by_card.get(cname, []) if direction == "output" else sources_by_card.get(cname, [])
         live = match_live_node(nodes_on_card, pname)
         def_target = def_sink if direction == "output" else def_source
         live_name = str(live.get("name") or "") if live else ""
@@ -464,15 +513,15 @@ def add_standalone(nodes, matched_set, cards_with_ports, def_target, dest, direc
             continue
         if name in matched_set:
             continue
-        ci = node_card_idx(n)
+        cn = match_card_name(n)
         is_default = (name == def_target)
         # If this node belongs to a hardware card whose ports for this direction are all unplugged,
         # hide it unless it is the current default or --all is requested.
-        if ci is not None and ci in cards_with_ports and not is_default and not show_all:
+        if cn and cn in cards_with_ports and not is_default and not show_all:
             continue
         props = n.get("properties") if isinstance(n.get("properties"), dict) else {}
         desc = str(n.get("description") or props.get("device.description") or props.get("node.description") or name)
-        card = card_by_idx.get(ci) if ci is not None else None
+        card = card_by_name.get(cn) if cn else None
         is_ee = name.startswith("easyeffects_")
         dest.append({
             "key": f"node:{name}",

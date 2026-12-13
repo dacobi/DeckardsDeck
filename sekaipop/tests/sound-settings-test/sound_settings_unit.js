@@ -246,10 +246,10 @@ test("audio-control.sh snapshot enumerates GNOME-parity card ports with friendly
                 },
             },
             {
-                index: 49,
+                index: 901, // intentionally different from PipeWire device.id (49) to catch index mismatch like hypr2
                 name: "alsa_card.pci-0000_09_00.1",
                 active_profile: "output:hdmi-surround71",
-                properties: { "device.description": "GA102 High Definition Audio Controller" },
+                properties: { "device.description": "GA102 High Definition Audio Controller", "object.id": "49", "alsa.card": "0" },
                 profiles: {
                     "output:hdmi-stereo": { description: "HDMI Stereo", sinks: 1, sources: 0, priority: 5900, available: true },
                     "output:hdmi-surround71": { description: "HDMI 7.1", sinks: 1, sources: 0, priority: 5800, available: true },
