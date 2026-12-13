@@ -201,6 +201,8 @@ Singleton {
     }
 
     function activateDevice(kind, cardId, switchProfile, portName, deviceId) {
+        if (activateProc.running)
+            activateProc.running = false
         root.activating = true
         const sub = kind === "source" ? "activate_input" : "activate_output"
         activateProc.exec([
@@ -374,8 +376,10 @@ Singleton {
         id: activateProc
         onExited: {
             root.activating = false
-            if (root.active)
+            if (root.active) {
                 root.refresh()
+                refreshSoon.restart()
+            }
         }
     }
 

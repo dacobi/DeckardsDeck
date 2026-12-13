@@ -306,6 +306,8 @@ esac
 
         const hdmi1 = snap.sinks.find(s => s.portName === "hdmi-output-0");
         assert.ok(hdmi1 && hdmi1.online && hdmi1.label.includes("LG TV") && hdmi1.profiles.length === 2);
+        // Already-online sink must keep its active profile (7.1) instead of forcing a Stereo switch
+        assert.strictEqual(hdmi1.switchProfile, "output:hdmi-surround71");
 
         const hdmi2 = snap.sinks.find(s => s.portName === "hdmi-output-1");
         assert.ok(hdmi2 && !hdmi2.online && hdmi2.label.includes("ROG PG278QR"));
@@ -326,10 +328,47 @@ esac
         assert.strictEqual(snap.sources[1].online, false);
         assert.strictEqual(snap.sources[1].switchProfile, "Default (Mic, Speaker)");
 
-        // activate_output switches card profile for inactive port and sets default sink
+        // activate_output on already-online LG TV must NOT call set-card-profile; must call set-default-sink directly
+        fs.writeFileSync(t.log, "");
+        execFileSync("bash", [AUDIO_SH, "activate_output", hdmi1.cardId, hdmi1.switchProfile, hdmi1.portName, hdmi1.id], { env: t.env });
+        const onlineLog = fs.readFileSync(t.log, "utf8");
+        assert.ok(!onlineLog.includes("set-card-profile"), `online sink must not switch card profile:\n${onlineLog}`);
+        assert.ok(onlineLog.includes("pactl set-default-sink alsa_output.pci-0000_09_00.1.hdmi-surround71"), `expected direct set-default-sink:\n${onlineLog}`);
+
+        // activate_output on inactive HDMI 2 must switch card profile and NOT target old hdmi-output-0 sink
+        fs.writeFileSync(t.log, "");
+        const switchedSinks = [
+            fakeSinks[0],
+            {
+                index: 2800,
+                name: "alsa_output.pci-0000_09_00.1.hdmi-stereo-extra1",
+                description: "GA102 HDMI 2",
+                state: "IDLE",
+                mute: false,
+                volume: { "front-left": { value_percent: "100%" } },
+                active_port: "hdmi-output-1",
+                ports: [{ name: "hdmi-output-1", description: "HDMI / DisplayPort 2", availability: "available" }],
+                properties: { "device.id": "49" },
+            },
+        ];
+        fs.writeFileSync(path.join(t.root, "sinks_after.json"), JSON.stringify(switchedSinks));
+        writeStub(t.bin, "pactl", `
+case "$*" in
+  "get-default-sink") [ -f "${t.root}/def_sink" ] && cat "${t.root}/def_sink" || echo "alsa_output.pci-0000_0b_00.4.iec958-stereo" ;;
+  "get-default-source") echo "alsa_input.usb-Sony-00.Direct__Direct__source" ;;
+  "-f json list sinks") [ -f "${t.root}/switched" ] && cat "${t.root}/sinks_after.json" || cat "${t.root}/sinks.json" ;;
+  "-f json list sources") cat "${t.root}/sources.json" ;;
+  "-f json list cards") cat "${t.root}/cards.json" ;;
+  set-card-profile*) touch "${t.root}/switched"; echo "pactl $*" >> "$TEST_LOG" ;;
+  set-default-sink*) echo "$2" > "${t.root}/def_sink"; echo "pactl $*" >> "$TEST_LOG" ;;
+  *) echo "pactl $*" >> "$TEST_LOG" ;;
+esac
+`);
         execFileSync("bash", [AUDIO_SH, "activate_output", "alsa_card.pci-0000_09_00.1", "output:hdmi-stereo-extra1", "hdmi-output-1", ""], { env: t.env });
         const log = fs.readFileSync(t.log, "utf8");
         assert.ok(log.includes("pactl set-card-profile alsa_card.pci-0000_09_00.1 output:hdmi-stereo-extra1"));
+        assert.ok(log.includes("pactl set-default-sink alsa_output.pci-0000_09_00.1.hdmi-stereo-extra1"), `expected new sink set as default:\n${log}`);
+        assert.ok(!log.includes("hdmi-surround71"), `must never target old dying sink:\n${log}`);
     } finally {
         t.cleanup();
     }

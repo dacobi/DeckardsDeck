@@ -63,11 +63,11 @@ migrate_source_outputs() {
 }
 
 find_card_node() {
-    local kind="$1" card_name="$2" port_name="$3"
+    local kind="$1" card_name="$2" port_name="$3" exclude_name="${4:-}"
     python3 -c '
 import sys, json, subprocess
 
-kind, card_name, port_name = sys.argv[1:4]
+kind, card_name, port_name, exclude_name = sys.argv[1:5]
 list_type = "sinks" if kind == "sink" else "sources"
 try:
     cards = json.loads(subprocess.check_output(["pactl", "-f", "json", "list", "cards"], text=True, stderr=subprocess.DEVNULL) or "[]")
@@ -89,6 +89,8 @@ for n in nodes:
     if not isinstance(n, dict):
         continue
     name = str(n.get("name") or "")
+    if not name or (exclude_name and name == exclude_name):
+        continue
     if kind == "source" and name.endswith(".monitor"):
         continue
     props = n.get("properties") if isinstance(n.get("properties"), dict) else {}
@@ -102,14 +104,16 @@ for n in nodes:
     if nc != card_idx:
         continue
     ports = [str(p.get("name") or "") for p in (n.get("ports") or []) if isinstance(p, dict)]
-    if port_name and (n.get("active_port") == port_name or port_name in ports):
-        print(name)
-        sys.exit(0)
-    matches.append(name)
+    if port_name:
+        if n.get("active_port") == port_name or port_name in ports:
+            print(name)
+            sys.exit(0)
+    else:
+        matches.append(name)
 
-if matches:
+if not port_name and matches:
     print(matches[0])
-' "$kind" "$card_name" "$port_name"
+' "$kind" "$card_name" "$port_name" "$exclude_name"
 }
 
 case "$cmd" in
@@ -351,7 +355,7 @@ for card in cards_in:
             "portName": pname,
             "activePort": str(live.get("active_port") or "") if live else "",
             "activeProfile": active_profile,
-            "switchProfile": active_profile if shared_node_id else best_prof,
+            "switchProfile": active_profile if (live or shared_node_id) else best_prof,
             "profiles": prof_list if live else [],
             "isEasyEffects": False,
         }
@@ -428,6 +432,7 @@ print(json.dumps({
 
     activate_output)
         card_name="$arg1"; profile="$arg2"; port_name="$arg3"; sink_id="$arg4"
+        switched_profile=0
         if [ -n "$card_name" ] && [ -n "$profile" ]; then
             cur_prof=$(python3 -c '
 import sys, json, subprocess
@@ -441,15 +446,20 @@ except Exception:
     pass
 ' "$card_name")
             if [ "$cur_prof" != "$profile" ]; then
+                prev_id=$(find_card_node sink "$card_name" "")
                 pactl set-card-profile "$card_name" "$profile" >/dev/null 2>&1 || true
+                switched_profile=1
                 sink_id=""
                 i=0
-                while [ "$i" -lt 30 ]; do
-                    sink_id=$(find_card_node sink "$card_name" "$port_name")
+                while [ "$i" -lt 40 ]; do
+                    sink_id=$(find_card_node sink "$card_name" "$port_name" "$prev_id")
                     [ -n "$sink_id" ] && break
                     sleep 0.05
                     i=$((i + 1))
                 done
+                if [ -z "$sink_id" ]; then
+                    sink_id=$(find_card_node sink "$card_name" "$port_name")
+                fi
             fi
         fi
         if [ -z "$sink_id" ] && [ -n "$card_name" ]; then
@@ -461,11 +471,20 @@ except Exception:
             fi
             pactl set-default-sink "$sink_id" >/dev/null 2>&1 || true
             migrate_sink_inputs "$sink_id"
+            if [ "$switched_profile" = "1" ]; then
+                sleep 0.1
+                cur_def=$(pactl get-default-sink 2>/dev/null || true)
+                if [ "$cur_def" != "$sink_id" ]; then
+                    pactl set-default-sink "$sink_id" >/dev/null 2>&1 || true
+                    migrate_sink_inputs "$sink_id"
+                fi
+            fi
         fi
         ;;
 
     activate_input)
         card_name="$arg1"; profile="$arg2"; port_name="$arg3"; src_id="$arg4"
+        switched_profile=0
         if [ -n "$card_name" ] && [ -n "$profile" ]; then
             cur_prof=$(python3 -c '
 import sys, json, subprocess
@@ -479,15 +498,20 @@ except Exception:
     pass
 ' "$card_name")
             if [ "$cur_prof" != "$profile" ]; then
+                prev_id=$(find_card_node source "$card_name" "")
                 pactl set-card-profile "$card_name" "$profile" >/dev/null 2>&1 || true
+                switched_profile=1
                 src_id=""
                 i=0
-                while [ "$i" -lt 30 ]; do
-                    src_id=$(find_card_node source "$card_name" "$port_name")
+                while [ "$i" -lt 40 ]; do
+                    src_id=$(find_card_node source "$card_name" "$port_name" "$prev_id")
                     [ -n "$src_id" ] && break
                     sleep 0.05
                     i=$((i + 1))
                 done
+                if [ -z "$src_id" ]; then
+                    src_id=$(find_card_node source "$card_name" "$port_name")
+                fi
             fi
         fi
         if [ -z "$src_id" ] && [ -n "$card_name" ]; then
@@ -499,6 +523,14 @@ except Exception:
             fi
             pactl set-default-source "$src_id" >/dev/null 2>&1 || true
             migrate_source_outputs "$src_id"
+            if [ "$switched_profile" = "1" ]; then
+                sleep 0.1
+                cur_def=$(pactl get-default-source 2>/dev/null || true)
+                if [ "$cur_def" != "$src_id" ]; then
+                    pactl set-default-source "$src_id" >/dev/null 2>&1 || true
+                    migrate_source_outputs "$src_id"
+                fi
+            fi
         fi
         ;;
 
