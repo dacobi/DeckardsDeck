@@ -16,6 +16,10 @@ Singleton {
     property bool open: false
     property string kind: "volume"   // "volume" | "mic" | "brightness" | "gamma"
     property int hideDelay: 1600
+    // True while an in-shell volume slider (e.g. Settings -> Hyprland -> Sound) is
+    // being dragged continuously: keeps OSDIndicator gliding smoothly in lockstep
+    // without replaying its step-hop animation on every 1% pixel move.
+    property bool continuousDrag: false
 
     // Which monitor OSDPopup.qml should show on — decided fresh every
     // time show() is called (not continuously tracked), the same "decide

@@ -3,7 +3,9 @@
 # Settings -> Hyprland -> Sound (services/AudioService.qml).
 #
 # Usage:
-#   audio-control.sh snapshot
+#   audio-control.sh snapshot [--all]
+#   audio-control.sh activate_output <card_name> <profile> <port_name> [sink_name]
+#   audio-control.sh activate_input <card_name> <profile> <port_name> [source_name]
 #   audio-control.sh set_default_sink <sink_name>
 #   audio-control.sh set_default_source <source_name>
 #   audio-control.sh set_sink_volume <sink_name> <0..150>
@@ -22,6 +24,8 @@ set -u
 cmd="${1:-}"
 arg1="${2:-}"
 arg2="${3:-}"
+arg3="${4:-}"
+arg4="${5:-}"
 
 clamp_pct() {
     local v="${1:-0}"
@@ -44,8 +48,74 @@ find_sound() {
     return 1
 }
 
+migrate_sink_inputs() {
+    local sink="$1" inp
+    for inp in $(pactl list short sink-inputs 2>/dev/null | awk '{print $1}'); do
+        pactl move-sink-input "$inp" "$sink" >/dev/null 2>&1 || true
+    done
+}
+
+migrate_source_outputs() {
+    local src="$1" out
+    for out in $(pactl list short source-outputs 2>/dev/null | awk '{print $1}'); do
+        pactl move-source-output "$out" "$src" >/dev/null 2>&1 || true
+    done
+}
+
+find_card_node() {
+    local kind="$1" card_name="$2" port_name="$3"
+    python3 -c '
+import sys, json, subprocess
+
+kind, card_name, port_name = sys.argv[1:4]
+list_type = "sinks" if kind == "sink" else "sources"
+try:
+    cards = json.loads(subprocess.check_output(["pactl", "-f", "json", "list", "cards"], text=True, stderr=subprocess.DEVNULL) or "[]")
+    nodes = json.loads(subprocess.check_output(["pactl", "-f", "json", "list", list_type], text=True, stderr=subprocess.DEVNULL) or "[]")
+except Exception:
+    sys.exit(0)
+
+card_idx = None
+for c in cards:
+    if isinstance(c, dict) and c.get("name") == card_name:
+        card_idx = c.get("index")
+        break
+
+if card_idx is None:
+    sys.exit(0)
+
+matches = []
+for n in nodes:
+    if not isinstance(n, dict):
+        continue
+    name = str(n.get("name") or "")
+    if kind == "source" and name.endswith(".monitor"):
+        continue
+    props = n.get("properties") if isinstance(n.get("properties"), dict) else {}
+    nc = n.get("card")
+    if nc is None:
+        dev_id = props.get("device.id")
+        try:
+            nc = int(dev_id) if dev_id is not None else None
+        except (TypeError, ValueError):
+            nc = None
+    if nc != card_idx:
+        continue
+    ports = [str(p.get("name") or "") for p in (n.get("ports") or []) if isinstance(p, dict)]
+    if port_name and (n.get("active_port") == port_name or port_name in ports):
+        print(name)
+        sys.exit(0)
+    matches.append(name)
+
+if matches:
+    print(matches[0])
+' "$kind" "$card_name" "$port_name"
+}
+
 case "$cmd" in
     snapshot)
+        show_all=0
+        [ "$arg1" = "--all" ] && show_all=1
         def_sink=$(pactl get-default-sink 2>/dev/null || true)
         def_source=$(pactl get-default-source 2>/dev/null || true)
         sinks_json=$(pactl -f json list sinks 2>/dev/null || echo '[]')
@@ -54,7 +124,10 @@ case "$cmd" in
         python3 -c '
 import sys, json
 
-def_sink, def_source, sinks_raw, sources_raw, cards_raw = sys.argv[1:6]
+def_sink, def_source, sinks_raw, sources_raw, cards_raw, show_all_str = sys.argv[1:7]
+def_sink = def_sink.strip()
+def_source = def_source.strip()
+show_all = show_all_str == "1"
 
 def load_list(raw):
     try:
@@ -70,7 +143,21 @@ cards_in = load_list(cards_raw)
 card_by_idx = {}
 for c in cards_in:
     if isinstance(c, dict) and c.get("index") is not None:
-        card_by_idx[c["index"]] = c
+        card_by_idx[int(c["index"])] = c
+
+def node_card_idx(entry):
+    c = entry.get("card")
+    if isinstance(c, int) and c >= 0:
+        return c
+    props = entry.get("properties")
+    if isinstance(props, dict):
+        dev_id = props.get("device.id")
+        if dev_id is not None:
+            try:
+                return int(dev_id)
+            except (TypeError, ValueError):
+                pass
+    return None
 
 def parse_vol(entry):
     vol = entry.get("volume")
@@ -85,103 +172,346 @@ def parse_vol(entry):
             return max(0, min(150, round(sum(pcts) / len(pcts))))
     return 100
 
-def parse_ports(entry):
-    out = []
-    for p in entry.get("ports") or []:
-        if not isinstance(p, dict) or not p.get("name"):
-            continue
-        avail = str(p.get("availability", "")).lower()
-        is_avail = avail != "not available"
-        out.append({
-            "name": str(p["name"]),
-            "label": str(p.get("description") or p["name"]),
-            "available": is_avail
-        })
-    return out
+def port_direction(port_name, port_info, card):
+    d = str(port_info.get("direction") or "").lower()
+    if d in ("output", "input"):
+        return d
+    pn = port_name.lower()
+    if pn.startswith("[out]") or "output" in pn or "lineout" in pn or "hdmi" in pn or "iec958" in pn or "spdif" in pn or "speaker" in pn or "headphone" in pn:
+        return "output"
+    if pn.startswith("[in]") or "input" in pn or "linein" in pn or "mic" in pn or "headset" in pn:
+        return "input"
+    ptype = str(port_info.get("type") or "").lower()
+    if ptype in ("hdmi", "speaker", "headphones", "spdif", "tv", "hifi"):
+        return "output"
+    if ptype in ("mic", "headset"):
+        return "input"
+    profs = card.get("profiles") if isinstance(card.get("profiles"), dict) else {}
+    has_sink = False
+    has_src = False
+    for pr in (port_info.get("profiles") or []):
+        pinfo = profs.get(pr)
+        if isinstance(pinfo, dict):
+            if int(pinfo.get("sinks", 0) or 0) > 0:
+                has_sink = True
+            if int(pinfo.get("sources", 0) or 0) > 0:
+                has_src = True
+    if has_sink and not has_src:
+        return "output"
+    if has_src and not has_sink:
+        return "input"
+    return "output"
 
-def parse_profiles(card, kind):
-    if not card:
-        return []
+def port_icon(port_name, port_info, direction):
+    ptype = str(port_info.get("type") or "").lower()
+    pn = port_name.lower()
+    pprops = port_info.get("properties") if isinstance(port_info.get("properties"), dict) else {}
+    icon_prop = str(pprops.get("device.icon_name") or "").lower()
+    if "hdmi" in ptype or "hdmi" in pn or "video-display" in icon_prop:
+        return "tv"
+    if "spdif" in ptype or "iec958" in pn or "spdif" in pn:
+        return "cable"
+    if "headphone" in ptype or "headphone" in pn or "headset" in ptype or "headset" in pn:
+        return "headphones"
+    if direction == "input" or "mic" in ptype or "mic" in pn:
+        return "mic"
+    return "speaker"
+
+def profiles_for_port(card, port_profiles, direction):
+    profs = card.get("profiles") if isinstance(card.get("profiles"), dict) else {}
     active = str(card.get("active_profile") or "")
-    profs = card.get("profiles") or {}
     out = []
-    if isinstance(profs, dict):
-        items = profs.items()
-    else:
-        items = []
-    for pname, pinfo in items:
+    for pr in (port_profiles or []):
+        pinfo = profs.get(pr)
         if not isinstance(pinfo, dict):
             continue
-        if pname == "off" and pname != active:
+        if pr == "off" and pr != active:
             continue
         avail = pinfo.get("available", True)
-        if not avail and pname != active:
+        if avail is False and pr != active:
             continue
         sinks_n = int(pinfo.get("sinks", 0) or 0)
         sources_n = int(pinfo.get("sources", 0) or 0)
-        if pname != active:
-            if kind == "sink" and sinks_n == 0 and pname != "pro-audio":
+        if pr != active:
+            if direction == "output" and sinks_n == 0 and pr != "pro-audio":
                 continue
-            if kind == "source" and sources_n == 0 and pname != "pro-audio":
+            if direction == "input" and sources_n == 0 and pr != "pro-audio":
                 continue
         out.append({
-            "name": str(pname),
-            "label": str(pinfo.get("description") or pname),
-            "priority": int(pinfo.get("priority", 0) or 0)
+            "name": str(pr),
+            "label": str(pinfo.get("description") or pr),
+            "priority": int(pinfo.get("priority", 0) or 0),
         })
     out.sort(key=lambda x: (-x["priority"], x["label"]))
-    return [{"name": x["name"], "label": x["label"]} for x in out]
+    best = out[0]["name"] if out else (port_profiles[0] if port_profiles else "")
+    return best, [{"name": x["name"], "label": x["label"]} for x in out]
 
-def build_device(d, def_name, kind):
-    if not isinstance(d, dict) or not d.get("name"):
-        return None
-    name = str(d["name"])
-    if kind == "source" and name.endswith(".monitor"):
-        return None
-    props = d.get("properties") if isinstance(d.get("properties"), dict) else {}
-    desc = str(d.get("description") or props.get("device.description") or props.get("node.description") or name)
-    card = card_by_idx.get(d.get("card"))
-    channels = [c.strip() for c in str(d.get("channel_map") or "").split(",") if c.strip()]
-    return {
-        "id": name,
-        "index": d.get("index", -1),
-        "name": desc,
-        "active": name == def_name.strip(),
-        "volume": parse_vol(d),
-        "muted": bool(d.get("mute", False)),
-        "state": str(d.get("state") or "UNKNOWN").upper(),
-        "spec": str(d.get("sample_specification") or ""),
-        "channels": channels,
-        "activePort": str(d.get("active_port") or ""),
-        "ports": parse_ports(d),
-        "cardId": str(card.get("name") or "") if card else "",
-        "activeProfile": str(card.get("active_profile") or "") if card else "",
-        "profiles": parse_profiles(card, kind),
-        "isEasyEffects": name.startswith("easyeffects_")
-    }
+def friendly_label(port_desc, card_desc, product):
+    base_port = port_desc
+    if product and product.lower() not in port_desc.lower() and product.lower() not in card_desc.lower():
+        base_port = f"{port_desc} ({product})"
+    if card_desc and card_desc.lower() not in base_port.lower():
+        return f"{base_port} — {card_desc}"
+    return base_port or card_desc
 
-sinks = [x for x in (build_device(d, def_sink, "sink") for d in sinks_in) if x]
-sources = [x for x in (build_device(d, def_source, "source") for d in sources_in) if x]
-sinks.sort(key=lambda x: (not x["active"], x["isEasyEffects"], x["name"].lower()))
-sources.sort(key=lambda x: (not x["active"], x["isEasyEffects"], x["name"].lower()))
+# Index live sinks & hardware sources by card index
+sinks_by_card = {}
+for s in sinks_in:
+    if isinstance(s, dict) and s.get("name"):
+        ci = node_card_idx(s)
+        if ci is not None:
+            sinks_by_card.setdefault(ci, []).append(s)
+
+sources_by_card = {}
+for s in sources_in:
+    if isinstance(s, dict) and s.get("name") and not str(s["name"]).endswith(".monitor"):
+        ci = node_card_idx(s)
+        if ci is not None:
+            sources_by_card.setdefault(ci, []).append(s)
+
+def match_live_node(nodes_on_card, port_name):
+    for n in nodes_on_card:
+        if str(n.get("active_port") or "") == port_name:
+            return n
+    return None
+
+out_devices = []
+in_devices = []
+matched_sinks = set()
+matched_sources = set()
+cards_with_out_ports = set()
+cards_with_in_ports = set()
+
+for card in cards_in:
+    if not isinstance(card, dict) or not card.get("name"):
+        continue
+    cidx = int(card.get("index", -1))
+    cname = str(card["name"])
+    cprops = card.get("properties") if isinstance(card.get("properties"), dict) else {}
+    cdesc = str(cprops.get("device.description") or cprops.get("device.nick") or cname)
+    active_profile = str(card.get("active_profile") or "")
+    ports_map = card.get("ports") if isinstance(card.get("ports"), dict) else {}
+
+    for pname, pinfo in ports_map.items():
+        if not isinstance(pinfo, dict):
+            continue
+        direction = port_direction(pname, pinfo, card)
+        if direction == "output":
+            cards_with_out_ports.add(cidx)
+        else:
+            cards_with_in_ports.add(cidx)
+
+        avail = str(pinfo.get("availability") or "").lower()
+        is_unplugged = (avail == "not available")
+        pprops = pinfo.get("properties") if isinstance(pinfo.get("properties"), dict) else {}
+        product = str(pprops.get("device.product.name") or "").strip()
+        pdesc = str(pinfo.get("description") or pname)
+        pprofs = pinfo.get("profiles") if isinstance(pinfo.get("profiles"), list) else []
+        best_prof, prof_list = profiles_for_port(card, pprofs, direction)
+
+        nodes_on_card = sinks_by_card.get(cidx, []) if direction == "output" else sources_by_card.get(cidx, [])
+        live = match_live_node(nodes_on_card, pname)
+        def_target = def_sink if direction == "output" else def_source
+        live_name = str(live.get("name") or "") if live else ""
+        is_default = bool(live and live_name == def_target)
+
+        if live:
+            if direction == "output":
+                matched_sinks.add(live_name)
+            else:
+                matched_sources.add(live_name)
+
+        if is_unplugged and not show_all and not is_default:
+            continue
+
+        # Also check if a live node exists on this card that exposes this port (just not active_port yet)
+        shared_node_id = ""
+        if not live:
+            for n in nodes_on_card:
+                nports = [str(x.get("name") or "") for x in (n.get("ports") or []) if isinstance(x, dict)]
+                if pname in nports:
+                    shared_node_id = str(n.get("name") or "")
+                    break
+
+        lbl = friendly_label(pdesc, cdesc, product)
+        entry = {
+            "key": f"card:{cname}::{pname}",
+            "id": live_name or shared_node_id,
+            "label": lbl,
+            "name": lbl,
+            "icon": port_icon(pname, pinfo, direction),
+            "online": bool(live),
+            "active": is_default,
+            "unplugged": is_unplugged,
+            "volume": parse_vol(live) if live else 100,
+            "muted": bool(live.get("mute", False)) if live else False,
+            "state": str(live.get("state") or "IDLE").upper() if live else "INACTIVE",
+            "spec": str(live.get("sample_specification") or "") if live else "",
+            "cardId": cname,
+            "portName": pname,
+            "activePort": str(live.get("active_port") or "") if live else "",
+            "activeProfile": active_profile,
+            "switchProfile": active_profile if shared_node_id else best_prof,
+            "profiles": prof_list if live else [],
+            "isEasyEffects": False,
+        }
+        if direction == "output":
+            out_devices.append(entry)
+        else:
+            in_devices.append(entry)
+
+# Include standalone / virtual sinks & sources (e.g. EasyEffects, Bluetooth, or cards without ports)
+def add_standalone(nodes, matched_set, cards_with_ports, def_target, dest, direction):
+    for n in nodes:
+        if not isinstance(n, dict) or not n.get("name"):
+            continue
+        name = str(n["name"])
+        if direction == "input" and name.endswith(".monitor"):
+            continue
+        if name in matched_set:
+            continue
+        ci = node_card_idx(n)
+        is_default = (name == def_target)
+        # If this node belongs to a hardware card whose ports for this direction are all unplugged,
+        # hide it unless it is the current default or --all is requested.
+        if ci is not None and ci in cards_with_ports and not is_default and not show_all:
+            continue
+        props = n.get("properties") if isinstance(n.get("properties"), dict) else {}
+        desc = str(n.get("description") or props.get("device.description") or props.get("node.description") or name)
+        card = card_by_idx.get(ci) if ci is not None else None
+        is_ee = name.startswith("easyeffects_")
+        dest.append({
+            "key": f"node:{name}",
+            "id": name,
+            "label": desc,
+            "name": desc,
+            "icon": "equalizer" if is_ee else ("mic" if direction == "input" else "speaker"),
+            "online": True,
+            "active": is_default,
+            "unplugged": False,
+            "volume": parse_vol(n),
+            "muted": bool(n.get("mute", False)),
+            "state": str(n.get("state") or "IDLE").upper(),
+            "spec": str(n.get("sample_specification") or ""),
+            "cardId": str(card.get("name") or "") if card else "",
+            "portName": str(n.get("active_port") or ""),
+            "activePort": str(n.get("active_port") or ""),
+            "activeProfile": str(card.get("active_profile") or "") if card else "",
+            "switchProfile": "",
+            "profiles": [],
+            "isEasyEffects": is_ee,
+        })
+
+add_standalone(sinks_in, matched_sinks, cards_with_out_ports, def_sink, out_devices, "output")
+add_standalone(sources_in, matched_sources, cards_with_in_ports, def_source, in_devices, "input")
+
+def sort_key(x):
+    return (
+        not x["active"],
+        x["unplugged"],
+        x["isEasyEffects"],
+        not x["online"],
+        x["label"].lower(),
+    )
+
+out_devices.sort(key=sort_key)
+in_devices.sort(key=sort_key)
 
 print(json.dumps({
-    "defaultSink": def_sink.strip(),
-    "defaultSource": def_source.strip(),
-    "sinks": sinks,
-    "sources": sources
+    "defaultSink": def_sink,
+    "defaultSource": def_source,
+    "sinks": out_devices,
+    "sources": in_devices,
 }))
-' "$def_sink" "$def_source" "$sinks_json" "$sources_json" "$cards_json"
+' "$def_sink" "$def_source" "$sinks_json" "$sources_json" "$cards_json" "$show_all"
+        ;;
+
+    activate_output)
+        card_name="$arg1"; profile="$arg2"; port_name="$arg3"; sink_id="$arg4"
+        if [ -n "$card_name" ] && [ -n "$profile" ]; then
+            cur_prof=$(python3 -c '
+import sys, json, subprocess
+try:
+    cards = json.loads(subprocess.check_output(["pactl", "-f", "json", "list", "cards"], text=True, stderr=subprocess.DEVNULL) or "[]")
+    for c in cards:
+        if isinstance(c, dict) and c.get("name") == sys.argv[1]:
+            print(c.get("active_profile") or "")
+            break
+except Exception:
+    pass
+' "$card_name")
+            if [ "$cur_prof" != "$profile" ]; then
+                pactl set-card-profile "$card_name" "$profile" >/dev/null 2>&1 || true
+                sink_id=""
+                i=0
+                while [ "$i" -lt 30 ]; do
+                    sink_id=$(find_card_node sink "$card_name" "$port_name")
+                    [ -n "$sink_id" ] && break
+                    sleep 0.05
+                    i=$((i + 1))
+                done
+            fi
+        fi
+        if [ -z "$sink_id" ] && [ -n "$card_name" ]; then
+            sink_id=$(find_card_node sink "$card_name" "$port_name")
+        fi
+        if [ -n "$sink_id" ]; then
+            if [ -n "$port_name" ]; then
+                pactl set-sink-port "$sink_id" "$port_name" >/dev/null 2>&1 || true
+            fi
+            pactl set-default-sink "$sink_id" >/dev/null 2>&1 || true
+            migrate_sink_inputs "$sink_id"
+        fi
+        ;;
+
+    activate_input)
+        card_name="$arg1"; profile="$arg2"; port_name="$arg3"; src_id="$arg4"
+        if [ -n "$card_name" ] && [ -n "$profile" ]; then
+            cur_prof=$(python3 -c '
+import sys, json, subprocess
+try:
+    cards = json.loads(subprocess.check_output(["pactl", "-f", "json", "list", "cards"], text=True, stderr=subprocess.DEVNULL) or "[]")
+    for c in cards:
+        if isinstance(c, dict) and c.get("name") == sys.argv[1]:
+            print(c.get("active_profile") or "")
+            break
+except Exception:
+    pass
+' "$card_name")
+            if [ "$cur_prof" != "$profile" ]; then
+                pactl set-card-profile "$card_name" "$profile" >/dev/null 2>&1 || true
+                src_id=""
+                i=0
+                while [ "$i" -lt 30 ]; do
+                    src_id=$(find_card_node source "$card_name" "$port_name")
+                    [ -n "$src_id" ] && break
+                    sleep 0.05
+                    i=$((i + 1))
+                done
+            fi
+        fi
+        if [ -z "$src_id" ] && [ -n "$card_name" ]; then
+            src_id=$(find_card_node source "$card_name" "$port_name")
+        fi
+        if [ -n "$src_id" ]; then
+            if [ -n "$port_name" ]; then
+                pactl set-source-port "$src_id" "$port_name" >/dev/null 2>&1 || true
+            fi
+            pactl set-default-source "$src_id" >/dev/null 2>&1 || true
+            migrate_source_outputs "$src_id"
+        fi
         ;;
 
     set_default_sink)
         [ -n "$arg1" ] || exit 1
         pactl set-default-sink "$arg1"
+        migrate_sink_inputs "$arg1"
         ;;
 
     set_default_source)
         [ -n "$arg1" ] || exit 1
         pactl set-default-source "$arg1"
+        migrate_source_outputs "$arg1"
         ;;
 
     set_sink_volume)
@@ -243,20 +573,34 @@ print(json.dumps({
     mic_meter)
         [ -n "$arg1" ] || exit 1
         exec setpriv --pdeathsig TERM sh -c '
-            parecord --device="$1" --raw --format=s16le --channels=1 --rate=8000 2>/dev/null \
+            parecord --device="$1" --raw --format=s16le --channels=1 --rate=16000 --latency-msec=25 --process-time-msec=20 2>/dev/null \
             | python3 -u -c "
-import sys, struct, math
-chunk = 1024  # 512 samples @ 8kHz (~64ms)
-stdin = sys.stdin.buffer
+import os, sys, struct, time
+fd = 0
+smooth = 0.0
+last_out = -1
+last_t = 0.0
 while True:
-    buf = stdin.read(chunk)
-    if not buf or len(buf) < 2:
+    buf = os.read(fd, 640)
+    if not buf:
         break
     n = len(buf) // 2
+    if n <= 0:
+        continue
     samples = struct.unpack(f\"<{n}h\", buf[:n*2])
     peak = max(abs(s) for s in samples)
-    lvl = min(100, int(((peak / 32767.0) ** 0.55) * 100))
-    print(lvl, flush=True)
+    lvl = min(100.0, ((peak / 32767.0) ** 0.50) * 100.0)
+    if lvl >= smooth:
+        smooth = lvl
+    else:
+        smooth = smooth * 0.78 + lvl * 0.22
+    val = int(round(smooth))
+    now = time.monotonic()
+    if val != last_out or (now - last_t) >= 0.05:
+        sys.stdout.write(f\"{val}\n\")
+        sys.stdout.flush()
+        last_out = val
+        last_t = now
 "' sh "$arg1"
         ;;
 
@@ -279,7 +623,7 @@ while True:
         ;;
 
     *)
-        echo "Usage: audio-control.sh <snapshot|set_default_sink|set_default_source|set_sink_volume|set_sink_mute|set_source_volume|set_source_mute|set_sink_port|set_source_port|set_card_profile|test_output|mic_meter|mic_loopback_test> [args...]" >&2
+        echo "Usage: audio-control.sh <snapshot|activate_output|activate_input|set_default_sink|set_default_source|set_sink_volume|set_sink_mute|set_source_volume|set_source_mute|set_sink_port|set_source_port|set_card_profile|test_output|mic_meter|mic_loopback_test> [args...]" >&2
         exit 1
         ;;
 esac

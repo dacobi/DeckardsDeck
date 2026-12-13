@@ -2,13 +2,18 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Services.Pipewire
 import qs.modules.common
 
 // Detailed PipeWire/PulseAudio input & output device manager for
 // Settings -> Hyprland -> Sound (SoundDevicesPanel.qml).
-// Enumerates sinks, hardware input sources, ports, card profiles, per-device
-// volume/mute, per-channel output tests, live microphone VU meter, and 3s mic
-// record-and-playback loopback testing via scripts/audio/audio-control.sh.
+//
+// - Enumerates GNOME-parity hardware card ports + standalone/virtual sinks &
+//   sources via scripts/audio/audio-control.sh into keyed ListModels updated
+//   in-place (so cards & sliders are never rebuilt mid-interaction).
+// - Binds the active default sink & source directly to native
+//   Quickshell.Services.Pipewire (same reactive PwNodeAudio as OSDSource.qml),
+//   keeping the Sound panel sliders and the Volume OSD popup in 60 FPS lockstep.
 Singleton {
     id: root
 
@@ -17,12 +22,38 @@ Singleton {
     // Driven by SoundDevicesPanel.visible so pactl subscribe and mic tests stop
     // cleanly whenever the Sound settings card is not on screen.
     property bool active: false
+    property bool showUnplugged: false
 
     property string defaultSink: ""
     property string defaultSource: ""
-    property var sinks: []
-    property var sources: []
     property bool loading: false
+    property bool activating: false
+
+    // Keyed ListModels so updates patch rows in-place without tearing down Repeater delegates.
+    readonly property alias sinksModel: sinksListModel
+    readonly property alias sourcesModel: sourcesListModel
+    // Nested card profiles lookup keyed by device `key` (keeps ListModel strictly scalar).
+    property var profilesByKey: ({})
+
+    // Native PipeWire live binding for the active default sink & source (shared with OSDSource).
+    PwObjectTracker {
+        objects: [Pipewire.defaultAudioSink, Pipewire.defaultAudioSource].filter(n => n)
+    }
+
+    readonly property var sinkAudio: Pipewire.defaultAudioSink?.audio ?? null
+    readonly property var sourceAudio: Pipewire.defaultAudioSource?.audio ?? null
+    readonly property string liveSinkName: Pipewire.defaultAudioSink?.name ?? ""
+    readonly property string liveSourceName: Pipewire.defaultAudioSource?.name ?? ""
+    readonly property bool liveSinkReady: root.sinkAudio !== null && root.liveSinkName !== ""
+    readonly property bool liveSourceReady: root.sourceAudio !== null && root.liveSourceName !== ""
+    readonly property int liveSinkVolume: root.sinkAudio
+        ? Math.max(0, Math.min(150, Math.round(root.sinkAudio.volume * 100)))
+        : 0
+    readonly property bool liveSinkMuted: root.sinkAudio ? !!root.sinkAudio.muted : false
+    readonly property int liveSourceVolume: root.sourceAudio
+        ? Math.max(0, Math.min(150, Math.round(root.sourceAudio.volume * 100)))
+        : 0
+    readonly property bool liveSourceMuted: root.sourceAudio ? !!root.sourceAudio.muted : false
 
     // Active output test indicator ("", or sinkId + "left"|"right"|"tone")
     property string testingSinkId: ""
@@ -36,98 +67,191 @@ Singleton {
     property string micTestSourceId: ""
     property string micTestPhase: ""      // "" | "recording" | "playing"
 
-    // Drag guard so live pactl refreshes do not snap a slider mid-drag
+    // Drag guard so live refreshes never fight or snap a slider mid-drag
     property string draggingKind: ""      // "" | "sink" | "source"
-    property string draggingId: ""
+    property string draggingKey: ""
 
     property string _pendingVolKind: ""
     property string _pendingVolId: ""
     property int _pendingVolPct: 100
 
+    ListModel { id: sinksListModel }
+    ListModel { id: sourcesListModel }
+
+    function profilesFor(key) {
+        return root.profilesByKey[key] || []
+    }
+
     onActiveChanged: {
         if (active) {
             root.refresh()
         } else {
+            OSDSource.continuousDrag = false
+            root.draggingKind = ""
+            root.draggingKey = ""
             root.stopMicMeter()
             root.stopMicTest()
             root.stopOutputTest()
         }
     }
 
+    function toggleShowUnplugged() {
+        root.showUnplugged = !root.showUnplugged
+        root.refresh()
+    }
+
     function refresh() {
         if (snapshotProc.running)
             return
         root.loading = true
+        snapshotProc.command = root.showUnplugged
+            ? ["bash", root.script, "snapshot", "--all"]
+            : ["bash", root.script, "snapshot"]
         snapshotProc.running = true
     }
 
-    function beginDrag(kind, id) {
-        root.draggingKind = kind
-        root.draggingId = id
+    function _modelFor(kind) {
+        return kind === "source" ? sourcesListModel : sinksListModel
     }
 
-    function endDrag(kind, id) {
-        if (root.draggingKind === kind && root.draggingId === id) {
-            root.draggingKind = ""
-            root.draggingId = ""
-            refreshSoon.restart()
+    function _setModelProp(kind, key, prop, val) {
+        const m = root._modelFor(kind)
+        for (let i = 0; i < m.count; i++) {
+            if (m.get(i).key === key) {
+                if (m.get(i)[prop] !== val)
+                    m.setProperty(i, prop, val)
+                return
+            }
         }
     }
 
-    function _patchList(kind, id, patch) {
-        const list = kind === "source" ? root.sources : root.sinks
-        const next = list.map(d => d.id === id ? Object.assign({}, d, patch) : d)
-        if (kind === "source")
-            root.sources = next
-        else
-            root.sinks = next
+    function _toRow(d) {
+        return {
+            key: String(d.key || ""),
+            deviceId: String(d.id || ""),
+            label: String(d.label || d.name || d.id || ""),
+            icon: String(d.icon || "speaker"),
+            online: !!d.online,
+            active: !!d.active,
+            unplugged: !!d.unplugged,
+            volume: Number(d.volume) || 0,
+            muted: !!d.muted,
+            nodeState: String(d.state || "INACTIVE"),
+            spec: String(d.spec || ""),
+            cardId: String(d.cardId || ""),
+            portName: String(d.portName || ""),
+            activePort: String(d.activePort || ""),
+            activeProfile: String(d.activeProfile || ""),
+            switchProfile: String(d.switchProfile || ""),
+            isEasyEffects: !!d.isEasyEffects
+        }
     }
 
-    function setDefaultSink(id) {
-        if (!id)
-            return
-        root.defaultSink = id
-        root.sinks = root.sinks.map(d => Object.assign({}, d, { active: d.id === id }))
-        Quickshell.execDetached(["bash", root.script, "set_default_sink", id])
-        refreshSoon.restart()
+    function _reconcileModel(model, items, kind) {
+        const list = Array.isArray(items) ? items : []
+        let sameOrder = (model.count === list.length)
+        if (sameOrder) {
+            for (let i = 0; i < list.length; i++) {
+                if (model.get(i).key !== String(list[i].key || "")) {
+                    sameOrder = false
+                    break
+                }
+            }
+        }
+        if (sameOrder) {
+            const fields = [
+                "deviceId", "label", "icon", "online", "active", "unplugged",
+                "volume", "muted", "nodeState", "spec", "cardId", "portName",
+                "activePort", "activeProfile", "switchProfile", "isEasyEffects"
+            ]
+            for (let i = 0; i < list.length; i++) {
+                const row = root._toRow(list[i])
+                const cur = model.get(i)
+                const isDraggingThis = (root.draggingKind === kind && root.draggingKey === row.key)
+                for (let f = 0; f < fields.length; f++) {
+                    const k = fields[f]
+                    if (k === "volume" && isDraggingThis)
+                        continue
+                    if (cur[k] !== row[k])
+                        model.setProperty(i, k, row[k])
+                }
+            }
+        } else {
+            model.clear()
+            for (let i = 0; i < list.length; i++)
+                model.append(root._toRow(list[i]))
+        }
     }
 
-    function setDefaultSource(id) {
-        if (!id)
-            return
-        root.defaultSource = id
-        root.sources = root.sources.map(d => Object.assign({}, d, { active: d.id === id }))
-        Quickshell.execDetached(["bash", root.script, "set_default_source", id])
-        refreshSoon.restart()
+    function beginDrag(kind, key, deviceId) {
+        root.draggingKind = kind
+        root.draggingKey = key
+        if ((kind === "sink" && deviceId !== "" && deviceId === root.liveSinkName)
+                || (kind === "source" && deviceId !== "" && deviceId === root.liveSourceName)) {
+            OSDSource.continuousDrag = true
+        }
     }
 
-    function setVolume(kind, id, pct) {
+    function endDrag(kind, key) {
+        if (root.draggingKind === kind && root.draggingKey === key) {
+            root.draggingKind = ""
+            root.draggingKey = ""
+            OSDSource.continuousDrag = false
+        }
+    }
+
+    function activateDevice(kind, cardId, switchProfile, portName, deviceId) {
+        root.activating = true
+        const sub = kind === "source" ? "activate_input" : "activate_output"
+        activateProc.exec([
+            "bash", root.script, sub,
+            String(cardId || ""),
+            String(switchProfile || ""),
+            String(portName || ""),
+            String(deviceId || "")
+        ])
+    }
+
+    function setVolume(kind, key, deviceId, pct) {
         const v = Math.max(0, Math.min(150, Math.round(pct)))
+        root._setModelProp(kind, key, "volume", v)
+
+        // Default sink / source: write directly to native PipeWire (same object
+        // OSDSource reads) for instant 60 FPS lockstep with OSDPopup and zero lag.
+        if (kind === "sink" && root.sinkAudio && deviceId !== "" && deviceId === root.liveSinkName) {
+            root.sinkAudio.volume = v / 100.0
+            return
+        }
+        if (kind === "source" && root.sourceAudio && deviceId !== "" && deviceId === root.liveSourceName) {
+            root.sourceAudio.volume = v / 100.0
+            return
+        }
+
+        if (!deviceId)
+            return
         root._pendingVolKind = kind
-        root._pendingVolId = id
+        root._pendingVolId = deviceId
         root._pendingVolPct = v
-        if (root.draggingKind !== kind || root.draggingId !== id)
-            root._patchList(kind, id, { volume: v })
         volDebounce.restart()
     }
 
-    function toggleMute(kind, id, currentlyMuted) {
+    function toggleMute(kind, key, deviceId, currentlyMuted) {
         const next = !currentlyMuted
-        root._patchList(kind, id, { muted: next })
+        root._setModelProp(kind, key, "muted", next)
+
+        if (kind === "sink" && root.sinkAudio && deviceId !== "" && deviceId === root.liveSinkName) {
+            root.sinkAudio.muted = next
+            return
+        }
+        if (kind === "source" && root.sourceAudio && deviceId !== "" && deviceId === root.liveSourceName) {
+            root.sourceAudio.muted = next
+            return
+        }
+        if (!deviceId)
+            return
         Quickshell.execDetached(["bash", root.script,
             kind === "source" ? "set_source_mute" : "set_sink_mute",
-            id, next ? "1" : "0"])
-        refreshSoon.restart()
-    }
-
-    function setPort(kind, id, portName) {
-        if (!id || !portName)
-            return
-        root._patchList(kind, id, { activePort: portName })
-        Quickshell.execDetached(["bash", root.script,
-            kind === "source" ? "set_source_port" : "set_sink_port",
-            id, portName])
-        refreshSoon.restart()
+            deviceId, next ? "1" : "0"])
     }
 
     function setCardProfile(cardId, profileName) {
@@ -186,8 +310,9 @@ Singleton {
         root.micTestSourceId = sourceId
         root.micTestPhase = "recording"
         const args = ["bash", root.script, "mic_loopback_test", sourceId]
-        if (root.defaultSink !== "")
-            args.push(root.defaultSink)
+        const targetSink = root.liveSinkName || root.defaultSink
+        if (targetSink !== "")
+            args.push(targetSink)
         micTestProc.exec(args)
     }
 
@@ -198,9 +323,19 @@ Singleton {
         root.micTestPhase = ""
     }
 
+    // Keep default sink/source model highlight fresh if changed externally.
+    onLiveSinkNameChanged: {
+        if (root.active && !root.activating)
+            refreshSoon.restart()
+    }
+    onLiveSourceNameChanged: {
+        if (root.active && !root.activating)
+            refreshSoon.restart()
+    }
+
     Timer {
         id: volDebounce
-        interval: 60
+        interval: 45
         onTriggered: {
             if (!root._pendingVolId)
                 return
@@ -212,22 +347,35 @@ Singleton {
 
     Timer {
         id: refreshSoon
-        interval: 220
-        onTriggered: if (root.active) root.refresh()
+        interval: 260
+        onTriggered: if (root.active && root.draggingKey === "") root.refresh()
     }
 
-    // Event-driven updates while the Sound card is open.
+    // Event-driven updates for device/profile hotplug while the Sound card is open.
     Process {
         id: subscribeProc
         running: root.active
         command: ["setpriv", "--pdeathsig", "TERM", "pactl", "subscribe"]
         stdout: SplitParser {
             onRead: line => {
-                if (line.indexOf("sink") >= 0 || line.indexOf("source") >= 0 || line.indexOf("card") >= 0 || line.indexOf("server") >= 0) {
-                    if (root.draggingId === "")
-                        refreshSoon.restart()
+                if (root.draggingKey !== "" || root.activating)
+                    return
+                if (line.indexOf("card") >= 0 || line.indexOf("server") >= 0
+                        || line.indexOf("'new' on sink") >= 0 || line.indexOf("'remove' on sink") >= 0
+                        || line.indexOf("'new' on source") >= 0 || line.indexOf("'remove' on source") >= 0
+                        || line.indexOf("'change' on sink #") >= 0 || line.indexOf("'change' on source #") >= 0) {
+                    refreshSoon.restart()
                 }
             }
+        }
+    }
+
+    Process {
+        id: activateProc
+        onExited: {
+            root.activating = false
+            if (root.active)
+                root.refresh()
         }
     }
 
@@ -240,10 +388,18 @@ Singleton {
                     const data = JSON.parse(text.trim() || "{}")
                     root.defaultSink = data.defaultSink || ""
                     root.defaultSource = data.defaultSource || ""
-                    if (root.draggingKind !== "sink")
-                        root.sinks = Array.isArray(data.sinks) ? data.sinks : []
-                    if (root.draggingKind !== "source")
-                        root.sources = Array.isArray(data.sources) ? data.sources : []
+                    const sinksArr = Array.isArray(data.sinks) ? data.sinks : []
+                    const sourcesArr = Array.isArray(data.sources) ? data.sources : []
+
+                    const profMap = {}
+                    for (let i = 0; i < sinksArr.length; i++)
+                        profMap[String(sinksArr[i].key || "")] = Array.isArray(sinksArr[i].profiles) ? sinksArr[i].profiles : []
+                    for (let i = 0; i < sourcesArr.length; i++)
+                        profMap[String(sourcesArr[i].key || "")] = Array.isArray(sourcesArr[i].profiles) ? sourcesArr[i].profiles : []
+                    root.profilesByKey = profMap
+
+                    root._reconcileModel(sinksListModel, sinksArr, "sink")
+                    root._reconcileModel(sourcesListModel, sourcesArr, "source")
                 } catch (e) {
                 }
             }
@@ -264,8 +420,10 @@ Singleton {
         stdout: SplitParser {
             onRead: line => {
                 const v = parseInt(line.trim(), 10)
-                if (!isNaN(v))
+                if (!isNaN(v)) {
                     root.micLevel = Math.max(0, Math.min(100, v))
+                    PanelActivity.touch()
+                }
             }
         }
         onExited: {

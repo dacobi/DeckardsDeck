@@ -123,6 +123,7 @@ Variants {
                     : OSDSource.kind === "gamma" ? OSDSource.gamma
                     : OSDSource.speakerVolume
                 muted: OSDSource.kind === "mic" ? OSDSource.micMuted : OSDSource.speakerMuted
+                smooth: OSDSource.continuousDrag
 
                 opacity: win.revealed
                 // Grows out of the edge the bar is on (and goes back into it),

@@ -158,36 +158,44 @@ test("equalizer.sh disabled guard prevents easyeffects calls; set_enabled true/f
 });
 
 // =========================================================================
-// 2. audio-control.sh: snapshot, volume/port/profile, output & mic tests
+// 2. audio-control.sh: GNOME-parity card-port snapshot, activate, controls, mic meter
 // =========================================================================
-test("audio-control.sh snapshot parses pactl JSON, excludes monitors, tags EasyEffects, attaches card profiles", () => {
+test("audio-control.sh snapshot enumerates GNOME-parity card ports with friendly names, hides unplugged by default", () => {
     const t = makeTempEnv();
     try {
         const fakeSinks = [
             {
-                index: 51,
-                name: "alsa_output.pci-0000_0b_00.4.analog-stereo",
-                description: "Starship/Matisse Analog Stereo",
+                index: 60,
+                name: "alsa_output.pci-0000_0b_00.4.iec958-stereo",
+                description: "Starship/Matisse HD Audio Controller Digital Stereo (IEC958)",
                 state: "RUNNING",
                 mute: false,
-                card: 44,
                 volume: { "front-left": { value_percent: "78%" }, "front-right": { value_percent: "78%" } },
                 sample_specification: "s32le 2ch 48000Hz",
                 channel_map: "front-left,front-right",
-                active_port: "analog-output-headphones",
-                ports: [
-                    { name: "analog-output-lineout", description: "Line Out", availability: "not available" },
-                    { name: "analog-output-headphones", description: "Headphones", availability: "available" },
-                ],
-                properties: { "device.description": "Analog Stereo" },
+                active_port: "iec958-stereo-output",
+                ports: [{ name: "iec958-stereo-output", description: "Digital Output (S/PDIF)", availability: "availability unknown" }],
+                properties: { "device.id": "50" },
             },
             {
-                index: 52,
+                index: 2737,
+                name: "alsa_output.pci-0000_09_00.1.hdmi-surround71",
+                description: "GA102 High Definition Audio Controller Digital Surround 7.1 (HDMI) [LG TV]",
+                state: "IDLE",
+                mute: false,
+                volume: { "front-left": { value_percent: "100%" } },
+                sample_specification: "s32le 8ch 48000Hz",
+                channel_map: "front-left,front-right",
+                active_port: "hdmi-output-0",
+                ports: [{ name: "hdmi-output-0", description: "HDMI / DisplayPort", availability: "available" }],
+                properties: { "device.id": "49" },
+            },
+            {
+                index: 99,
                 name: "easyeffects_sink",
                 description: "Easy Effects Sink",
                 state: "IDLE",
                 mute: false,
-                card: -1,
                 volume: { "front-left": { value_percent: "100%" } },
                 sample_specification: "float32le 2ch 48000Hz",
                 channel_map: "front-left,front-right",
@@ -198,42 +206,74 @@ test("audio-control.sh snapshot parses pactl JSON, excludes monitors, tags EasyE
         ];
         const fakeSources = [
             {
-                index: 61,
-                name: "alsa_output.pci-0000_0b_00.4.analog-stereo.monitor",
-                description: "Monitor of Analog Stereo",
+                index: 60,
+                name: "alsa_output.pci-0000_0b_00.4.iec958-stereo.monitor",
+                description: "Monitor of S/PDIF",
                 state: "IDLE",
                 mute: false,
-                card: 44,
                 volume: { "front-left": { value_percent: "100%" } },
                 sample_specification: "s32le 2ch 48000Hz",
-                channel_map: "front-left,front-right",
                 ports: [],
-                properties: { "device.class": "monitor" },
+                properties: { "device.id": "50" },
             },
             {
-                index: 62,
-                name: "alsa_input.usb-Blue_Microphones-00.mono-fallback",
-                description: "Blue Yeti Stereo Microphone",
+                index: 58,
+                name: "alsa_input.usb-Sony-00.Direct__Direct__source",
+                description: "DualSense Direct",
                 state: "IDLE",
                 mute: false,
-                card: 45,
                 volume: { mono: { value_percent: "85%" } },
                 sample_specification: "s16le 1ch 48000Hz",
-                channel_map: "mono",
-                active_port: "analog-input-mic",
-                ports: [{ name: "analog-input-mic", description: "Microphone", availability: "available" }],
-                properties: { "device.class": "sound" },
+                active_port: "[In] Direct",
+                ports: [{ name: "[In] Direct", description: "Direct DualSense Wireless Controller", availability: "availability unknown" }],
+                properties: { "device.id": "48" },
             },
         ];
         const fakeCards = [
             {
-                index: 44,
-                name: "alsa_card.pci-0000_0b_00.4",
-                active_profile: "output:analog-stereo",
+                index: 48,
+                name: "alsa_card.usb-Sony-00",
+                active_profile: "Direct",
+                properties: { "device.description": "DualSense wireless controller (PS5)" },
                 profiles: {
-                    "output:analog-stereo": { description: "Analog Stereo Output", sinks: 1, sources: 0, priority: 6500, available: true },
-                    "output:iec958-stereo": { description: "Digital Stereo (IEC958) Output", sinks: 1, sources: 0, priority: 5500, available: true },
+                    "Direct": { description: "Direct", sinks: 1, sources: 1, priority: 2000, available: true },
+                    "Default (Mic, Speaker)": { description: "Default (Mic, Speaker)", sinks: 1, sources: 1, priority: 200, available: true },
+                },
+                ports: {
+                    "[Out] Speaker": { description: "Internal Mono Speaker", type: "Speaker", availability: "availability unknown", profiles: ["Default (Mic, Speaker)"] },
+                    "[In] Mic": { description: "Internal Microphone", type: "Mic", availability: "availability unknown", profiles: ["Default (Mic, Speaker)"] },
+                    "[In] Direct": { description: "Direct DualSense Wireless Controller", type: "Unknown", availability: "availability unknown", profiles: ["Direct"] },
+                },
+            },
+            {
+                index: 49,
+                name: "alsa_card.pci-0000_09_00.1",
+                active_profile: "output:hdmi-surround71",
+                properties: { "device.description": "GA102 High Definition Audio Controller" },
+                profiles: {
+                    "output:hdmi-stereo": { description: "HDMI Stereo", sinks: 1, sources: 0, priority: 5900, available: true },
+                    "output:hdmi-surround71": { description: "HDMI 7.1", sinks: 1, sources: 0, priority: 5800, available: true },
+                    "output:hdmi-stereo-extra1": { description: "HDMI 2 Stereo", sinks: 1, sources: 0, priority: 5700, available: true },
                     "off": { description: "Off", sinks: 0, sources: 0, priority: 0, available: true },
+                },
+                ports: {
+                    "hdmi-output-0": { description: "HDMI / DisplayPort", type: "HDMI", availability: "available", properties: { "device.product.name": "LG TV" }, profiles: ["output:hdmi-stereo", "output:hdmi-surround71"] },
+                    "hdmi-output-1": { description: "HDMI / DisplayPort 2", type: "HDMI", availability: "available", properties: { "device.product.name": "ROG PG278QR" }, profiles: ["output:hdmi-stereo-extra1"] },
+                    "hdmi-output-3": { description: "HDMI / DisplayPort 4", type: "HDMI", availability: "not available", profiles: ["output:hdmi-stereo"] },
+                },
+            },
+            {
+                index: 50,
+                name: "alsa_card.pci-0000_0b_00.4",
+                active_profile: "output:iec958-stereo",
+                properties: { "device.description": "Starship/Matisse HD Audio Controller" },
+                profiles: {
+                    "output:iec958-stereo": { description: "Digital Stereo (IEC958)", sinks: 1, sources: 0, priority: 5500, available: true },
+                    "output:analog-stereo": { description: "Analog Stereo", sinks: 1, sources: 0, priority: 6500, available: true },
+                },
+                ports: {
+                    "iec958-stereo-output": { description: "Digital Output (S/PDIF)", type: "SPDIF", availability: "availability unknown", profiles: ["output:iec958-stereo"] },
+                    "analog-output-headphones": { description: "Headphones", type: "Headphones", availability: "not available", profiles: ["output:analog-stereo"] },
                 },
             },
         ];
@@ -243,8 +283,8 @@ test("audio-control.sh snapshot parses pactl JSON, excludes monitors, tags EasyE
 
         writeStub(t.bin, "pactl", `
 case "$*" in
-  "get-default-sink") echo "alsa_output.pci-0000_0b_00.4.analog-stereo" ;;
-  "get-default-source") echo "alsa_input.usb-Blue_Microphones-00.mono-fallback" ;;
+  "get-default-sink") echo "alsa_output.pci-0000_0b_00.4.iec958-stereo" ;;
+  "get-default-source") echo "alsa_input.usb-Sony-00.Direct__Direct__source" ;;
   "-f json list sinks") cat "${t.root}/sinks.json" ;;
   "-f json list sources") cat "${t.root}/sources.json" ;;
   "-f json list cards") cat "${t.root}/cards.json" ;;
@@ -254,24 +294,52 @@ esac
 
         const out = execFileSync("bash", [AUDIO_SH, "snapshot"], { env: t.env, encoding: "utf8" });
         const snap = JSON.parse(out);
-        assert.strictEqual(snap.defaultSink, "alsa_output.pci-0000_0b_00.4.analog-stereo");
-        assert.strictEqual(snap.defaultSource, "alsa_input.usb-Blue_Microphones-00.mono-fallback");
-        assert.strictEqual(snap.sinks.length, 2);
-        assert.strictEqual(snap.sinks[0].active, true);
-        assert.strictEqual(snap.sinks[0].volume, 78);
-        assert.strictEqual(snap.sinks[0].ports.length, 2);
-        assert.strictEqual(snap.sinks[0].profiles.length, 2);
-        assert.strictEqual(snap.sinks[0].cardId, "alsa_card.pci-0000_0b_00.4");
-        assert.strictEqual(snap.sinks[1].isEasyEffects, true);
+        assert.strictEqual(snap.defaultSink, "alsa_output.pci-0000_0b_00.4.iec958-stereo");
 
-        // Monitor source must be filtered out
-        assert.strictEqual(snap.sources.length, 1);
-        assert.strictEqual(snap.sources[0].id, "alsa_input.usb-Blue_Microphones-00.mono-fallback");
+        // 4 available hardware ports (S/PDIF, HDMI 1, HDMI 2, DualSense Speaker) + 1 EasyEffects virtual sink = 5
+        assert.strictEqual(snap.sinks.length, 5);
+        assert.strictEqual(snap.sinks[0].active, true);
+        assert.strictEqual(snap.sinks[0].online, true);
+        assert.strictEqual(snap.sinks[0].volume, 78);
+        assert.ok(snap.sinks[0].label.includes("Digital Output (S/PDIF)"));
+        assert.ok(snap.sinks[0].label.includes("Starship/Matisse"));
+
+        const hdmi1 = snap.sinks.find(s => s.portName === "hdmi-output-0");
+        assert.ok(hdmi1 && hdmi1.online && hdmi1.label.includes("LG TV") && hdmi1.profiles.length === 2);
+
+        const hdmi2 = snap.sinks.find(s => s.portName === "hdmi-output-1");
+        assert.ok(hdmi2 && !hdmi2.online && hdmi2.label.includes("ROG PG278QR"));
+        assert.strictEqual(hdmi2.switchProfile, "output:hdmi-stereo-extra1");
+
+        const ee = snap.sinks.find(s => s.isEasyEffects);
+        assert.ok(ee && ee.label === "Easy Effects Sink");
+
+        // Unplugged ports hidden by default, shown with --all
+        assert.ok(!snap.sinks.some(s => s.portName === "analog-output-headphones"));
+        const snapAll = JSON.parse(execFileSync("bash", [AUDIO_SH, "snapshot", "--all"], { env: t.env, encoding: "utf8" }));
+        assert.ok(snapAll.sinks.some(s => s.portName === "analog-output-headphones" && s.unplugged));
+
+        // Inputs: Direct (online default) + Internal Microphone (inactive profile); monitor excluded
+        assert.strictEqual(snap.sources.length, 2);
         assert.strictEqual(snap.sources[0].active, true);
         assert.strictEqual(snap.sources[0].volume, 85);
+        assert.strictEqual(snap.sources[1].online, false);
+        assert.strictEqual(snap.sources[1].switchProfile, "Default (Mic, Speaker)");
+
+        // activate_output switches card profile for inactive port and sets default sink
+        execFileSync("bash", [AUDIO_SH, "activate_output", "alsa_card.pci-0000_09_00.1", "output:hdmi-stereo-extra1", "hdmi-output-1", ""], { env: t.env });
+        const log = fs.readFileSync(t.log, "utf8");
+        assert.ok(log.includes("pactl set-card-profile alsa_card.pci-0000_09_00.1 output:hdmi-stereo-extra1"));
     } finally {
         t.cleanup();
     }
+});
+
+test("audio-control.sh mic_meter uses low-latency parecord flags and unbuffered os.read", () => {
+    const src = fs.readFileSync(AUDIO_SH, "utf8");
+    assert.ok(src.includes("--latency-msec=25"), "mic_meter must set --latency-msec=25");
+    assert.ok(src.includes("--process-time-msec=20"), "mic_meter must set --process-time-msec=20");
+    assert.ok(src.includes("os.read(fd, 640)"), "mic_meter must use unbuffered os.read");
 });
 
 test("audio-control.sh routes volume, port, profile, output channel test, and mic loopback test", () => {
@@ -356,6 +424,30 @@ test("Gameboy EQ removed and turntable / IPC entry points route to Settings -> H
     const face = fs.readFileSync(path.join(SEKAIPOP, "modules/sekai/settings/SettingsFace.qml"), "utf8");
     assert.ok(face.includes("Windows, workspaces, input and sound"));
     assert.ok(face.includes("function openSection("));
+});
+
+test("AudioService, OSD, and SoundDevicesPanel wire live PipeWire sync, ListModel, and GPU VU bar", () => {
+    const audioSvc = fs.readFileSync(path.join(SEKAIPOP, "services/AudioService.qml"), "utf8");
+    assert.ok(audioSvc.includes("import Quickshell.Services.Pipewire"));
+    assert.ok(audioSvc.includes("Pipewire.defaultAudioSink"));
+    assert.ok(audioSvc.includes("ListModel { id: sinksListModel }"));
+    assert.ok(audioSvc.includes("OSDSource.continuousDrag"));
+    assert.ok(audioSvc.includes("PanelActivity.touch()"));
+
+    const osdSrc = fs.readFileSync(path.join(SEKAIPOP, "services/OSDSource.qml"), "utf8");
+    assert.ok(osdSrc.includes("property bool continuousDrag: false"));
+
+    const osdPopup = fs.readFileSync(path.join(SEKAIPOP, "modules/sekai/onScreenDisplay/OSDPopup.qml"), "utf8");
+    assert.ok(osdPopup.includes("smooth: OSDSource.continuousDrag"));
+
+    const osdInd = fs.readFileSync(path.join(SEKAIPOP, "modules/sekai/onScreenDisplay/OSDIndicator.qml"), "utf8");
+    assert.ok(osdInd.includes("property bool smooth: false"));
+
+    const panel = fs.readFileSync(path.join(SEKAIPOP, "modules/sekai/settings/SoundDevicesPanel.qml"), "utf8");
+    assert.ok(panel.includes("AudioService.sinksModel"));
+    assert.ok(panel.includes("AudioService.liveSinkVolume"));
+    assert.ok(panel.includes("readonly property int segCount: 28"));
+    assert.ok(!panel.includes("CyberStripe"), "VU meter should use GPU-native Rectangle segments instead of Canvas");
 });
 
 test("install.sh seeds default EasyEffects preset and execs.lua no longer unconditionally autostart EasyEffects", () => {

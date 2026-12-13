@@ -39,6 +39,9 @@ Pill {
     property string kind: "volume"   // "volume" | "mic" | "brightness" | "gamma"
     property real value: 0           // 0-100 (volume can be pushed past 100)
     property bool muted: false
+    // True while an external slider is dragging continuously: track value
+    // smoothly on every frame without re-triggering hop/bump bounce animations.
+    property bool smooth: false
 
     readonly property string iconName: {
         if (kind === "brightness")
@@ -123,6 +126,8 @@ Pill {
     }
 
     onValueChanged: {
+        if (root.smooth)
+            return
         root.bump = true
         bumpRelease.restart()
         numberHop.restart()
@@ -336,9 +341,11 @@ Pill {
                         borderWidth: 2
                         opacity: seg.f > 0 ? (root.showsMuted ? 0.5 : 1) : 0
                         Behavior on opacity {
+                            enabled: !root.smooth
                             NumberAnimation { duration: 140 }
                         }
                         Behavior on width {
+                            enabled: !root.smooth
                             NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
                         }
                     }
