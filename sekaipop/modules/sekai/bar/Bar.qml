@@ -6,7 +6,6 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.sekai.editMode
-import qs.modules.sekai.equalizer
 import qs.modules.sekai.mediaControls
 
 // One of the files that talk to the system (the others: MediaSource.qml
@@ -91,25 +90,7 @@ PanelWindow {
     // The bottom and right edges therefore keep the screen-sized window (see EditMode.qml's
     // header: the same reason the bar and the dock never resized before this).
     readonly property bool growsFromOrigin: win.barPosition === "top" || win.barPosition === "left"
-    // The equalizer opens in the middle of the screen, far from the strip: a popup's
-    // anchor point has to lie inside its parent window, so while that card is up (and
-    // for a moment after it has shrunk away) the window is the whole screen, as when
-    // `bar.compactWindow` is off. The mask still lets only the strip take input.
-    property bool eqWindowFull: false
-    onEqPopupOpenChanged: {
-        if (win.eqPopupOpen) {
-            eqFullHold.stop()
-            win.eqWindowFull = true
-        } else {
-            eqFullHold.restart()
-        }
-    }
-    Timer {
-        id: eqFullHold
-        interval: 700
-        onTriggered: win.eqWindowFull = false
-    }
-    readonly property bool compactWindow: SettingsService.flag("bar.compactWindow") && !win.editing && win.growsFromOrigin && !win.eqWindowFull
+    readonly property bool compactWindow: SettingsService.flag("bar.compactWindow") && !win.editing && win.growsFromOrigin
     // (Only the popups' anchor points and the hover tags' anchor boxes sit past the strip, and
     // those are separate popup windows now, so a few pixels is enough. Smaller = less for
     // Hyprland to composite; if a popup ever looks mis-placed, raise the 8.)
@@ -124,10 +105,10 @@ PanelWindow {
     : win.stripSize) : 0
     // Auto would reserve the whole window: spell out the strip.
     exclusionMode: ExclusionMode.Normal
-    // The equalizer card and plugin popups have text fields. A popup only gets the
-    // keyboard through its parent layer surface, which by default takes none: ask
-    // for it while one of those cards is open (and only then).
-    WlrLayershell.keyboardFocus: (win.eqPopupOpen || win.pluginPopup !== "")
+    // Plugin popups may have text fields. A popup only gets the keyboard through
+    // its parent layer surface, which by default takes none: ask for it while
+    // a plugin popup is open (and only then).
+    WlrLayershell.keyboardFocus: (win.pluginPopup !== "")
         ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     // Transparent style: the pills sit straight on the wallpaper, so the space
     // under (or beside) them should be small. Two things are taken off what the
@@ -200,7 +181,7 @@ PanelWindow {
     property bool hoverWin: false
     readonly property bool popupOpen: win.trayOpen || trayPopups.showing || win.batteryPopupOpen
         || win.utilPopupOpen || win.resourcePopupOpen || win.calendarPopupOpen || win.weatherPopupOpen
-        || win.mediaPopupOpen || win.eqPopupOpen || win.discordPopupOpen || win.pluginPopup !== ""
+        || win.mediaPopupOpen || win.discordPopupOpen || win.pluginPopup !== ""
     readonly property bool revealed: !win.autoHide || win.editing || win.hoverWin || win.popupOpen
         || hideGrace.running || peekHold.running
     // How deep the line on the edge is, real pixels.
@@ -256,7 +237,6 @@ PanelWindow {
                 win.calendarPopupOpen = false
                 win.weatherPopupOpen = false
                 win.mediaPopupOpen = false
-                win.eqPopupOpen = false
                 win.discordPopupOpen = false
                 win.pluginPopup = ""
         }
@@ -275,7 +255,6 @@ PanelWindow {
                 win.calendarPopupOpen = false
                 win.weatherPopupOpen = false
                 win.mediaPopupOpen = false
-                win.eqPopupOpen = false
                 win.discordPopupOpen = false
                 win.pluginPopup = ""
         }
@@ -391,7 +370,6 @@ PanelWindow {
     property bool calendarPopupOpen: false
     property bool weatherPopupOpen: false
     property bool mediaPopupOpen: false
-    property bool eqPopupOpen: false
     property bool discordPopupOpen: false
     // The utility keys' flyout (UtilPopup.qml), for a short standing bar.
     property bool utilPopupOpen: false
@@ -409,7 +387,6 @@ PanelWindow {
         if (!e || !e.st.plugin.files.popup)
             return
         const opening = win.pluginPopup !== key
-        eqPopupOpen = false
         mediaPopupOpen = false
         discordPopupOpen = false
         batteryPopupOpen = false
@@ -441,11 +418,6 @@ PanelWindow {
     }
 
     function toggleMediaPopup() {
-        if (eqPopupOpen) {
-            EqualizerService.discardIfPending()
-            eqPopupOpen = false
-            return
-        }
         batteryPopupOpen = false
         utilPopupOpen = false
         resourcePopupOpen = false
@@ -456,44 +428,8 @@ PanelWindow {
         mediaPopupOpen = !mediaPopupOpen
     }
 
-    // The equalizer card (EqualizerPopup.qml) takes the media panel's place under
-    // the same pill: the turntable's EQ key opens it, its album key goes back.
-    function openEqPopup() {
-        batteryPopupOpen = false
-        utilPopupOpen = false
-        resourcePopupOpen = false
-        calendarPopupOpen = false
-        weatherPopupOpen = false
-        discordPopupOpen = false
-        mediaPopupOpen = false
-        pluginPopup = ""
-        eqPopupOpen = true
-    }
-
-    function backToTurntable() {
-        eqPopupOpen = false
-        mediaPopupOpen = true
-    }
-
-    // `qs -c sekaipop ipc call eq open`: on the focused monitor's bar only.
-    Connections {
-        target: EqualizerService
-        function onOpenRequested() {
-            const name = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
-            if (win.screen === null || (name !== "" && win.screen.name !== name))
-                return
-                if (win.eqPopupOpen) {
-                    EqualizerService.discardIfPending()
-                    win.eqPopupOpen = false
-                } else {
-                    win.openEqPopup()
-                }
-        }
-    }
-
     // The Discord panel under the Discord pill (only while you are in a call).
     function toggleDiscordPopup() {
-        eqPopupOpen = false
         mediaPopupOpen = false
         batteryPopupOpen = false
         utilPopupOpen = false
@@ -514,7 +450,6 @@ PanelWindow {
     }
 
     function toggleBatteryPopup() {
-        eqPopupOpen = false
         mediaPopupOpen = false
         discordPopupOpen = false
         resourcePopupOpen = false
@@ -525,7 +460,6 @@ PanelWindow {
         batteryPopupOpen = !batteryPopupOpen
     }
     function toggleResourcePopup() {
-        eqPopupOpen = false
         mediaPopupOpen = false
         discordPopupOpen = false
         batteryPopupOpen = false
@@ -536,7 +470,6 @@ PanelWindow {
         resourcePopupOpen = !resourcePopupOpen
     }
     function toggleCalendarPopup() {
-        eqPopupOpen = false
         mediaPopupOpen = false
         discordPopupOpen = false
         batteryPopupOpen = false
@@ -547,7 +480,6 @@ PanelWindow {
         calendarPopupOpen = !calendarPopupOpen
     }
     function toggleWeatherPopup() {
-        eqPopupOpen = false
         mediaPopupOpen = false
         discordPopupOpen = false
         batteryPopupOpen = false
@@ -559,7 +491,6 @@ PanelWindow {
     }
     // The tools key of a short standing bar (Status_Bar `utilFlyout`).
     function toggleUtilPopup() {
-        eqPopupOpen = false
         mediaPopupOpen = false
         discordPopupOpen = false
         batteryPopupOpen = false
@@ -589,31 +520,10 @@ PanelWindow {
             anchorItem: statusBar.mediaToggle
             source: mediaSource
             onCloseRequested: win.mediaPopupOpen = false
-            onEqRequested: win.openEqPopup()
-        }
-    }
-
-    // The equalizer card: a record with ten pegs round it. Built the first time
-    // it is asked for, then kept.
-    LazyLoader {
-        id: eqPopupLazy
-        property bool want: win.eqPopupOpen
-        property bool seen: false
-        onWantChanged: if (want) seen = true
-        active: seen
-
-        EqualizerPopup {
-            property bool ready: false
-            Component.onCompleted: Qt.callLater(() => ready = true)
-            open: eqPopupLazy.want && ready
-            parentWindow: win
-            anchorItem: statusBar.mediaToggle
-            source: mediaSource
-            onCloseRequested: {
-                EqualizerService.discardIfPending()
-                win.eqPopupOpen = false
+            onEqRequested: {
+                win.mediaPopupOpen = false
+                win.quickPanel.openSettingsAt(win.screen, "hyprland", "Sound")
             }
-            onTurntableRequested: win.backToTurntable()
         }
     }
 

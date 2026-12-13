@@ -11,6 +11,11 @@ import qs.modules.common
 SettingsPage {
     id: page
 
+    onVisibleChanged: {
+        if (!visible)
+            EqualizerService.discardIfPending()
+    }
+
     readonly property string linkLine: "pcall(require, \"sekaipop_overrides\")"
 
     function setInt(path, v) { HyprlandSettings.set(path, "int", Math.round(v)) }
@@ -956,6 +961,31 @@ SettingsPage {
             label: "Keys wake screen"
             checked: HyprlandSettings.bool("misc.key_press_enables_dpms")
             onToggled: page.flip("misc.key_press_enables_dpms")
+        }
+    }
+
+    SectionCard {
+        id: soundCard
+        title: "Sound"
+        icon: "volume_up"
+
+        SoundDevicesPanel {
+            width: soundCard.innerWidth
+            active: page.visible
+        }
+
+        Rectangle {
+            width: soundCard.innerWidth
+            height: 2
+            radius: 1
+            color: page.mt.settingsEdgy
+                ? Qt.rgba(page.mt.accentCyan.r, page.mt.accentCyan.g, page.mt.accentCyan.b, 0.28)
+                : page.mt.pSurfaceDivider
+        }
+
+        SoundEqPanel {
+            width: soundCard.innerWidth
+            active: page.visible
         }
     }
 

@@ -22,6 +22,6 @@ hl.on("hyprland.start", function()
     -- Idle: dim/lock/sleep (the lock itself is the shell's: see hypridle.conf)
     hl.exec_cmd("hypridle")
 
-    -- Audio effects service: the shell's Equalizer loads presets into it (`easyeffects -l`)
-    hl.exec_cmd("easyeffects --hide-window --service-mode")
+    -- Audio effects (EasyEffects): managed on-demand by EqualizerService
+    -- (Settings -> Hyprland -> Sound -> Equalizer, Off by default)
 end)

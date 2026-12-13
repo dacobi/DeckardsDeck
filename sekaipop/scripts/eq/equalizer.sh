@@ -11,6 +11,10 @@
 # through `easyeffects -l`.
 #
 # Usage:
+#   equalizer.sh <state_dir> get_enabled           (prints true or false; defaults to false)
+#   equalizer.sh <state_dir> set_enabled <bool>    (starts+loads EasyEffects on true, stops it on false)
+#   equalizer.sh <state_dir> init_default          (seeds default 'deckards-deck' EasyEffects preset
+#                                                    and eq_enabled=false without starting EasyEffects)
 #   equalizer.sh <state_dir> get
 #   equalizer.sh <state_dir> set_band <1-10> <gainDb>
 #   equalizer.sh <state_dir> set_preamp <gainDb>   (master gain, independent of the curve/preset)
@@ -37,11 +41,19 @@
 #                                                     far fewer tracks than artists get tagged -
 #                                                     the QML side treats that as "no opinion" and
 #                                                     falls back to genre_tags rather than erroring)
+#   equalizer.sh <state_dir> get_enabled           (prints true or false; defaults to false)
+#   equalizer.sh <state_dir> set_enabled <bool>    (starts+loads EasyEffects on true, stops it on false)
+#   equalizer.sh <state_dir> init_default          (seeds default 'deckards-deck' EasyEffects preset
+#                                                    and eq_enabled=false without starting EasyEffects)
 #   equalizer.sh <state_dir> get_lastfm_key        (prints the saved key, or nothing)
 #   equalizer.sh <state_dir> set_lastfm_key <key>  (writes it; empty arg clears it)
 #   equalizer.sh <state_dir> list_presets           (JSON array of EasyEffects preset names
 #                                                     actually saved in PRESET_DIR, so the UI
 #                                                     can offer a picker instead of guessing)
+#   equalizer.sh <state_dir> get_enabled           (prints true or false; defaults to false)
+#   equalizer.sh <state_dir> set_enabled <bool>    (starts+loads EasyEffects on true, stops it on false)
+#   equalizer.sh <state_dir> init_default          (seeds default 'deckards-deck' EasyEffects preset
+#                                                    and eq_enabled=false without starting EasyEffects)
 #   equalizer.sh <state_dir> get_active_preset      (name of the preset the equalizer merges into)
 #   equalizer.sh <state_dir> set_active_preset <n>  (switch which preset it merges into)
 #   equalizer.sh <state_dir> create_preset <n>      (make a brand-new preset from scratch and
@@ -87,6 +99,7 @@ else
 fi
 
 CUSTOM_PRESETS_FILE="$STATE_DIR/custom_presets.json"
+ENABLED_FILE="$STATE_DIR/eq_enabled"
 AUTO_FILE="$STATE_DIR/auto_eq_enabled"
 # Genre-aware auto-EQ: neither Spotify's nor a browser's MPRIS metadata
 # expose genre, so this looks it up by artist name via Last.fm's
@@ -117,11 +130,16 @@ NEEDS_SAVE_FILE="$STATE_DIR/needs_manual_save"
 # `set_active_preset <name>` or the picker in the equalizer widget (see
 # list_presets below for what that picker is populated from).
 ACTIVE_PRESET_FILE="$STATE_DIR/active_preset"
+DEFAULT_PRESET_NAME="deckards-deck"
 
 mkdir -p "$PRESET_DIR"
 
 if [ ! -f "$CUSTOM_PRESETS_FILE" ]; then
     echo '{}' > "$CUSTOM_PRESETS_FILE"
+fi
+
+if [ ! -f "$ENABLED_FILE" ]; then
+    echo 'false' > "$ENABLED_FILE"
 fi
 
 if [ ! -f "$GENRE_CACHE_FILE" ]; then
@@ -141,12 +159,124 @@ if [ ! -f "$NEEDS_SAVE_FILE" ]; then
 fi
 
 if [ ! -f "$ACTIVE_PRESET_FILE" ]; then
-    echo 'output' > "$ACTIVE_PRESET_FILE"
+    echo "$DEFAULT_PRESET_NAME" > "$ACTIVE_PRESET_FILE"
 fi
 
 if [ ! -f "$STATE_FILE" ]; then
     echo '{"b1": 0, "b2": 0, "b3": 0, "b4": 0, "b5": 0, "b6": 0, "b7": 0, "b8": 0, "b9": 0, "b10": 0, "preset": "Flat", "preamp": 0, "dim": 0.3, "pending": false}' > "$STATE_FILE"
 fi
+
+is_eq_enabled() {
+    local v
+    v=$(tr -d '[:space:]' < "$ENABLED_FILE" 2>/dev/null || echo "false")
+    [ "$v" = "true" ] || [ "$v" = "1" ]
+}
+
+# Non-destructively seeds a valid EasyEffects 8.x 32-band flat output preset
+# ("deckards-deck.json") and initializes active_preset/eq_enabled without ever
+# launching EasyEffects. Also migrates an orphaned legacy "output" pointer when
+# output.json does not exist on disk.
+seed_default_preset() {
+    local default_path="$PRESET_DIR/${DEFAULT_PRESET_NAME}.json"
+    if [ ! -f "$default_path" ]; then
+        python3 -c "
+import sys, json, os
+
+out_path = sys.argv[1]
+freqs = [32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000, 22000, 24000, 24000]
+bands = {}
+for i in range(32):
+    freq = freqs[i] if i < len(freqs) else 20000.0
+    bands[f'band{i}'] = {
+        'frequency': freq,
+        'gain': 0.0,
+        'type': 'Bell',
+        'mode': 'RLC (BT)',
+        'mute': False,
+        'q': 1.0,
+        'solo': False,
+        'width': 4.0,
+        'slope': 'x1',
+    }
+preset = {
+    'output': {
+        'blocklist': [],
+        'plugins_order': ['equalizer#0'],
+        'equalizer#0': {
+            'balance': 0.0,
+            'bypass': False,
+            'input-gain': 0.0,
+            'output-gain': 0.0,
+            'left': bands,
+            'right': bands,
+            'mode': 'IIR',
+            'num-bands': 32,
+            'split-channels': False,
+        },
+    }
+}
+tmp_path = out_path + '.tmp'
+with open(tmp_path, 'w') as f:
+    json.dump(preset, f, indent=4)
+    f.flush()
+    os.fsync(f.fileno())
+os.replace(tmp_path, out_path)
+" "$default_path"
+    fi
+
+    local cur_active
+    cur_active=$(tr -d '[:space:]' < "$ACTIVE_PRESET_FILE" 2>/dev/null || true)
+    if [ -z "$cur_active" ] || { [ "$cur_active" = "output" ] && [ ! -f "$PRESET_DIR/output.json" ]; }; then
+        echo "$DEFAULT_PRESET_NAME" > "$ACTIVE_PRESET_FILE"
+        cur_active="$DEFAULT_PRESET_NAME"
+    fi
+    if [ -f "$PRESET_DIR/${cur_active}.json" ]; then
+        echo 'false' > "$NEEDS_SAVE_FILE"
+    fi
+}
+
+start_easyeffects() {
+    if ! pgrep -x easyeffects >/dev/null 2>&1; then
+        local ee_pid=""
+        if command -v easyeffects >/dev/null 2>&1; then
+            setsid easyeffects --hide-window --service-mode >/dev/null 2>&1 </dev/null &
+            ee_pid=$!
+        elif command -v flatpak >/dev/null 2>&1; then
+            setsid flatpak run com.github.wwmm.easyeffects --gapplication-service >/dev/null 2>&1 </dev/null &
+            ee_pid=$!
+        else
+            return 1
+        fi
+        local i=0
+        while [ "$i" -lt 25 ]; do
+            pgrep -x easyeffects >/dev/null 2>&1 && break
+            if [ -n "$ee_pid" ] && ! kill -0 "$ee_pid" 2>/dev/null; then
+                break
+            fi
+            sleep 0.1
+            i=$((i + 1))
+        done
+        local settle="${EE_STARTUP_SETTLE:-0.25}"
+        if [ "$settle" != "0" ]; then
+            sleep "$settle"
+        fi
+    fi
+}
+
+stop_easyeffects() {
+    if command -v easyeffects >/dev/null 2>&1; then
+        easyeffects -q >/dev/null 2>&1 || true
+    fi
+    if pgrep -x easyeffects >/dev/null 2>&1; then
+        local i=0
+        while [ "$i" -lt 10 ]; do
+            pgrep -x easyeffects >/dev/null 2>&1 || break
+            sleep 0.1
+            i=$((i + 1))
+        done
+        pkill -x easyeffects >/dev/null 2>&1 || true
+    fi
+}
 
 apply_custom_preset() {
     local name="$1"
@@ -219,9 +349,10 @@ apply_eq() {
     # possibly hand-crafted preset until the user explicitly saves.
     # Defaults to the real active preset, i.e. today's original behavior.
     local target_name="${2:-}"
+    local sync_load="${3:-0}"
     vals=$(cat "$STATE_FILE")
     active_preset=$(cat "$ACTIVE_PRESET_FILE" 2>/dev/null)
-    [ -n "$active_preset" ] || active_preset="output"
+    [ -n "$active_preset" ] || active_preset="$DEFAULT_PRESET_NAME"
     active_preset_path="$PRESET_DIR/${active_preset}.json"
     write_name="${target_name:-$active_preset}"
     write_path="$PRESET_DIR/${write_name}.json"
@@ -315,7 +446,13 @@ except Exception:
     fi
     echo 'false' > "$NEEDS_SAVE_FILE"
 
-    easyeffects -l "$write_name" >/dev/null 2>&1 &
+    if is_eq_enabled; then
+        if [ "$sync_load" = "1" ]; then
+            easyeffects -l "$write_name" >/dev/null 2>&1 || true
+        else
+            easyeffects -l "$write_name" >/dev/null 2>&1 &
+        fi
+    fi
 }
 
 # Live-preview variant of apply_eq() - merges the current slider state into
@@ -327,6 +464,9 @@ except Exception:
 # preset changes until you explicitly hit Save.
 LIVE_PREVIEW_NAME="_eq_live_preview"
 apply_eq_preview() {
+    if ! is_eq_enabled; then
+        return 0
+    fi
     apply_eq 0 "$LIVE_PREVIEW_NAME"
 }
 
@@ -341,7 +481,7 @@ apply_eq_preview() {
 # own "currently loaded preset" left pointed at the scratch file.
 revert_preview() {
     active_preset=$(cat "$ACTIVE_PRESET_FILE" 2>/dev/null)
-    [ -n "$active_preset" ] || active_preset="output"
+    [ -n "$active_preset" ] || active_preset="$DEFAULT_PRESET_NAME"
     active_preset_path="$PRESET_DIR/${active_preset}.json"
 
     restored=$(python3 -c "
@@ -384,7 +524,9 @@ print(json.dumps({'bands': bands, 'preamp': preamp}))
         '.b1=($r.bands[0]|tostring) | .b2=($r.bands[1]|tostring) | .b3=($r.bands[2]|tostring) | .b4=($r.bands[3]|tostring) | .b5=($r.bands[4]|tostring) | .b6=($r.bands[5]|tostring) | .b7=($r.bands[6]|tostring) | .b8=($r.bands[7]|tostring) | .b9=($r.bands[8]|tostring) | .b10=($r.bands[9]|tostring) | .preamp=($r.preamp|tostring) | .preset="Custom" | .pending=false')
     echo "$updated" > "$STATE_FILE"
 
-    easyeffects -l "$active_preset" >/dev/null 2>&1 &
+    if is_eq_enabled; then
+        easyeffects -l "$active_preset" >/dev/null 2>&1 &
+    fi
 }
 
 save_preset() {
@@ -399,6 +541,29 @@ save_preset() {
 }
 
 case "$cmd" in
+    "init_default")
+        seed_default_preset
+        ;;
+    "get_enabled")
+        cat "$ENABLED_FILE"
+        ;;
+    "set_enabled")
+        if [ "$arg1" = "true" ] || [ "$arg1" = "1" ]; then
+            echo 'true' > "$ENABLED_FILE"
+            cur_active=$(tr -d '[:space:]' < "$ACTIVE_PRESET_FILE" 2>/dev/null || true)
+            if [ -z "$cur_active" ] || [ ! -f "$PRESET_DIR/${cur_active}.json" ]; then
+                seed_default_preset
+            fi
+            start_easyeffects
+            apply_eq 0 "" 1
+            if command -v easyeffects >/dev/null 2>&1; then
+                easyeffects -b 2 >/dev/null 2>&1 || true
+            fi
+        else
+            echo 'false' > "$ENABLED_FILE"
+            stop_easyeffects
+        fi
+        ;;
     "get") cat "$STATE_FILE" ;;
     "set_band")
         tmp=$(cat "$STATE_FILE")
@@ -560,7 +725,7 @@ case "$cmd" in
                 ;;
         esac
         active_preset=$(cat "$ACTIVE_PRESET_FILE" 2>/dev/null)
-        [ -n "$active_preset" ] || active_preset="output"
+        [ -n "$active_preset" ] || active_preset="$DEFAULT_PRESET_NAME"
         if [ "$name" = "$active_preset" ]; then
             # Deleting the preset the equalizer currently merges into would
             # leave ACTIVE_PRESET_FILE pointing at nothing - apply_eq would

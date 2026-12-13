@@ -80,7 +80,7 @@ Item {
         { id: "general", icon: "tune", label: "General", title: "General", sub: "How the shell behaves" },
         { id: "bar", icon: "toast", label: "Bar", title: "Bar", sub: "Where it sits and what it carries" },
         { id: "desktop", icon: "desktop_windows", label: "Desktop", title: "Desktop", sub: "Wallpaper, widgets and effects" },
-        { id: "hyprland", icon: "grid_view", label: "Hyprland", title: "Hyprland", sub: "Windows, workspaces and input" },
+        { id: "hyprland", icon: "grid_view", label: "Hyprland", title: "Hyprland", sub: "Windows, workspaces, input and sound" },
         { id: "about", icon: "info", label: "About", longLabel: "About / Update", title: "About / Update", sub: "Version, updates and credits" }
     ]
 
@@ -125,6 +125,53 @@ Item {
     function go(i) {
         pageIndex = Math.max(0, Math.min(pages.length - 1, i))
         hub = false
+    }
+
+    property int pendingSectionPage: -1
+    property string pendingSectionTitle: ""
+    property int pendingSectionTries: 0
+
+    // Open a specific page by id and scroll to one of its SectionCards by title.
+    function openSection(pageId, sectionTitle) {
+        const idx = pages.findIndex(p => p.id === pageId)
+        if (idx < 0)
+            return
+        search.clear()
+        go(idx)
+        const targetTitle = String(sectionTitle || "").trim()
+        if (targetTitle === "") {
+            pendingSectionPage = -1
+            pendingSectionTitle = ""
+            return
+        }
+        pendingSectionPage = idx
+        pendingSectionTitle = targetTitle
+        pendingSectionTries = 0
+        sectionJumpTimer.restart()
+    }
+
+    Timer {
+        id: sectionJumpTimer
+        interval: 90
+        onTriggered: {
+            if (face.pendingSectionPage < 0 || face.pendingSectionTitle === "")
+                return
+            const slot = pageRepeater.itemAt(face.pendingSectionPage)
+            if (slot && slot.item && slot.item.scrollToSectionByTitle) {
+                if (slot.item.scrollToSectionByTitle(face.pendingSectionTitle)) {
+                    face.pendingSectionPage = -1
+                    face.pendingSectionTitle = ""
+                    return
+                }
+            }
+            face.pendingSectionTries++
+            if (face.pendingSectionTries < 15)
+                sectionJumpTimer.restart()
+            else {
+                face.pendingSectionPage = -1
+                face.pendingSectionTitle = ""
+            }
+        }
     }
 
     // Back to the menu.
@@ -698,6 +745,8 @@ Item {
                 onLoaded: {
                     if (face.searching)
                         searchTimer.restart()
+                    if (slot.index === face.pendingSectionPage && face.pendingSectionTitle !== "")
+                        sectionJumpTimer.restart()
                 }
                 sourceComponent: slot.index === 0 ? quickPage
                     : slot.index === 1 ? generalPage

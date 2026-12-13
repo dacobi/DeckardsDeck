@@ -66,6 +66,7 @@ Item {
         "wallpaper": "wallpaper", "widgets": "dashboard", "dock": "dock_to_bottom", "effects": "auto_awesome",
         "one-time setup": "rocket_launch", "gaps & borders": "border_style", "windows": "select_window",
         "animations": "animation", "workspaces & layout": "grid_view", "input & display": "mouse",
+        "sound": "volume_up",
         "hyprland": "grid_view", "this shell": "info", "update": "system_update_alt",
         "what's new": "campaign", "credits": "favorite"
     })

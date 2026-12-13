@@ -21,8 +21,8 @@ import qs.modules.common
 // Needs `easyeffects`, `jq`, `python3` and `curl` (Auto only). The state lives in
 // ${XDG_STATE_HOME:-~/.local/state}/sekaipop/eq.
 //
-//   qs -c sekaipop ipc call eq open | preset <name> | auto <on|off> | get
-//                            lastfmKey <key> | saveAs <name>
+//   qs -c sekaipop ipc call eq open | setEnabled <true|false> | preset <name>
+//                            auto <on|off> | get | lastfmKey <key> | saveAs <name>
 //                            chain <name> | newChain <name>
 Singleton {
     id: root
@@ -31,6 +31,10 @@ Singleton {
     readonly property string script: Directories.script("eq/equalizer.sh")
     readonly property string stateDir:
         (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/sekaipop/eq"
+
+    // Master EQ enable state. Defaults to false (EasyEffects stopped).
+    property bool enabled: false
+    property bool enabledLoaded: false
 
     // ===== the curve =====
     readonly property var bandLabels: ["32", "63", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"]
@@ -64,7 +68,7 @@ Singleton {
 
     // The EasyEffects preset the equalizer is merged into (the one holding the
     // rest of your chain), and the ones that exist on disk.
-    property string activePreset: "output"
+    property string activePreset: "deckards-deck"
     property var availablePresets: []
 
     property string lastfmKey: ""
@@ -111,6 +115,8 @@ Singleton {
 
     // ===== reading it back =====
     function refresh() {
+        enabledProc.running = false
+        enabledProc.running = true
         getProc.running = false
         getProc.running = true
         customProc.running = false
@@ -124,6 +130,31 @@ Singleton {
         root.refreshNeedsSave()
         autoGetProc.running = false
         autoGetProc.running = true
+    }
+
+    function setEnabled(on) {
+        const next = !!on
+        if (root.enabled === next && root.enabledLoaded)
+            return
+        root.enabled = next
+        root.enabledLoaded = true
+        if (!next) {
+            previewTimer.stop()
+            root.pending = false
+            root.run(["set_enabled", "false"])
+        } else {
+            root.run(["set_enabled", "true"])
+            recheck.restart()
+            listRefresh.restart()
+            if (root.autoEnabled) {
+                root.lastLookupKey = ""
+                root.maybeLookupGenre()
+            }
+        }
+    }
+
+    function toggleEnabled() {
+        root.setEnabled(!root.enabled)
     }
 
     function refreshNeedsSave() {
@@ -150,7 +181,8 @@ Singleton {
         root.currentPresetName = "Custom"
         root.pending = true
         root.run(["set_band", String(index + 1), String(v)])
-        previewTimer.restart()
+        if (root.enabled)
+            previewTimer.restart()
     }
 
     function resetBand(index) {
@@ -165,7 +197,8 @@ Singleton {
         root.preamp = v
         root.pending = true
         root.run(["set_preamp", String(v)])
-        previewTimer.restart()
+        if (root.enabled)
+            previewTimer.restart()
     }
 
     // Hear it after the controls go quiet: the preview reloads the whole
@@ -288,6 +321,23 @@ Singleton {
         root.run(["create_preset", n])
         recheck.restart()
         listRefresh.restart()
+    }
+
+    function deleteActiveChain(name) {
+        const n = String(name).trim()
+        if (n === "" || n === root.activePreset)
+            return
+        root.run(["delete_preset", n])
+        listRefresh.restart()
+    }
+
+    function clearGenreCache() {
+        root.run(["clear_genre_cache"])
+        root.lastLookupKey = ""
+        root.lastArtistTags = []
+        root.lastTrackTags = []
+        if (root.enabled && root.autoEnabled)
+            root.maybeLookupGenre()
     }
 
     Timer {
@@ -421,7 +471,7 @@ Singleton {
     }
 
     function maybeLookupGenre() {
-        if (!root.autoEnabled)
+        if (!root.enabled || !root.autoEnabled)
             return
         if (!root.isEligiblePlayer(root.player))
             return
@@ -493,7 +543,7 @@ Singleton {
     }
 
     function recomputePreset() {
-        if (!root.autoEnabled)
+        if (!root.enabled || !root.autoEnabled)
             return
         const preset = root.presetForTags(root.lastArtistTags, root.lastTrackTags)
         if (preset && preset !== root.currentPresetName)
@@ -511,6 +561,25 @@ Singleton {
     Component.onCompleted: root.refresh()
 
     // ===== the readers =====
+    Process {
+        id: enabledProc
+        command: ["bash", root.script, root.stateDir, "get_enabled"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const t = text.trim()
+                const on = (t === "true" || t === "1")
+                root.enabled = on
+                if (!root.enabledLoaded) {
+                    root.enabledLoaded = true
+                    if (on) {
+                        root.run(["set_enabled", "true"])
+                        root.maybeLookupGenre()
+                    }
+                }
+            }
+        }
+    }
+
     Process {
         id: getProc
         command: ["bash", root.script, root.stateDir, "get"]
@@ -555,7 +624,7 @@ Singleton {
         stdout: StdioCollector {
             onStreamFinished: {
                 const t = text.trim()
-                root.activePreset = t.length > 0 ? t : "output"
+                root.activePreset = t.length > 0 ? t : "deckards-deck"
             }
         }
     }
@@ -647,9 +716,13 @@ Singleton {
     IpcHandler {
         target: "eq"
 
-        // Open (or put away) the equalizer card on the focused monitor.
+        // Open Settings -> Hyprland -> Sound on the focused monitor.
         function open(): void {
             root.openRequested()
+        }
+
+        function setEnabled(on: bool): void {
+            root.setEnabled(on)
         }
 
         function preset(name: string): void {
@@ -662,6 +735,7 @@ Singleton {
 
         function get(): string {
             return JSON.stringify({
+                enabled: root.enabled,
                 bands: root.bands,
                 preamp: root.preamp,
                 preset: root.presetName,

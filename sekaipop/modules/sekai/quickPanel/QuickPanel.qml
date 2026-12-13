@@ -457,6 +457,19 @@ Scope {
         openLandscape("settings", screen, "")
     }
 
+    function openSettingsAt(screen, pageId, sectionTitle) {
+        openSettings(screen)
+        sstage.openSection(pageId, sectionTitle)
+    }
+
+    // `qs -c sekaipop ipc call eq open`: jump directly to Settings -> Hyprland -> Sound.
+    Connections {
+        target: EqualizerService
+        function onOpenRequested() {
+            root.openSettingsAt(root.focusedScreen(), "hyprland", "Sound")
+        }
+    }
+
     // The Wallpapers: the same phone and the same turn as the Settings. `which` is
     // "lock" for the lockscreen side of the gallery.
     function openWallpapers(screen, which) {

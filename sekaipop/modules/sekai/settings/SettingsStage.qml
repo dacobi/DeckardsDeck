@@ -232,6 +232,11 @@ Item {
             root.wallpaperFace.replayDeal()
     }
 
+    // Opens a specific Settings page and scrolls to a named SectionCard.
+    function openSection(pageId, sectionTitle) {
+        face.openSection(pageId, sectionTitle)
+    }
+
     // Gives the Wallpapers the keyboard (Escape, arrows, Enter).
     function focusWallpapers() {
         if (root.wallpaperFace)

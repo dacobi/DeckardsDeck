@@ -314,6 +314,24 @@ else
     fi
 fi
 
+# Seed the default EasyEffects output preset ('deckards-deck.json') and EQ state
+# (eq_enabled=false) without starting EasyEffects, so toggling Equalizer ON in
+# Settings > Hyprland > Sound works out of the box while defaulting to OFF.
+EQ_SCRIPT="$QS_DEST/scripts/eq/equalizer.sh"
+[ -f "$EQ_SCRIPT" ] || EQ_SCRIPT="$HERE/sekaipop/scripts/eq/equalizer.sh"
+EQ_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/sekaipop/eq"
+if [ -f "$EQ_SCRIPT" ]; then
+    if [ "$DRY" = 1 ]; then
+        info "would seed default EasyEffects preset 'deckards-deck' in ${XDG_DATA_HOME:-$HOME/.local/share}/easyeffects/output (EQ defaults to Off; EasyEffects not started)"
+    else
+        if bash "$EQ_SCRIPT" "$EQ_STATE_DIR" init_default; then
+            ok "seeded default EasyEffects preset 'deckards-deck' (EQ defaults to Off; enable in Settings > Hyprland > Sound)"
+        else
+            warn "could not seed default EasyEffects preset (run Settings > Hyprland > Sound to create one)"
+        fi
+    fi
+fi
+
 # monitors.lua is made for THIS machine, never shipped: a file written for someone else's screens
 # (a disabled laptop panel, an output that does not exist here) is what gives a black screen.
 # Reads the connected outputs from the kernel (works on a TTY and inside Hyprland), writes one rule

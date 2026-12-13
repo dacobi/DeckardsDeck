@@ -132,9 +132,9 @@ Scope {
     // to flip it), and this only shows it.
     property bool nightLightOn: false
     readonly property bool gameModeOn: GameModeService.enabled
-    // The extra buttons (Dark Mode .. Anti-Flashbang), see the section
-    // below. The first four are read back on every poll.
-    property bool easyEffectsOn: false
+    // Easy Effects is owned by EqualizerService (Settings -> Hyprland -> Sound),
+    // which defaults to Off and starts/stops EasyEffects cleanly on demand.
+    readonly property bool easyEffectsOn: EqualizerService.enabled
     property bool warpOn: false
     property bool warpConnecting: false
     // Is warp-cli on this system at all? Looked up once with `command -v`
@@ -293,8 +293,8 @@ Scope {
         // (Game Mode is not read here any more: GameModeService owns it. The
         // `gm` and `gmm` fields of the poll are still printed and not used.)
 
-        // The extra buttons: each reads "not there" as OFF.
-        easyEffectsOn = (kv.ee || "").trim() === "1"
+        // (Easy Effects is owned by EqualizerService; the `ee` poll field is
+        // ignored so the Quick Panel tile always agrees with Sound settings.)
         if (!antiFlashbangAction.running) {
             const af = kv.af || ""
             antiFlashbangLevel = af.indexOf("anti-flashbang-weak.glsl") >= 0 ? 1
@@ -814,20 +814,10 @@ Scope {
             PowerProfiles.profile = PowerProfile.PowerSaver
     }
 
-    // Easy Effects: ON = the app is running in the background (service mode,
-    // no window). Also finds the Flatpak when there's no native install.
+    // Easy Effects: delegates to EqualizerService so Quick Panel and
+    // Settings -> Hyprland -> Sound always stay in sync.
     function toggleEasyEffects() {
-        actionGen++
-        easyEffectsOn = !easyEffectsOn
-        easyEffectsAction.running = true
-    }
-
-    Process {
-        id: easyEffectsAction
-        command: ["sh", "-c", root.easyEffectsOn
-            ? "pgrep -x easyeffects >/dev/null && exit 0; if command -v easyeffects >/dev/null 2>&1; then setsid easyeffects --hide-window --service-mode >/dev/null 2>&1 & else setsid flatpak run com.github.wwmm.easyeffects --gapplication-service >/dev/null 2>&1 & fi"
-            : "pkill -x easyeffects"]
-        onExited: root.refreshSoon()
+        EqualizerService.setEnabled(!EqualizerService.enabled)
     }
 
     // Cloudflare WARP, the way end4's dots-hyprland does it: plain warp-cli

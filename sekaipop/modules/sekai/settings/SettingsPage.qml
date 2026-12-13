@@ -140,6 +140,28 @@ Item {
                 scrollAnim.start()
         }
 
+        function scrollToSectionByTitle(title) {
+            const wanted = String(title || "").trim().toLowerCase()
+            if (wanted === "")
+                return false
+            page.refreshSections()
+            for (let i = 0; i < page.sections.length; i++) {
+                if (String(page.sections[i].title || "").toLowerCase() === wanted) {
+                    page.scrollToSection(i)
+                    return true
+                }
+            }
+            const kids = column.children
+            for (let i = 0; i < kids.length; i++) {
+                const c = kids[i]
+                if (c.isSectionCard === true && String(c.title || "").toLowerCase() === wanted) {
+                    page.scrollToItem(c)
+                    return true
+                }
+            }
+            return false
+        }
+
         onActiveIdxChanged: {
             const it = chipRep.itemAt(activeIdx)
             if (!it)
