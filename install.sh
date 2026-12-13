@@ -20,6 +20,10 @@
 #   --kitty MODE        keep   = keep the current Kitty theme choice
 #                       enable = opt in to Deckard's Deck Kitty colours after validation
 #   --restore-kitty     remove only Deckard's Deck Kitty colour integration and exit
+#   --nvidia-no-atomic MODE
+#                       keep    = keep current AQ_NO_ATOMIC setting (default in --yes mode)
+#                       enable  = write ~/.config/environment.d/90-deckardsdeck-nvidia.conf (AQ_NO_ATOMIC=1)
+#                       disable = remove 90-deckardsdeck-nvidia.conf (re-enable atomic KMS)
 #   --no-deps           do not install packages / services (only copy files)
 #   --with-tests        also copy the developer tests folder
 #   --restore           put back the Hyprland config that was backed up by the last run
@@ -30,7 +34,7 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 
-REPLACED=0; DRY=0; YES=0; RICE=""; HYPR=auto; KITTY=auto; NODEPS=0; WITH_TESTS=0; RESTORE=0; RESTORE_KITTY=0; DEPS_ARGS=()
+REPLACED=0; DRY=0; YES=0; RICE=""; HYPR=auto; KITTY=auto; NV_NO_ATOMIC=auto; NODEPS=0; WITH_TESTS=0; RESTORE=0; RESTORE_KITTY=0; DEPS_ARGS=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY=1 ;;
@@ -39,10 +43,11 @@ while [ $# -gt 0 ]; do
         --hypr) shift; HYPR=${1:-}; case "$HYPR" in full|merge|skip) ;; *) echo "--hypr needs full|merge|skip" >&2; exit 2 ;; esac ;;
         --kitty) shift; KITTY=${1:-}; case "$KITTY" in keep|enable) ;; *) echo "--kitty needs keep|enable" >&2; exit 2 ;; esac ;;
         --restore-kitty) RESTORE_KITTY=1 ;;
+        --nvidia-no-atomic) shift; NV_NO_ATOMIC=${1:-}; case "$NV_NO_ATOMIC" in keep|enable|disable) ;; *) echo "--nvidia-no-atomic needs keep|enable|disable" >&2; exit 2 ;; esac ;;
         --no-deps) NODEPS=1 ;;
         --with-tests) WITH_TESTS=1 ;;
         --restore) RESTORE=1 ;;
-        -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
         --) shift; DEPS_ARGS=("$@"); break ;;
         *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
     esac
@@ -422,10 +427,9 @@ case "$HYPR" in
     ;;
 esac
 
-# NVIDIA Hyprland workaround: upstream aquamarine 0.16.x can SIGSEGV in
-# CDRMAtomicRequest::restateConnectors on NVIDIA multi-monitor suspend/VT-switch
-# (#466, #503, #510). Setting AQ_NO_ATOMIC=1 in environment.d ensures GDM/systemd
-# passes it to Hyprland before Aquamarine initializes (GNOME/Mutter ignores AQ_*).
+# Optional NVIDIA Hyprland workaround (opt-in): upstream aquamarine 0.16.x can
+# SIGSEGV in CDRMAtomicRequest::restateConnectors on NVIDIA multi-monitor suspend
+# + VT switches, especially when another desktop session (e.g. GNOME) has HDR on.
 has_nvidia=0
 for v in /sys/class/drm/card*/device/vendor; do
     [ -r "$v" ] || continue
@@ -434,24 +438,68 @@ for v in /sys/class/drm/card*/device/vendor; do
         break
     fi
 done
-if [ "$has_nvidia" = 1 ]; then
+if [ "$has_nvidia" = 1 ] || [ "$NV_NO_ATOMIC" = enable ] || [ "$NV_NO_ATOMIC" = disable ]; then
+    step "NVIDIA Hyprland workaround (optional)"
     NV_ENV_DIR="$CFG/environment.d"
     NV_ENV_FILE="$NV_ENV_DIR/90-deckardsdeck-nvidia.conf"
-    if [ "$DRY" = 1 ]; then
-        info "would write $NV_ENV_FILE (AQ_NO_ATOMIC=1 for NVIDIA Hyprland)"
-    elif [ ! -f "$NV_ENV_FILE" ] || ! grep -q '^AQ_NO_ATOMIC=1$' "$NV_ENV_FILE" 2>/dev/null; then
-        mkdir -p "$NV_ENV_DIR" && cat > "$NV_ENV_FILE" <<'EOF'
-# Deckard's Deck NVIDIA workaround for upstream aquamarine 0.16.x SIGSEGV in
-# CDRMAtomicRequest::restateConnectors on multi-monitor suspend / VT switch.
+    nv_enabled=0
+    [ -f "$NV_ENV_FILE" ] && grep -q '^AQ_NO_ATOMIC=1$' "$NV_ENV_FILE" 2>/dev/null && nv_enabled=1
+
+    if [ "$NV_NO_ATOMIC" = auto ] && [ "$nv_enabled" = 1 ]; then
+        ok "$NV_ENV_FILE already sets AQ_NO_ATOMIC=1 (legacy KMS active; disable with --nvidia-no-atomic disable)"
+    else
+        if [ "$NV_NO_ATOMIC" = auto ]; then
+            info "${B}Problem:${Z} upstream aquamarine 0.16.x can crash Hyprland (restarting in safe-mode lock)"
+            info "  on NVIDIA multi-monitor setups when returning from suspend + GDM/another user—especially"
+            info "  if another session (such as GNOME) has HDR enabled (forcing full CRTC modesets)."
+            info "${B}Without AQ_NO_ATOMIC=1 (default — atomic KMS):${Z}"
+            info "  - HDR off in other sessions: simultaneous multi-monitor flips + VRR/HDR/direct scanout."
+            info "  - HDR on in other sessions:  returning to Hyprland after suspend may crash Hyprland."
+            info "${B}With AQ_NO_ATOMIC=1 enabled${Z} (${D}$NV_ENV_FILE${Z}):"
+            info "  - HDR on in other sessions:  prevents the aquamarine atomic-commit crash on wake/switch."
+            info "  - Trade-off (HDR on or off): legacy sequential KMS (slower panels like QD-OLED may briefly"
+            info "    flash a stale greeter frame on VT switch) and atomic-only Hyprland features (VRR, HDR,"
+            info "    direct scanout) are disabled. GNOME/Mutter ignores AQ_*."
+            if [ "$YES" = 0 ] && [ "$DRY" = 0 ] && [ -t 0 ]; then
+                read -r -p "  ${PK}?${Z} Enable AQ_NO_ATOMIC=1 workaround for NVIDIA Hyprland? ${D}[y/N]${Z} " nv_ans
+                case "$nv_ans" in y|Y|yes|YES) NV_NO_ATOMIC=enable ;; *) NV_NO_ATOMIC=keep ;; esac
+            else
+                NV_NO_ATOMIC=keep
+            fi
+        fi
+
+        case "$NV_NO_ATOMIC" in
+            enable)
+                if [ "$DRY" = 1 ]; then
+                    info "would write $NV_ENV_FILE (AQ_NO_ATOMIC=1 for NVIDIA Hyprland)"
+                else
+                    mkdir -p "$NV_ENV_DIR" && cat > "$NV_ENV_FILE" <<'EOF'
+# Deckard's Deck optional NVIDIA workaround for upstream aquamarine 0.16.x SIGSEGV
+# in CDRMAtomicRequest::restateConnectors on multi-monitor suspend / VT switch
+# (especially when another session such as GNOME has HDR enabled).
+# Remove this file (or run ./install.sh --nvidia-no-atomic disable) to restore atomic KMS.
 AQ_NO_ATOMIC=1
 EOF
-        if [ $? -eq 0 ]; then
-            ok "wrote $NV_ENV_FILE (AQ_NO_ATOMIC=1 for NVIDIA Hyprland; takes effect on next login)"
-        else
-            warn "could not write $NV_ENV_FILE"
-        fi
-    else
-        ok "$NV_ENV_FILE already sets AQ_NO_ATOMIC=1"
+                    if [ $? -eq 0 ]; then
+                        ok "wrote $NV_ENV_FILE (AQ_NO_ATOMIC=1; takes effect on next login)"
+                    else
+                        warn "could not write $NV_ENV_FILE"
+                    fi
+                fi
+                ;;
+            disable)
+                if [ "$DRY" = 1 ]; then
+                    [ -f "$NV_ENV_FILE" ] && info "would remove $NV_ENV_FILE" || info "$NV_ENV_FILE is already absent"
+                elif [ -f "$NV_ENV_FILE" ]; then
+                    rm -f "$NV_ENV_FILE" && ok "removed $NV_ENV_FILE (atomic KMS restored on next login)" || warn "could not remove $NV_ENV_FILE"
+                else
+                    ok "$NV_ENV_FILE is already absent (using default atomic KMS)"
+                fi
+                ;;
+            keep)
+                info "Keeping default atomic KMS for Hyprland (opt in anytime with --nvidia-no-atomic enable)."
+                ;;
+        esac
     fi
 fi
 
