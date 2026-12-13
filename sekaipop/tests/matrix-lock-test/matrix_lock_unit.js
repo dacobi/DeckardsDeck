@@ -145,12 +145,15 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/function lockImmediate\(\)/.test(lockState), "LockState.lockImmediate");
     assert.ok(/property bool systemSleeping: false/.test(lockState)
         && /property bool sessionInactive: false/.test(lockState)
+        && /property bool sleptWhileAway: false/.test(lockState)
         && /property bool wakeSettling: false/.test(lockState)
+        && /readonly property int wakeSettleSleepMs: 1500/.test(lockState)
+        && /readonly property int wakeSettleResumeMs: 800/.test(lockState)
         && /readonly property bool renderPaused: root\.systemSleeping \|\| root\.sessionInactive \|\| root\.wakeSettling/.test(lockState)
         && /readonly property string standbyMode:/.test(lockState)
         && /function setSessionActive\(active, initial\)/.test(lockState)
         && /function beginSleep\(\)/.test(lockState)
-        && /function endSleep\(\)/.test(lockState), "LockState tracks systemSleeping, sessionInactive, wakeSettling, renderPaused, and standbyMode");
+        && /function endSleep\(\)/.test(lockState), "LockState tracks systemSleeping, sessionInactive, sleptWhileAway, wakeSettling (1500ms/800ms), renderPaused, and standbyMode");
     assert.ok(/property bool fadeInOnLock: false/.test(lockState), "LockState.fadeInOnLock");
     assert.ok(/readonly property int lockFadeMs: 350/.test(lockState), "LockState.lockFadeMs");
     assert.ok(/readonly property int unlockBlastMs:[\s\S]*screensaver\.unlockDuration[\s\S]*1200/.test(lockState), "LockState.unlockBlastMs reads screensaver.unlockDuration (default 1200)");
@@ -179,13 +182,17 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/id: entryFadeAnim/.test(surface) && /LockState\.fadeInOnLock/.test(surface), "LockMatrixSurface fades rain in from #030604 on manual lock");
     assert.ok(/avoidRect:\s*\(\{[\s\S]*active:\s*root\.promptHere && unlockCardLoader\.item !== null && unlockCardLoader\.item\.visible/.test(surface), "avoidRect tracks lazy unlockCardLoader");
     assert.ok(/Loader\s*\{[\s\S]*id: unlockCardLoader[\s\S]*anchors\.centerIn: parent[\s\S]*LockUnlockCard/.test(surface), "LockUnlockCard lazy-loaded and centered on cursor monitor");
-    assert.ok(/Loader\s*\{[\s\S]*id: standbyLoader[\s\S]*active: root\.interactive && LockState\.renderPaused[\s\S]*LockStandbyOverlay[\s\S]*mode: LockState\.standbyMode === "wake" \? "wake" : "sleep"/.test(surface), "LockStandbyOverlay shown across all monitors while renderPaused with sleep/wake mode");
+    assert.ok(/property int standbyCommitTick: 0/.test(surface)
+        && /root\.standbyCommitTick\+\+/.test(surface), "LockMatrixSurface forces fresh surface commit on resumed() while paused");
+    assert.ok(/Loader\s*\{[\s\S]*id: standbyLoader[\s\S]*active: root\.interactive && LockState\.renderPaused[\s\S]*LockStandbyOverlay[\s\S]*mode: LockState\.standbyMode \|\| "sleep"[\s\S]*commitTick: root\.standbyCommitTick/.test(surface), "LockStandbyOverlay shown across all monitors while renderPaused with sleep/wake/resume mode and commitTick");
 
     const standby = read("modules/sekai/lock/LockStandbyOverlay.qml");
     assert.ok(/ENTERING STANDBY/.test(standby)
         && /RETURNING FROM STANDBY/.test(standby)
+        && /RESUMING SESSION/.test(standby)
         && /DECKARD'S DECK/.test(standby)
-        && /property string mode: "sleep"/.test(standby), "LockStandbyOverlay supports both Entering Standby and Returning From Standby HUD modes");
+        && /property string mode: "sleep"/.test(standby)
+        && /property int commitTick: 0/.test(standby), "LockStandbyOverlay supports Entering Standby, Returning From Standby, and Resuming Session HUD modes");
     assert.ok(!/\b(Timer|NumberAnimation|SequentialAnimation|ColorAnimation|FrameAnimation|Behavior)\b/.test(standby.replace(/\/\/[^\n]*/g, "")), "LockStandbyOverlay is 100% static (zero timers or animations during suspend/wake)");
 
     const overlay = read("modules/sekai/lock/ScreensaverOverlay.qml");

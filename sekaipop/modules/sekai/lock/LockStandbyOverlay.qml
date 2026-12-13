@@ -4,18 +4,23 @@ import qs.modules.common
 import qs.modules.common.widgets
 
 // 100% static cyberpunk standby/resume HUD shown on every monitor while the system
-// is entering sleep/hibernate ("sleep") or settling after wake / VT return ("wake").
+// is entering sleep/hibernate ("sleep"), waking from sleep ("wake"), or returning
+// from a plain GDM/user VT switch ("resume").
 // Deliberately contains ZERO timers, ZERO animations, and ZERO Behaviors so Qt
 // commits a single crisp frame and submits zero GPU/DRM flips while nvidia_drm
-// suspends or completes atomic modesetting on resume.
+// suspends or completes modesetting on resume.
 Item {
     id: root
 
     property real uiScale: 1
     property string screenName: ""
-    // "sleep" (Entering Standby) | "wake" (Returning From Standby)
+    // "sleep" (Entering Standby) | "wake" (Returning From Standby) | "resume" (Resuming Session)
     property string mode: "sleep"
+    // Bumped once on ACTIVE=true / discrete wake nudges to force a fresh wl_surface.commit
+    // after Hyprland regains DRM master (zero timers or continuous animation).
+    property int commitTick: 0
     readonly property bool isWake: root.mode === "wake"
+    readonly property bool isResume: root.mode === "resume"
 
     readonly property real s: Math.max(0.75, root.uiScale)
     function px(v) { return Math.round(v * root.s) }
@@ -55,7 +60,9 @@ Item {
     Text {
         x: root.edgeMargin + root.px(10)
         y: root.edgeMargin + root.px(6)
-        text: root.isWake ? "SYS.PWR // S3_RESUME" : "SYS.PWR // S3_STANDBY"
+        text: root.isWake
+            ? "SYS.PWR // S3_RESUME"
+            : (root.isResume ? "SYS.VT // SESSION_SYNC" : "SYS.PWR // S3_STANDBY")
         color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.55)
         font.family: Theme.monoFontFamily
         font.pixelSize: root.px(11)
@@ -157,11 +164,11 @@ Item {
                     }
                 }
 
-                // Thin hairline divider
+                // Thin hairline divider (micro-alpha toggle on commitTick guarantees SGNode dirty on VT return)
                 Rectangle {
                     width: parent.width
                     height: 1
-                    color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.28)
+                    color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.28 + (root.commitTick & 1) * 0.004)
                 }
 
                 // Standby emblem + primary label
@@ -180,7 +187,7 @@ Item {
 
                         MaterialIcon {
                             anchors.centerIn: parent
-                            name: root.isWake ? "bolt" : "bedtime"
+                            name: root.isWake ? "bolt" : (root.isResume ? "radar" : "bedtime")
                             size: root.px(28)
                             color: root.accent
                         }
@@ -191,7 +198,9 @@ Item {
                         spacing: root.px(4)
 
                         Text {
-                            text: root.isWake ? "RETURNING FROM STANDBY" : "ENTERING STANDBY"
+                            text: root.isWake
+                                ? "RETURNING FROM STANDBY"
+                                : (root.isResume ? "RESUMING SESSION" : "ENTERING STANDBY")
                             color: root.inkMain
                             font.family: Theme.monoFontFamily
                             font.pixelSize: root.px(21)
@@ -202,7 +211,9 @@ Item {
                         Text {
                             text: root.isWake
                                 ? "RESTORING DISPLAYS  ·  SYNCING LINK"
-                                : "SUSPENDING SESSION  ·  LINK PAUSED"
+                                : (root.isResume
+                                    ? "RESTORING DISPLAYS  ·  LINK ACTIVE"
+                                    : "SUSPENDING SESSION  ·  LINK PAUSED")
                             color: root.inkDim
                             font.family: Theme.monoFontFamily
                             font.pixelSize: root.px(11)
@@ -223,7 +234,9 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: root.isWake
                         ? "RE-INITIALIZING GPU PIPELINE  //  HOLD"
-                        : "GPU PIPELINE HALTED  //  AWAITING WAKE SIGNAL"
+                        : (root.isResume
+                            ? "SYNCING COMPOSITOR OUTPUTS  //  HOLD"
+                            : "GPU PIPELINE HALTED  //  AWAITING WAKE SIGNAL")
                     color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.58)
                     font.family: Theme.monoFontFamily
                     font.pixelSize: root.px(10)

@@ -186,13 +186,14 @@ Scope {
 
     // After returning from GDM / another VT or waking from sleep, Hyprland
     // asynchronously re-modesets multi-monitor DRM outputs and can leave stale
-    // desktop frames on screen until pointer damage occurs. Fire lock-wake.sh at
-    // 200ms, 700ms, and 1600ms ONLY while this session is active and locked so
-    // every monitor composites the static wake HUD and then live Matrix rain.
+    // pre-switch frames on screen until a fresh surface commit + damage occurs.
+    // Fire lock-wake.sh at 60ms, 310ms, 960ms, and 2160ms ONLY while this session
+    // is active and locked so every monitor immediately paints the static wake/resume
+    // HUD and then transitions cleanly into live Matrix rain.
     Timer {
         id: vtWakeTimer
         property int step: 0
-        readonly property var delays: [200, 500, 900]
+        readonly property var delays: [60, 250, 650, 1200]
 
         function begin() {
             if (LockState.sessionInactive || LockState.systemSleeping)

@@ -53,20 +53,30 @@ Singleton {
     // without DRM master, especially when PrepareForSleep(false) wakes another VT.
     property bool sessionInactive: false
 
+    // True when a system suspend/hibernate occurred while this session was on an
+    // inactive VT (e.g. suspended from GDM or GNOME), so returning to Hyprland
+    // displays the longer "RETURNING FROM STANDBY" settle HUD instead of "RESUMING SESSION".
+    property bool sleptWhileAway: false
+
     // Briefly true right after waking or returning to this VT while locked so
-    // NVIDIA DRM / DisplayPort monitors finish atomic modesetting before 3-monitor
+    // NVIDIA DRM / DisplayPort monitors finish modesetting before 3-monitor
     // GPU Matrix rain shaders resume.
     property bool wakeSettling: false
-    readonly property int wakeSettleMs: 750
+    // "wake" (Returning From Standby after sleep) | "resume" (Resuming Session on plain VT switch)
+    property string wakeKind: "wake"
+    readonly property int wakeSettleSleepMs: 1500
+    readonly property int wakeSettleResumeMs: 800
 
     // Unified GPU-pause gate across suspend, inactive VT, and post-wake DRM settle.
     readonly property bool renderPaused: root.systemSleeping || root.sessionInactive || root.wakeSettling
 
     // Static HUD mode while renderPaused is true: "sleep" (Entering Standby),
-    // "wake" (Returning From Standby), or "" when live Matrix rain is running.
+    // "wake" (Returning From Standby), "resume" (Resuming Session), or "" when live rain runs.
     readonly property string standbyMode: root.systemSleeping
         ? "sleep"
-        : ((root.wakeSettling || root.sessionInactive) ? "wake" : "")
+        : (root.wakeSettling
+            ? root.wakeKind
+            : (root.sessionInactive ? (root.sleptWhileAway ? "wake" : "resume") : ""))
 
     // Briefly true right after screensaver -> locked handoff so ScreensaverOverlay
     // stays mapped until WlSessionLockSurface covers the screen (zero flicker).
@@ -145,11 +155,11 @@ Singleton {
         onTriggered: root.systemSleeping = false
     }
 
-    // Holds GPU Matrix rain paused for wakeSettleMs after returning to an active VT
-    // or waking from sleep so NVIDIA DRM / DisplayPort modesetting completes cleanly.
+    // Holds GPU Matrix rain paused after returning to an active VT or waking from
+    // sleep so NVIDIA DRM / DisplayPort modesetting completes cleanly.
     Timer {
         id: wakeSettleTimer
-        interval: root.wakeSettleMs
+        interval: root.wakeSettleSleepMs
         onTriggered: root.wakeSettling = false
     }
 
@@ -268,8 +278,8 @@ Singleton {
     }
 
     // Tracks logind Session.Active transitions (GDM / multi-user VT switches).
-    // Pauses GPU rendering while inactive and runs a short post-return settle
-    // window when coming back to a locked session.
+    // Pauses GPU rendering while inactive and runs a post-return settle window
+    // ("wake" 1500ms if the machine suspended while away, "resume" 800ms otherwise).
     function setSessionActive(active, initial) {
         const inactive = !active
         if (inactive) {
@@ -279,9 +289,13 @@ Singleton {
             return
         }
         const wasInactive = root.sessionInactive
+        const hadSleep = root.sleptWhileAway
         root.sessionInactive = false
+        root.sleptWhileAway = false
         if (!initial && wasInactive && root.locked && !root.systemSleeping) {
+            root.wakeKind = hadSleep ? "wake" : "resume"
             root.wakeSettling = true
+            wakeSettleTimer.interval = hadSleep ? root.wakeSettleSleepMs : root.wakeSettleResumeMs
             wakeSettleTimer.restart()
         }
     }
@@ -293,6 +307,8 @@ Singleton {
         wakeSettleTimer.stop()
         root.wakeSettling = false
         root.systemSleeping = true
+        if (root.sessionInactive)
+            root.sleptWhileAway = true
         sleepGuardTimer.restart()
         root.lockImmediate()
     }
@@ -300,8 +316,13 @@ Singleton {
     function endSleep() {
         sleepGuardTimer.stop()
         root.systemSleeping = false
-        if (!root.sessionInactive && root.locked) {
+        if (root.sessionInactive) {
+            root.sleptWhileAway = true
+        } else if (root.locked) {
+            root.sleptWhileAway = false
+            root.wakeKind = "wake"
             root.wakeSettling = true
+            wakeSettleTimer.interval = root.wakeSettleSleepMs
             wakeSettleTimer.restart()
         }
     }
@@ -345,6 +366,7 @@ Singleton {
         sleepGuardTimer.stop()
         wakeSettleTimer.stop()
         root.systemSleeping = false
+        root.sleptWhileAway = false
         root.wakeSettling = false
         root.configureBlast(originScreenName, 115)
         root.locked = false

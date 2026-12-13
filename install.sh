@@ -422,6 +422,39 @@ case "$HYPR" in
     ;;
 esac
 
+# NVIDIA Hyprland workaround: upstream aquamarine 0.16.x can SIGSEGV in
+# CDRMAtomicRequest::restateConnectors on NVIDIA multi-monitor suspend/VT-switch
+# (#466, #503, #510). Setting AQ_NO_ATOMIC=1 in environment.d ensures GDM/systemd
+# passes it to Hyprland before Aquamarine initializes (GNOME/Mutter ignores AQ_*).
+has_nvidia=0
+for v in /sys/class/drm/card*/device/vendor; do
+    [ -r "$v" ] || continue
+    if [ "$(cat "$v" 2>/dev/null)" = "0x10de" ]; then
+        has_nvidia=1
+        break
+    fi
+done
+if [ "$has_nvidia" = 1 ]; then
+    NV_ENV_DIR="$CFG/environment.d"
+    NV_ENV_FILE="$NV_ENV_DIR/90-deckardsdeck-nvidia.conf"
+    if [ "$DRY" = 1 ]; then
+        info "would write $NV_ENV_FILE (AQ_NO_ATOMIC=1 for NVIDIA Hyprland)"
+    elif [ ! -f "$NV_ENV_FILE" ] || ! grep -q '^AQ_NO_ATOMIC=1$' "$NV_ENV_FILE" 2>/dev/null; then
+        mkdir -p "$NV_ENV_DIR" && cat > "$NV_ENV_FILE" <<'EOF'
+# Deckard's Deck NVIDIA workaround for upstream aquamarine 0.16.x SIGSEGV in
+# CDRMAtomicRequest::restateConnectors on multi-monitor suspend / VT switch.
+AQ_NO_ATOMIC=1
+EOF
+        if [ $? -eq 0 ]; then
+            ok "wrote $NV_ENV_FILE (AQ_NO_ATOMIC=1 for NVIDIA Hyprland; takes effect on next login)"
+        else
+            warn "could not write $NV_ENV_FILE"
+        fi
+    else
+        ok "$NV_ENV_FILE already sets AQ_NO_ATOMIC=1"
+    fi
+fi
+
 # login session
 if [ -f /usr/share/wayland-sessions/hyprland.desktop ]; then
     ok "login session 'Hyprland' is installed (pick it, not the 'uwsm' one, in your login screen)"

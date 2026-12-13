@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import Quickshell
 import qs.services
 import qs.modules.common
@@ -32,6 +33,10 @@ Item {
     property real pointerBaseX: 0
     property real pointerBaseY: 0
 
+    // Incremented on ACTIVE=true / discrete wake pulses while renderPaused so Qt
+    // forces a fresh wl_surface.commit of LockStandbyOverlay onto the active DRM output.
+    property int standbyCommitTick: 0
+
     // Lazy-instantiate LockUnlockCard only on the monitor where input wakes it
     // (saves ~1,500 lines of QML instantiation across 3 monitors at lock time).
     property bool unlockCardLoaded: false
@@ -63,7 +68,13 @@ Item {
         function onFocusRequested() { root.grabKeys() }
         function onResumed() {
             root.grabKeys()
-            rain.kick()
+            if (LockState.renderPaused) {
+                root.standbyCommitTick++
+                if (Window.window)
+                    Window.window.update()
+            } else {
+                rain.kick()
+            }
         }
     }
 
@@ -253,7 +264,8 @@ Item {
         sourceComponent: LockStandbyOverlay {
             uiScale: root.uiScale
             screenName: root.screenName
-            mode: LockState.standbyMode === "wake" ? "wake" : "sleep"
+            mode: LockState.standbyMode || "sleep"
+            commitTick: root.standbyCommitTick
         }
     }
 }
