@@ -185,7 +185,7 @@ test("audio-control.sh snapshot enumerates GNOME-parity card ports with friendly
                 mute: false,
                 volume: { "front-left": { value_percent: "100%" } },
                 sample_specification: "s32le 8ch 48000Hz",
-                channel_map: "front-left,front-right",
+                channel_map: "front-left,front-right,rear-left,rear-right,front-center,lfe,side-left,side-right",
                 active_port: "hdmi-output-0",
                 ports: [{ name: "hdmi-output-0", description: "HDMI / DisplayPort", availability: "available" }],
                 properties: { "device.id": "49" },
@@ -308,6 +308,10 @@ esac
         assert.ok(hdmi1 && hdmi1.online && hdmi1.label.includes("LG TV") && hdmi1.profiles.length === 2);
         // Already-online sink must keep its active profile (7.1) instead of forcing a Stereo switch
         assert.strictEqual(hdmi1.switchProfile, "output:hdmi-surround71");
+        assert.deepStrictEqual(hdmi1.channels, [
+            "front-left", "front-center", "front-right",
+            "side-right", "rear-right", "rear-left", "side-left", "lfe",
+        ]);
 
         const hdmi2 = snap.sinks.find(s => s.portName === "hdmi-output-1");
         assert.ok(hdmi2 && !hdmi2.online && hdmi2.label.includes("ROG PG278QR"));
@@ -399,6 +403,10 @@ printf 'RIFF....WAVE' > "$last"
         execFileSync("bash", [AUDIO_SH, "set_card_profile", "cardA", "output:iec958-stereo"], { env: t.env });
         execFileSync("bash", [AUDIO_SH, "test_output", "sinkA", "left"], { env: t.env });
         execFileSync("bash", [AUDIO_SH, "test_output", "sinkA", "right"], { env: t.env });
+        execFileSync("bash", [AUDIO_SH, "test_output", "sinkA", "front-center"], { env: t.env });
+        execFileSync("bash", [AUDIO_SH, "test_output", "sinkA", "rear-left"], { env: t.env });
+        execFileSync("bash", [AUDIO_SH, "test_output", "sinkA", "side-right"], { env: t.env });
+        execFileSync("bash", [AUDIO_SH, "test_output", "sinkA", "lfe"], { env: t.env });
         const micOut = execFileSync("bash", [AUDIO_SH, "mic_loopback_test", "srcA", "sinkA"], { env: t.env, encoding: "utf8" });
 
         const log = fs.readFileSync(t.log, "utf8");
@@ -407,6 +415,10 @@ printf 'RIFF....WAVE' > "$last"
         assert.ok(log.includes("pactl set-card-profile cardA output:iec958-stereo"));
         assert.ok(log.includes("--device=sinkA") && log.includes("--channel-map=front-left"), `expected left test:\n${log}`);
         assert.ok(log.includes("--device=sinkA") && log.includes("--channel-map=front-right"), `expected right test:\n${log}`);
+        assert.ok(log.includes("--channel-map=front-center"), `expected front-center test:\n${log}`);
+        assert.ok(log.includes("--channel-map=rear-left"), `expected rear-left test:\n${log}`);
+        assert.ok(log.includes("--channel-map=side-right"), `expected side-right test:\n${log}`);
+        assert.ok(log.includes("--channel-map=lfe"), `expected lfe subwoofer test:\n${log}`);
         assert.ok(micOut.includes("RECORDING") && micOut.includes("PLAYING") && micOut.includes("DONE"), `unexpected mic test output: ${micOut}`);
     } finally {
         t.cleanup();
@@ -485,8 +497,22 @@ test("AudioService, OSD, and SoundDevicesPanel wire live PipeWire sync, ListMode
     const panel = fs.readFileSync(path.join(SEKAIPOP, "modules/sekai/settings/SoundDevicesPanel.qml"), "utf8");
     assert.ok(panel.includes("AudioService.sinksModel"));
     assert.ok(panel.includes("AudioService.liveSinkVolume"));
+    assert.ok(panel.includes("AudioService.profilesByKey[sinkCard.key]"));
+    assert.ok(panel.includes("AudioService.channelsByKey[sinkCard.key]"));
+    assert.ok(panel.includes('"sweep"'));
     assert.ok(panel.includes("readonly property int segCount: 28"));
     assert.ok(!panel.includes("CyberStripe"), "VU meter should use GPU-native Rectangle segments instead of Canvas");
+
+    const quickPage = fs.readFileSync(path.join(SEKAIPOP, "modules/sekai/settings/SettingsPageQuick.qml"), "utf8");
+    assert.ok(quickPage.includes('title: "Sound"'));
+    assert.ok(quickPage.includes("AudioService.sinksModel"));
+    assert.ok(quickPage.includes("AudioService.sourcesModel"));
+    assert.ok(quickPage.includes('openSection("hyprland", "Sound")'));
+
+    const qs = fs.readFileSync(path.join(SEKAIPOP, "services/QuickSource.qml"), "utf8");
+    assert.ok(qs.includes("audio/audio-control.sh"));
+    assert.ok(qs.includes("activate_output"));
+    assert.ok(qs.includes("activate_input"));
 });
 
 test("install.sh seeds default EasyEffects preset and execs.lua no longer unconditionally autostart EasyEffects", () => {

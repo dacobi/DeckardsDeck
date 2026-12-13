@@ -19,9 +19,12 @@ Singleton {
 
     readonly property string script: Directories.script("audio/audio-control.sh")
 
-    // Driven by SoundDevicesPanel.visible so pactl subscribe and mic tests stop
-    // cleanly whenever the Sound settings card is not on screen.
+    // Driven by SoundDevicesPanel.visible (active) and SettingsPageQuick.visible
+    // (quickPageActive) so pactl subscribe and mic tests stop cleanly whenever
+    // neither sound UI is on screen.
     property bool active: false
+    property bool quickPageActive: false
+    readonly property bool anyActive: root.active || root.quickPageActive
     property bool showUnplugged: false
 
     property string defaultSink: ""
@@ -32,8 +35,9 @@ Singleton {
     // Keyed ListModels so updates patch rows in-place without tearing down Repeater delegates.
     readonly property alias sinksModel: sinksListModel
     readonly property alias sourcesModel: sourcesListModel
-    // Nested card profiles lookup keyed by device `key` (keeps ListModel strictly scalar).
+    // Nested card profiles & output channel maps keyed by device `key` (keeps ListModel scalar).
     property var profilesByKey: ({})
+    property var channelsByKey: ({})
 
     // Native PipeWire live binding for the active default sink & source (shared with OSDSource).
     PwObjectTracker {
@@ -55,9 +59,10 @@ Singleton {
         : 0
     readonly property bool liveSourceMuted: root.sourceAudio ? !!root.sourceAudio.muted : false
 
-    // Active output test indicator ("", or sinkId + "left"|"right"|"tone")
+    // Active output test indicator ("", or sinkId + active channel + sweep flag)
     property string testingSinkId: ""
     property string testingChannel: ""
+    property bool testingSweep: false
 
     // Live microphone VU meter (0..100) for one source at a time
     property string micMeterSourceId: ""
@@ -82,10 +87,25 @@ Singleton {
         return root.profilesByKey[key] || []
     }
 
-    onActiveChanged: {
-        if (active) {
+    function channelsFor(key) {
+        return root.channelsByKey[key] || []
+    }
+
+    onAnyActiveChanged: {
+        if (anyActive) {
             root.refresh()
         } else {
+            OSDSource.continuousDrag = false
+            root.draggingKind = ""
+            root.draggingKey = ""
+            root.stopMicMeter()
+            root.stopMicTest()
+            root.stopOutputTest()
+        }
+    }
+
+    onActiveChanged: {
+        if (!active) {
             OSDSource.continuousDrag = false
             root.draggingKind = ""
             root.draggingKey = ""
@@ -256,9 +276,13 @@ Singleton {
             deviceId, next ? "1" : "0"])
     }
 
-    function setCardProfile(cardId, profileName) {
+    function setCardProfile(cardId, profileName, portName, keepDefault) {
         if (!cardId || !profileName)
             return
+        if (keepDefault) {
+            root.activateDevice("sink", cardId, profileName, portName || "", "")
+            return
+        }
         Quickshell.execDetached(["bash", root.script, "set_card_profile", cardId, profileName])
         refreshSoon.restart()
     }
@@ -266,10 +290,19 @@ Singleton {
     function testOutput(sinkId, channel) {
         if (!sinkId)
             return
+        const ch = channel || "sweep"
+        const isSweep = (ch === "sweep" || ch === "all")
+        // Clicking the already-running sweep/channel stops it cleanly.
+        if (outputTestProc.running && root.testingSinkId === sinkId
+                && ((isSweep && root.testingSweep) || (!isSweep && !root.testingSweep && root.testingChannel === ch))) {
+            root.stopOutputTest()
+            return
+        }
         root.stopOutputTest()
         root.testingSinkId = sinkId
-        root.testingChannel = channel || "tone"
-        outputTestProc.exec(["bash", root.script, "test_output", sinkId, root.testingChannel])
+        root.testingSweep = isSweep
+        root.testingChannel = isSweep ? "" : ch
+        outputTestProc.exec(["bash", root.script, "test_output", sinkId, ch])
     }
 
     function stopOutputTest() {
@@ -277,6 +310,7 @@ Singleton {
             outputTestProc.running = false
         root.testingSinkId = ""
         root.testingChannel = ""
+        root.testingSweep = false
     }
 
     function toggleMicMeter(sourceId) {
@@ -327,11 +361,11 @@ Singleton {
 
     // Keep default sink/source model highlight fresh if changed externally.
     onLiveSinkNameChanged: {
-        if (root.active && !root.activating)
+        if (root.anyActive && !root.activating)
             refreshSoon.restart()
     }
     onLiveSourceNameChanged: {
-        if (root.active && !root.activating)
+        if (root.anyActive && !root.activating)
             refreshSoon.restart()
     }
 
@@ -350,13 +384,13 @@ Singleton {
     Timer {
         id: refreshSoon
         interval: 260
-        onTriggered: if (root.active && root.draggingKey === "") root.refresh()
+        onTriggered: if (root.anyActive && root.draggingKey === "") root.refresh()
     }
 
-    // Event-driven updates for device/profile hotplug while the Sound card is open.
+    // Event-driven updates for device/profile hotplug while a sound UI is open.
     Process {
         id: subscribeProc
-        running: root.active
+        running: root.anyActive
         command: ["setpriv", "--pdeathsig", "TERM", "pactl", "subscribe"]
         stdout: SplitParser {
             onRead: line => {
@@ -376,7 +410,7 @@ Singleton {
         id: activateProc
         onExited: {
             root.activating = false
-            if (root.active) {
+            if (root.anyActive) {
                 root.refresh()
                 refreshSoon.restart()
             }
@@ -396,11 +430,16 @@ Singleton {
                     const sourcesArr = Array.isArray(data.sources) ? data.sources : []
 
                     const profMap = {}
-                    for (let i = 0; i < sinksArr.length; i++)
-                        profMap[String(sinksArr[i].key || "")] = Array.isArray(sinksArr[i].profiles) ? sinksArr[i].profiles : []
+                    const chMap = {}
+                    for (let i = 0; i < sinksArr.length; i++) {
+                        const k = String(sinksArr[i].key || "")
+                        profMap[k] = Array.isArray(sinksArr[i].profiles) ? sinksArr[i].profiles : []
+                        chMap[k] = Array.isArray(sinksArr[i].channels) ? sinksArr[i].channels : []
+                    }
                     for (let i = 0; i < sourcesArr.length; i++)
                         profMap[String(sourcesArr[i].key || "")] = Array.isArray(sourcesArr[i].profiles) ? sourcesArr[i].profiles : []
                     root.profilesByKey = profMap
+                    root.channelsByKey = chMap
 
                     root._reconcileModel(sinksListModel, sinksArr, "sink")
                     root._reconcileModel(sourcesListModel, sourcesArr, "source")
@@ -413,9 +452,21 @@ Singleton {
 
     Process {
         id: outputTestProc
+        stdout: SplitParser {
+            onRead: line => {
+                const s = line.trim()
+                if (s.indexOf("CHANNEL:") === 0)
+                    root.testingChannel = s.slice(8)
+                else if (s === "DONE") {
+                    root.testingChannel = ""
+                    root.testingSweep = false
+                }
+            }
+        }
         onExited: {
             root.testingSinkId = ""
             root.testingChannel = ""
+            root.testingSweep = false
         }
     }
 

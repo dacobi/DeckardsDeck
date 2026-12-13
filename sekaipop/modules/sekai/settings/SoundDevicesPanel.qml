@@ -39,6 +39,26 @@ Column {
         return mt.pInkSub
     }
 
+    function channelLabel(ch, surround) {
+        switch (String(ch || "").toLowerCase()) {
+            case "front-left":   return surround ? "Front L" : "Test L"
+            case "front-right":  return surround ? "Front R" : "Test R"
+            case "front-center": return "Center"
+            case "side-left":    return "Side L"
+            case "side-right":   return "Side R"
+            case "rear-left":    return "Rear L"
+            case "rear-right":   return "Rear R"
+            case "rear-center":  return "Rear C"
+            case "lfe":          return "Sub (LFE)"
+            case "mono":         return "Mono"
+            default:             return String(ch || "Test")
+        }
+    }
+
+    function channelIcon(ch) {
+        return String(ch || "").toLowerCase() === "lfe" ? "speaker" : "hearing"
+    }
+
     // ===== header bar =====
     Item {
         width: parent.width
@@ -180,7 +200,12 @@ Column {
             readonly property int shownVolume: sinkCard.isLiveDefault ? AudioService.liveSinkVolume : sinkCard.volume
             readonly property bool shownMuted: sinkCard.isLiveDefault ? AudioService.liveSinkMuted : sinkCard.muted
             readonly property bool isTestingThis: sinkCard.deviceId !== "" && AudioService.testingSinkId === sinkCard.deviceId
-            readonly property var profilesList: AudioService.profilesFor(sinkCard.key)
+            readonly property var profilesList: AudioService.profilesByKey[sinkCard.key] || []
+            readonly property var channelsList: {
+                const c = AudioService.channelsByKey[sinkCard.key]
+                return (Array.isArray(c) && c.length > 0) ? c : ["front-left", "front-right"]
+            }
+            readonly property bool isSurround: sinkCard.channelsList.length > 2
 
             width: root.width
             height: sinkBody.implicitHeight + (sinkCard.online ? 28 : 22)
@@ -482,20 +507,26 @@ Column {
                                     capH: 32
                                     fontSize: 13
                                     selected: modelData.name === sinkCard.activeProfile
-                                    onClicked: AudioService.setCardProfile(sinkCard.cardId, modelData.name)
+                                    onClicked: AudioService.setCardProfile(
+                                        sinkCard.cardId, modelData.name, sinkCard.portName, sinkCard.isDefault)
                                 }
                             }
                         }
                     }
 
-                    // Row 3b: Per-channel output test buttons
-                    Row {
+                    // Row 3b: Dynamic per-channel output tests (Stereo / 5.1 / 7.1) + Test All sweep
+                    Column {
                         width: parent.width
-                        spacing: 8
+                        spacing: 6
 
                         Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: root.edgy ? "TEST OUTPUT" : "Test output"
+                            text: root.edgy
+                                ? (sinkCard.isSurround
+                                    ? ("TEST SPEAKERS (" + sinkCard.channelsList.length + "CH)")
+                                    : "TEST OUTPUT")
+                                : (sinkCard.isSurround
+                                    ? ("Test speakers (" + sinkCard.channelsList.length + "ch)")
+                                    : "Test output")
                             color: mt.pInkSub
                             font.family: root.edgy ? mt.monoFontFamily : mt.fontFamily
                             font.pixelSize: 11
@@ -503,31 +534,32 @@ Column {
                             font.letterSpacing: root.edgy ? 1.2 : 0
                         }
 
-                        SettingChip {
-                            icon: "hearing"
-                            label: "Test L"
-                            capH: 32
-                            fontSize: 13
-                            selected: sinkCard.isTestingThis && AudioService.testingChannel === "left"
-                            onClicked: AudioService.testOutput(sinkCard.deviceId, "left")
-                        }
+                        Flow {
+                            width: parent.width
+                            spacing: 8
 
-                        SettingChip {
-                            icon: "hearing"
-                            label: "Test R"
-                            capH: 32
-                            fontSize: 13
-                            selected: sinkCard.isTestingThis && AudioService.testingChannel === "right"
-                            onClicked: AudioService.testOutput(sinkCard.deviceId, "right")
-                        }
+                            Repeater {
+                                model: sinkCard.channelsList
 
-                        SettingChip {
-                            icon: "music_note"
-                            label: "Test"
-                            capH: 32
-                            fontSize: 13
-                            selected: sinkCard.isTestingThis && AudioService.testingChannel === "tone"
-                            onClicked: AudioService.testOutput(sinkCard.deviceId, "tone")
+                                delegate: SettingChip {
+                                    required property string modelData
+                                    icon: root.channelIcon(modelData)
+                                    label: root.channelLabel(modelData, sinkCard.isSurround)
+                                    capH: 32
+                                    fontSize: 13
+                                    selected: sinkCard.isTestingThis && AudioService.testingChannel === modelData
+                                    onClicked: AudioService.testOutput(sinkCard.deviceId, modelData)
+                                }
+                            }
+
+                            SettingChip {
+                                icon: (sinkCard.isTestingThis && AudioService.testingSweep) ? "stop" : "surround_sound"
+                                label: (sinkCard.isTestingThis && AudioService.testingSweep) ? "Stop" : "Test All"
+                                capH: 32
+                                fontSize: 13
+                                selected: sinkCard.isTestingThis && AudioService.testingSweep
+                                onClicked: AudioService.testOutput(sinkCard.deviceId, "sweep")
+                            }
                         }
                     }
                 }

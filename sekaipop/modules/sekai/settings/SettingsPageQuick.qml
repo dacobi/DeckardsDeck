@@ -14,6 +14,12 @@ SettingsPage {
     // (ThemeService.pickTheme; the main monitor's is the shell's theme).
     readonly property string screenName: QsWindow.window && QsWindow.window.screen ? String(QsWindow.window.screen.name) : ""
 
+    Binding {
+        target: AudioService
+        property: "quickPageActive"
+        value: page.visible
+    }
+
     SectionCard {
         title: "Look"
 
@@ -123,6 +129,103 @@ SettingsPage {
             label: "Bar"
             checked: SettingsService.flag("bar.visible")
             onToggled: SettingsService.toggle("bar.visible")
+        }
+    }
+
+    SectionCard {
+        id: quickSoundCard
+        title: "Sound"
+        icon: "volume_up"
+
+        Column {
+            width: quickSoundCard.innerWidth
+            spacing: 14
+
+            // Default output picker
+            Column {
+                width: parent.width
+                spacing: 8
+
+                Text {
+                    text: page.mt.settingsEdgy ? "DEFAULT OUTPUT" : "Default output"
+                    color: page.mt.settingsEdgy ? page.mt.accentCyan : page.mt.pInkSub
+                    font.family: page.mt.settingsEdgy ? page.mt.monoFontFamily : page.mt.fontFamily
+                    font.pixelSize: page.mt.settingsEdgy ? 12 : 14
+                    font.weight: Font.Bold
+                    font.letterSpacing: page.mt.settingsEdgy ? 1.5 : 0
+                }
+
+                Flow {
+                    width: parent.width
+                    spacing: 8
+
+                    Repeater {
+                        model: AudioService.sinksModel
+
+                        delegate: SettingChip {
+                            required property var model
+
+                            readonly property bool isDefault: (model.online && model.deviceId !== ""
+                                && AudioService.liveSinkReady && model.deviceId === AudioService.liveSinkName) || model.active
+
+                            icon: model.icon || "speaker"
+                            label: model.label
+                            capH: 36
+                            fontSize: 13
+                            selected: isDefault
+                            onClicked: AudioService.activateDevice(
+                                "sink", model.cardId, model.switchProfile, model.portName, model.deviceId)
+                        }
+                    }
+                }
+            }
+
+            // Default input picker
+            Column {
+                width: parent.width
+                spacing: 8
+
+                Text {
+                    text: page.mt.settingsEdgy ? "DEFAULT INPUT" : "Default input"
+                    color: page.mt.settingsEdgy ? page.mt.accentCyan : page.mt.pInkSub
+                    font.family: page.mt.settingsEdgy ? page.mt.monoFontFamily : page.mt.fontFamily
+                    font.pixelSize: page.mt.settingsEdgy ? 12 : 14
+                    font.weight: Font.Bold
+                    font.letterSpacing: page.mt.settingsEdgy ? 1.5 : 0
+                }
+
+                Flow {
+                    width: parent.width
+                    spacing: 8
+
+                    Repeater {
+                        model: AudioService.sourcesModel
+
+                        delegate: SettingChip {
+                            required property var model
+
+                            readonly property bool isDefault: (model.online && model.deviceId !== ""
+                                && AudioService.liveSourceReady && model.deviceId === AudioService.liveSourceName) || model.active
+
+                            icon: model.icon || "mic"
+                            label: model.label
+                            capH: 36
+                            fontSize: 13
+                            selected: isDefault
+                            onClicked: AudioService.activateDevice(
+                                "source", model.cardId, model.switchProfile, model.portName, model.deviceId)
+                        }
+                    }
+                }
+            }
+
+            SettingAction {
+                tileWidth: 320
+                icon: "tune"
+                label: "Sound & Equalizer"
+                detail: "Volume, 5.1/7.1 tests & 10-band EQ"
+                onActivated: if (page.host) page.host.openSection("hyprland", "Sound")
+            }
         }
     }
 

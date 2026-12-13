@@ -1531,14 +1531,10 @@ Scope {
     // while this is open, unlike the Wi-Fi/Bluetooth lists next to it.
     property bool audioMixerActive: false
 
+    readonly property string audioControlScript: Directories.script("audio/audio-control.sh")
+
     readonly property string audioSnapshotScript: [
-        "pactl get-default-sink 2>/dev/null",
-        "echo '___SPLIT___'",
-        "pactl get-default-source 2>/dev/null",
-        "echo '___SPLIT___'",
-        "pactl -f json list sinks 2>/dev/null",
-        "echo '___SPLIT___'",
-        "pactl -f json list sources 2>/dev/null",
+        "bash " + JSON.stringify(root.audioControlScript) + " snapshot 2>/dev/null",
         "echo '___SPLIT___'",
         "pactl -f json list sink-inputs 2>/dev/null",
         "echo '___SPLIT___'",
@@ -1558,14 +1554,34 @@ Scope {
         actionGen++
         audioDeviceSelectingId = id
         audioSetSinkId = id
-        setDefaultSinkAction.running = true
+        const dev = speakerDevices.find(d => d.id === id)
+        if (setDefaultSinkAction.running)
+            setDefaultSinkAction.running = false
+        if (dev) {
+            setDefaultSinkAction.exec([
+                "bash", root.audioControlScript, "activate_output",
+                dev.cardId || "", dev.switchProfile || "", dev.portName || "", dev.deviceId || ""
+            ])
+        } else {
+            setDefaultSinkAction.exec(["pactl", "set-default-sink", id])
+        }
     }
 
     function setDefaultSource(id) {
         actionGen++
         audioDeviceSelectingId = id
         audioSetSourceId = id
-        setDefaultSourceAction.running = true
+        const dev = microphoneDevices.find(d => d.id === id)
+        if (setDefaultSourceAction.running)
+            setDefaultSourceAction.running = false
+        if (dev) {
+            setDefaultSourceAction.exec([
+                "bash", root.audioControlScript, "activate_input",
+                dev.cardId || "", dev.switchProfile || "", dev.portName || "", dev.deviceId || ""
+            ])
+        } else {
+            setDefaultSourceAction.exec(["pactl", "set-default-source", id])
+        }
     }
 
     // kind is "sink-input" (a speaker-side app, from speakerStreams) or
@@ -1691,8 +1707,6 @@ Scope {
 
     function applyAudioSnapshot(text) {
         const parts = text.split("___SPLIT___")
-        const defSink = (parts[0] || "").trim()
-        const defSource = (parts[1] || "").trim()
 
         function parseArray(json) {
             try {
@@ -1703,24 +1717,36 @@ Scope {
             }
         }
 
-        const rawSinks = parseArray(parts[2])
-        const rawSources = parseArray(parts[3])
-        const rawSinkInputs = parseArray(parts[4])
-        const rawSourceOutputs = parseArray(parts[5])
-
-        function deviceEntry(d, defName) {
-            const name = d && d.name
-            if (!name)
-                return null
-            const desc = d.description || (d.properties && d.properties["device.description"]) || name
-            return { id: name, name: desc, active: name === defName }
+        let snap = {}
+        try {
+            snap = JSON.parse((parts[0] || "").trim() || "{}")
+        } catch (e) {
+            snap = {}
         }
 
-        const sinks = rawSinks.map(d => deviceEntry(d, defSink)).filter(Boolean)
-        const sources = rawSources.map(d => deviceEntry(d, defSource))
-            .filter(d => d && !/\.monitor$/.test(d.id))
-        sinks.sort((a, b) => (b.active - a.active))
-        sources.sort((a, b) => (b.active - a.active))
+        function mapDevice(d) {
+            if (!d)
+                return null
+            const key = String(d.key || d.id || "")
+            if (!key)
+                return null
+            return {
+                id: key,
+                deviceId: String(d.id || ""),
+                cardId: String(d.cardId || ""),
+                switchProfile: String(d.switchProfile || ""),
+                portName: String(d.portName || ""),
+                name: String(d.label || d.name || d.id || ""),
+                active: !!d.active,
+                online: !!d.online
+            }
+        }
+
+        const sinks = (Array.isArray(snap.sinks) ? snap.sinks : []).map(mapDevice).filter(Boolean)
+        const sources = (Array.isArray(snap.sources) ? snap.sources : []).map(mapDevice).filter(Boolean)
+        const rawSinkInputs = parseArray(parts[1])
+        const rawSourceOutputs = parseArray(parts[2])
+
         speakerDevices = sinks
         microphoneDevices = sources
 
@@ -1764,7 +1790,6 @@ Scope {
 
     Process {
         id: setDefaultSinkAction
-        command: ["pactl", "set-default-sink", root.audioSetSinkId]
         onExited: {
             root.audioDeviceSelectingId = ""
             root.refreshSoon()
@@ -1774,7 +1799,6 @@ Scope {
 
     Process {
         id: setDefaultSourceAction
-        command: ["pactl", "set-default-source", root.audioSetSourceId]
         onExited: {
             root.audioDeviceSelectingId = ""
             root.refreshSoon()

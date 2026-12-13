@@ -14,8 +14,8 @@
 #   audio-control.sh set_source_mute <source_name> <0|1>
 #   audio-control.sh set_sink_port <sink_name> <port_name>
 #   audio-control.sh set_source_port <source_name> <port_name>
-#   audio-control.sh set_card_profile <card_name> <profile_name>
-#   audio-control.sh test_output <sink_name> <left|right|tone>
+#   audio-control.sh set_card_profile <card_name> <profile_name> [port_name] [keep_default]
+#   audio-control.sh test_output <sink_name> <channel|sweep|tone>
 #   audio-control.sh mic_meter <source_name>
 #   audio-control.sh mic_loopback_test <source_name> [sink_name]
 
@@ -60,6 +60,79 @@ migrate_source_outputs() {
     for out in $(pactl list short source-outputs 2>/dev/null | awk '{print $1}'); do
         pactl move-source-output "$out" "$src" >/dev/null 2>&1 || true
     done
+}
+
+play_lfe_pulse() {
+    local sink="$1" tmpwav
+    tmpwav=$(mktemp /tmp/sekaipop-lfe-XXXXXX.wav)
+    python3 -c '
+import sys, math, struct, wave
+out_path = sys.argv[1]
+sr = 48000
+dur = 0.75
+n = int(sr * dur)
+freq = 65.0
+with wave.open(out_path, "wb") as w:
+    w.setnchannels(1)
+    w.setsampwidth(2)
+    w.setframerate(sr)
+    frames = bytearray()
+    for i in range(n):
+        t = i / sr
+        env = 0.5 * (1.0 - math.cos(2.0 * math.pi * i / (n - 1)))
+        val = int(max(-32767, min(32767, math.sin(2.0 * math.pi * freq * t) * env * 24000)))
+        frames += struct.pack("<h", val)
+    w.writeframes(frames)
+' "$tmpwav" 2>/dev/null
+    if [ -s "$tmpwav" ]; then
+        paplay --device="$sink" --channel-map=lfe "$tmpwav" >/dev/null 2>&1 || true
+    fi
+    rm -f "$tmpwav"
+}
+
+play_single_channel() {
+    local sink="$1" ch="$2" snd=""
+    case "$ch" in
+        left|front-left)
+            snd=$(find_sound audio-channel-front-left.oga Front_Left.wav audio-test-signal.oga bell.oga) || return 1
+            paplay --device="$sink" --channel-map=front-left "$snd" >/dev/null 2>&1 || true
+            ;;
+        right|front-right)
+            snd=$(find_sound audio-channel-front-right.oga Front_Right.wav audio-test-signal.oga bell.oga) || return 1
+            paplay --device="$sink" --channel-map=front-right "$snd" >/dev/null 2>&1 || true
+            ;;
+        front-center)
+            snd=$(find_sound audio-channel-front-center.oga Front_Center.wav audio-test-signal.oga bell.oga) || return 1
+            paplay --device="$sink" --channel-map=front-center "$snd" >/dev/null 2>&1 || true
+            ;;
+        rear-left)
+            snd=$(find_sound audio-channel-rear-left.oga Rear_Left.wav audio-test-signal.oga bell.oga) || return 1
+            paplay --device="$sink" --channel-map=rear-left "$snd" >/dev/null 2>&1 || true
+            ;;
+        rear-right)
+            snd=$(find_sound audio-channel-rear-right.oga Rear_Right.wav audio-test-signal.oga bell.oga) || return 1
+            paplay --device="$sink" --channel-map=rear-right "$snd" >/dev/null 2>&1 || true
+            ;;
+        rear-center)
+            snd=$(find_sound audio-channel-rear-center.oga Rear_Center.wav audio-test-signal.oga bell.oga) || return 1
+            paplay --device="$sink" --channel-map=rear-center "$snd" >/dev/null 2>&1 || true
+            ;;
+        side-left)
+            snd=$(find_sound audio-channel-side-left.oga Side_Left.wav audio-test-signal.oga bell.oga) || return 1
+            paplay --device="$sink" --channel-map=side-left "$snd" >/dev/null 2>&1 || true
+            ;;
+        side-right)
+            snd=$(find_sound audio-channel-side-right.oga Side_Right.wav audio-test-signal.oga bell.oga) || return 1
+            paplay --device="$sink" --channel-map=side-right "$snd" >/dev/null 2>&1 || true
+            ;;
+        lfe)
+            play_lfe_pulse "$sink"
+            ;;
+        *)
+            snd=$(find_sound audio-test-signal.oga complete.oga bell.oga) || return 1
+            paplay --device="$sink" "$snd" >/dev/null 2>&1 || true
+            ;;
+    esac
 }
 
 find_card_node() {
@@ -258,6 +331,22 @@ def friendly_label(port_desc, card_desc, product):
         return f"{base_port} — {card_desc}"
     return base_port or card_desc
 
+SWEEP_ORDER = [
+    "front-left", "front-center", "front-right",
+    "side-right", "rear-right", "rear-center", "rear-left", "side-left",
+    "lfe", "mono",
+]
+
+def parse_channels(entry):
+    if not entry:
+        return []
+    raw = [c.strip().lower() for c in str(entry.get("channel_map") or "").split(",") if c.strip()]
+    ordered = [c for c in SWEEP_ORDER if c in raw]
+    for c in raw:
+        if c not in ordered:
+            ordered.append(c)
+    return ordered
+
 # Index live sinks & hardware sources by card index
 sinks_by_card = {}
 for s in sinks_in:
@@ -356,7 +445,8 @@ for card in cards_in:
             "activePort": str(live.get("active_port") or "") if live else "",
             "activeProfile": active_profile,
             "switchProfile": active_profile if (live or shared_node_id) else best_prof,
-            "profiles": prof_list if live else [],
+            "profiles": prof_list,
+            "channels": parse_channels(live) if direction == "output" else [],
             "isEasyEffects": False,
         }
         if direction == "output":
@@ -403,6 +493,7 @@ def add_standalone(nodes, matched_set, cards_with_ports, def_target, dest, direc
             "activeProfile": str(card.get("active_profile") or "") if card else "",
             "switchProfile": "",
             "profiles": [],
+            "channels": parse_channels(n) if direction == "output" else [],
             "isEasyEffects": is_ee,
         })
 
@@ -580,26 +671,48 @@ except Exception:
 
     set_card_profile)
         [ -n "$arg1" ] && [ -n "$arg2" ] || exit 1
+        if [ "$arg4" = "1" ]; then
+            exec bash "$0" activate_output "$arg1" "$arg2" "$arg3" ""
+        fi
         pactl set-card-profile "$arg1" "$arg2"
         ;;
 
     test_output)
         [ -n "$arg1" ] || exit 1
         ch="${arg2:-tone}"
-        case "$ch" in
-            left)
-                snd=$(find_sound audio-channel-front-left.oga Front_Left.wav audio-test-signal.oga bell.oga) || exit 1
-                exec paplay --device="$arg1" --channel-map=front-left "$snd"
-                ;;
-            right)
-                snd=$(find_sound audio-channel-front-right.oga Front_Right.wav audio-test-signal.oga bell.oga) || exit 1
-                exec paplay --device="$arg1" --channel-map=front-right "$snd"
-                ;;
-            *)
-                snd=$(find_sound audio-test-signal.oga complete.oga bell.oga) || exit 1
-                exec paplay --device="$arg1" "$snd"
-                ;;
-        esac
+        if [ "$ch" = "sweep" ] || [ "$ch" = "all" ]; then
+            channels=$(python3 -c '
+import sys, json, subprocess
+order = ["front-left", "front-center", "front-right", "side-right", "rear-right", "rear-center", "rear-left", "side-left", "lfe", "mono"]
+try:
+    sinks = json.loads(subprocess.check_output(["pactl", "-f", "json", "list", "sinks"], text=True, stderr=subprocess.DEVNULL) or "[]")
+except Exception:
+    sinks = []
+raw = []
+for s in sinks:
+    if isinstance(s, dict) and s.get("name") == sys.argv[1]:
+        raw = [c.strip().lower() for c in str(s.get("channel_map") or "").split(",") if c.strip()]
+        break
+if not raw:
+    raw = ["front-left", "front-right"]
+ordered = [c for c in order if c in raw]
+for c in raw:
+    if c not in ordered:
+        ordered.append(c)
+for c in ordered:
+    print(c)
+' "$arg1")
+            for c in $channels; do
+                printf 'CHANNEL:%s\n' "$c"
+                play_single_channel "$arg1" "$c"
+                sleep 0.12
+            done
+            printf 'DONE\n'
+        else
+            printf 'CHANNEL:%s\n' "$ch"
+            play_single_channel "$arg1" "$ch"
+            printf 'DONE\n'
+        fi
         ;;
 
     mic_meter)
