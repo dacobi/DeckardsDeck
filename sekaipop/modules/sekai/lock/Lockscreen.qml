@@ -115,6 +115,7 @@ Scope {
     Process {
         id: logindWatcher
         property bool wasInactive: false
+        property bool deferredSleepResume: false
         running: true
         // scripts/system/logind-watch.sh handles systemd-logind's EMITS_INVALIDATION
         // Active property properly by querying `busctl get-property ... Session Active`
@@ -127,29 +128,50 @@ Scope {
             onRead: line => {
                 const ev = line.trim()
                 const lockOnSwitch = Number(SettingsService.get("idle.lock")) > 0
-                if (ev === "LOCK") {
+                if (ev === "INIT_ACTIVE=false") {
+                    logindWatcher.wasInactive = true
+                    LockState.setSessionActive(false, true)
+                } else if (ev === "INIT_ACTIVE=true") {
+                    logindWatcher.wasInactive = false
+                    LockState.setSessionActive(true, true)
+                } else if (ev === "LOCK") {
                     LockState.lockImmediate()
                 } else if (ev === "SLEEP_START") {
                     vtWakeTimer.stop()
                     LockState.beginSleep()
                 } else if (ev === "SLEEP_END") {
                     LockState.endSleep()
-                    lockContext.resumeFromSleep()
-                    if (LockState.locked) {
-                        lockContext.focusRequested()
-                        vtWakeTimer.begin()
+                    // PrepareForSleep(false) is system-wide: if another user / GDM owns
+                    // the active VT right now, defer resume & DPMS nudges until ACTIVE=true.
+                    if (LockState.sessionInactive) {
+                        logindWatcher.deferredSleepResume = true
+                    } else {
+                        logindWatcher.deferredSleepResume = false
+                        lockContext.resumeFromSleep()
+                        if (LockState.locked) {
+                            lockContext.focusRequested()
+                            vtWakeTimer.begin()
+                        }
                     }
                 } else if (ev === "ACTIVE=false") {
                     logindWatcher.wasInactive = true
+                    vtWakeTimer.stop()
+                    LockState.setSessionActive(false, false)
                     if (lockOnSwitch)
                         LockState.lockImmediate()
                 } else if (ev === "ACTIVE=true") {
                     const returnedFromAway = logindWatcher.wasInactive
+                    const hadDeferredSleep = logindWatcher.deferredSleepResume
                     logindWatcher.wasInactive = false
+                    logindWatcher.deferredSleepResume = false
                     if (returnedFromAway && lockOnSwitch && !LockState.locked)
                         LockState.lockImmediate()
+                    LockState.setSessionActive(true, false)
                     if (LockState.locked) {
-                        lockContext.resumed()
+                        if (hadDeferredSleep)
+                            lockContext.resumeFromSleep()
+                        else
+                            lockContext.resumed()
                         lockContext.focusRequested()
                         vtWakeTimer.begin()
                     }
@@ -162,24 +184,26 @@ Scope {
         }
     }
 
-    // After returning from GDM / another VT, Hyprland asynchronously re-modesets
-    // multi-monitor DRM outputs over ~0.1–1.0s and can leave stale desktop frames
-    // on screen until pointer damage occurs. Fire lock-wake.sh at 120ms, 450ms,
-    // and 950ms while locked (before the unlock prompt opens) so every monitor
-    // composites the Matrix lockscreen immediately without waiting for mouse input.
+    // After returning from GDM / another VT or waking from sleep, Hyprland
+    // asynchronously re-modesets multi-monitor DRM outputs and can leave stale
+    // desktop frames on screen until pointer damage occurs. Fire lock-wake.sh at
+    // 200ms, 700ms, and 1600ms ONLY while this session is active and locked so
+    // every monitor composites the static wake HUD and then live Matrix rain.
     Timer {
         id: vtWakeTimer
         property int step: 0
-        readonly property var delays: [120, 330, 500]
+        readonly property var delays: [200, 500, 900]
 
         function begin() {
+            if (LockState.sessionInactive || LockState.systemSleeping)
+                return
             step = 0
             interval = delays[0]
             restart()
         }
 
         onTriggered: {
-            if (!LockState.locked || lockContext.promptVisible)
+            if (!LockState.locked || LockState.sessionInactive || LockState.systemSleeping || lockContext.promptVisible)
                 return
             lockContext.resumed()
             lockContext.focusRequested()
@@ -238,7 +262,8 @@ Scope {
         // after a wake from sleep; hypridle's after_sleep_cmd (or a
         // keybind) can call this to hand it back.
         function focus(): void {
-            lockContext.focusRequested()
+            if (!LockState.sessionInactive && !LockState.systemSleeping)
+                lockContext.focusRequested()
         }
     }
 }

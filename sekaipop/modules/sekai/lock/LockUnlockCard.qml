@@ -84,7 +84,7 @@ Item {
     Timer {
         interval: 1000
         repeat: true
-        running: root.visible && !LockState.systemSleeping
+        running: root.visible && !LockState.renderPaused
         triggeredOnStart: true
         onTriggered: root.updateClock()
     }
@@ -378,7 +378,7 @@ Item {
                                 opacity: 0.9
 
                                 SequentialAnimation on opacity {
-                                    running: root.shown && !root.context.unlockInProgress && !LockState.systemSleeping
+                                    running: root.shown && !root.context.unlockInProgress && !LockState.renderPaused
                                     loops: Animation.Infinite
                                     NumberAnimation { to: 0.9; duration: 480 }
                                     NumberAnimation { to: 0.15; duration: 480 }

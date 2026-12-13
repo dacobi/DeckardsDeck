@@ -25,9 +25,11 @@ PanelWindow {
 
     screen: modelData
 
-    // Mapped only during locking / locked / unlocking — never during idle or screensaver.
+    // Mapped only during locking / locked (when GPU rendering is active) / unlocking.
+    // Unmapped while sleeping, on an inactive VT, or settling after wake so zero
+    // extra EGL/ShaderEffect windows sit alive across S3 suspend or VT switches.
     readonly property bool ringActive: LockState.phase === "locking"
-        || LockState.phase === "locked"
+        || (LockState.phase === "locked" && !LockState.renderPaused)
         || LockState.phase === "unlocking"
 
     visible: win.ringActive

@@ -3,16 +3,19 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 
-// 100% static cyberpunk standby screen shown on every monitor while the system
-// is entering sleep/hibernate (LockState.systemSleeping).
+// 100% static cyberpunk standby/resume HUD shown on every monitor while the system
+// is entering sleep/hibernate ("sleep") or settling after wake / VT return ("wake").
 // Deliberately contains ZERO timers, ZERO animations, and ZERO Behaviors so Qt
 // commits a single crisp frame and submits zero GPU/DRM flips while nvidia_drm
-// suspends.
+// suspends or completes atomic modesetting on resume.
 Item {
     id: root
 
     property real uiScale: 1
     property string screenName: ""
+    // "sleep" (Entering Standby) | "wake" (Returning From Standby)
+    property string mode: "sleep"
+    readonly property bool isWake: root.mode === "wake"
 
     readonly property real s: Math.max(0.75, root.uiScale)
     function px(v) { return Math.round(v * root.s) }
@@ -52,7 +55,7 @@ Item {
     Text {
         x: root.edgeMargin + root.px(10)
         y: root.edgeMargin + root.px(6)
-        text: "SYS.PWR // S3_STANDBY"
+        text: root.isWake ? "SYS.PWR // S3_RESUME" : "SYS.PWR // S3_STANDBY"
         color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.55)
         font.family: Theme.monoFontFamily
         font.pixelSize: root.px(11)
@@ -74,11 +77,11 @@ Item {
         font.letterSpacing: 1.4
     }
 
-    // Centered Deckard's Deck Standby HUD chassis
+    // Centered Deckard's Deck Standby / Resume HUD chassis
     Item {
         id: hudCard
         anchors.centerIn: parent
-        width: root.px(440)
+        width: root.px(480)
         height: contentCol.implicitHeight + root.px(52)
 
         // Subtle outer glow
@@ -177,7 +180,7 @@ Item {
 
                         MaterialIcon {
                             anchors.centerIn: parent
-                            name: "bedtime"
+                            name: root.isWake ? "bolt" : "bedtime"
                             size: root.px(28)
                             color: root.accent
                         }
@@ -188,7 +191,7 @@ Item {
                         spacing: root.px(4)
 
                         Text {
-                            text: "ENTERING STANDBY"
+                            text: root.isWake ? "RETURNING FROM STANDBY" : "ENTERING STANDBY"
                             color: root.inkMain
                             font.family: Theme.monoFontFamily
                             font.pixelSize: root.px(21)
@@ -197,7 +200,9 @@ Item {
                         }
 
                         Text {
-                            text: "SUSPENDING SESSION  ·  LINK PAUSED"
+                            text: root.isWake
+                                ? "RESTORING DISPLAYS  ·  SYNCING LINK"
+                                : "SUSPENDING SESSION  ·  LINK PAUSED"
                             color: root.inkDim
                             font.family: Theme.monoFontFamily
                             font.pixelSize: root.px(11)
@@ -216,7 +221,9 @@ Item {
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "GPU PIPELINE HALTED  //  AWAITING WAKE SIGNAL"
+                    text: root.isWake
+                        ? "RE-INITIALIZING GPU PIPELINE  //  HOLD"
+                        : "GPU PIPELINE HALTED  //  AWAITING WAKE SIGNAL"
                     color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.58)
                     font.family: Theme.monoFontFamily
                     font.pixelSize: root.px(10)

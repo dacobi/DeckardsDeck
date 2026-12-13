@@ -48,6 +48,26 @@ Singleton {
     // active DRM atomic flips from colliding with nvidia_drm suspend).
     property bool systemSleeping: false
 
+    // True while this logind session does NOT own the active VT (e.g. switched to
+    // GDM or another user). Prevents GPU shaders and DPMS nudges from running
+    // without DRM master, especially when PrepareForSleep(false) wakes another VT.
+    property bool sessionInactive: false
+
+    // Briefly true right after waking or returning to this VT while locked so
+    // NVIDIA DRM / DisplayPort monitors finish atomic modesetting before 3-monitor
+    // GPU Matrix rain shaders resume.
+    property bool wakeSettling: false
+    readonly property int wakeSettleMs: 750
+
+    // Unified GPU-pause gate across suspend, inactive VT, and post-wake DRM settle.
+    readonly property bool renderPaused: root.systemSleeping || root.sessionInactive || root.wakeSettling
+
+    // Static HUD mode while renderPaused is true: "sleep" (Entering Standby),
+    // "wake" (Returning From Standby), or "" when live Matrix rain is running.
+    readonly property string standbyMode: root.systemSleeping
+        ? "sleep"
+        : ((root.wakeSettling || root.sessionInactive) ? "wake" : "")
+
     // Briefly true right after screensaver -> locked handoff so ScreensaverOverlay
     // stays mapped until WlSessionLockSurface covers the screen (zero flicker).
     property bool screensaverHolding: false
@@ -118,11 +138,19 @@ Singleton {
     }
 
     // Safety net: if a suspend request is cancelled/inhibited and PrepareForSleep(false)
-    // never arrives after 30s of awake time, unpause Matrix rain automatically.
+    // never arrives after 30s of awake time, clear systemSleeping automatically.
     Timer {
         id: sleepGuardTimer
         interval: 30000
         onTriggered: root.systemSleeping = false
+    }
+
+    // Holds GPU Matrix rain paused for wakeSettleMs after returning to an active VT
+    // or waking from sleep so NVIDIA DRM / DisplayPort modesetting completes cleanly.
+    Timer {
+        id: wakeSettleTimer
+        interval: root.wakeSettleMs
+        onTriggered: root.wakeSettling = false
     }
 
     function startScreensaver(preview) {
@@ -239,10 +267,31 @@ Singleton {
         root.phase = "locked"
     }
 
+    // Tracks logind Session.Active transitions (GDM / multi-user VT switches).
+    // Pauses GPU rendering while inactive and runs a short post-return settle
+    // window when coming back to a locked session.
+    function setSessionActive(active, initial) {
+        const inactive = !active
+        if (inactive) {
+            wakeSettleTimer.stop()
+            root.wakeSettling = false
+            root.sessionInactive = true
+            return
+        }
+        const wasInactive = root.sessionInactive
+        root.sessionInactive = false
+        if (!initial && wasInactive && root.locked && !root.systemSleeping) {
+            root.wakeSettling = true
+            wakeSettleTimer.restart()
+        }
+    }
+
     // Engages WlSessionLock immediately and pauses all GPU Matrix rain rendering
     // right before suspend/hibernate so zero DRM atomic flips are in flight while
     // the display driver enters S3/S4.
     function beginSleep() {
+        wakeSettleTimer.stop()
+        root.wakeSettling = false
         root.systemSleeping = true
         sleepGuardTimer.restart()
         root.lockImmediate()
@@ -251,6 +300,10 @@ Singleton {
     function endSleep() {
         sleepGuardTimer.stop()
         root.systemSleeping = false
+        if (!root.sessionInactive && root.locked) {
+            root.wakeSettling = true
+            wakeSettleTimer.restart()
+        }
     }
 
     // Manual lock (SUPER+L / Lock now): engages WlSessionLock immediately so there
@@ -290,7 +343,9 @@ Singleton {
         if (root.phase !== "locked")
             return
         sleepGuardTimer.stop()
+        wakeSettleTimer.stop()
         root.systemSleeping = false
+        root.wakeSettling = false
         root.configureBlast(originScreenName, 115)
         root.locked = false
         WallpaperService.rollLockStyle()

@@ -77,8 +77,8 @@ Item {
 
     Connections {
         target: LockState
-        function onSystemSleepingChanged() {
-            if (LockState.systemSleeping) {
+        function onRenderPausedChanged() {
+            if (LockState.renderPaused) {
                 entryFadeAnim.stop()
                 root.entryOpacity = 1.0
             }
@@ -88,12 +88,12 @@ Item {
     MatrixRainCanvas {
         id: rain
         anchors.fill: parent
-        visible: !LockState.systemSleeping
+        visible: !LockState.renderPaused
         opacity: root.entryOpacity
         screenName: root.screenName
         uiScale: root.uiScale
         running: root.interactive
-            ? (root.visible && LockState.locked && !LockState.systemSleeping)
+            ? (root.visible && LockState.locked && !LockState.renderPaused)
             : (LockState.phase === "locking" || LockState.phase === "unlocking")
         // Real lock surface owns stepping while locked; LockRing only steps during
         // "locking" / "unlocking" when WlSessionLockSurface is not mapped.
@@ -116,7 +116,7 @@ Item {
         cursorShape: root.promptHere ? Qt.ArrowCursor : Qt.BlankCursor
 
         onPositionChanged: mouse => {
-            if (!root.interactive || !LockState.locked)
+            if (!root.interactive || !LockState.locked || LockState.renderPaused)
                 return
             if (!root.hasPointerBase) {
                 root.hasPointerBase = true
@@ -135,7 +135,7 @@ Item {
         }
 
         onPressed: {
-            if (!root.interactive || !LockState.locked)
+            if (!root.interactive || !LockState.locked || LockState.renderPaused)
                 return
             root.context.wakePrompt(root.screenName)
             root.grabKeys()
@@ -148,7 +148,7 @@ Item {
         focus: root.interactive
 
         Keys.onPressed: event => {
-            if (!root.interactive || !LockState.locked)
+            if (!root.interactive || !LockState.locked || LockState.renderPaused)
                 return
 
             const targetScreen = root.context.promptScreen !== "" ? root.context.promptScreen : root.screenName
@@ -237,21 +237,23 @@ Item {
             context: root.context
             overlay: root
             uiScale: root.uiScale
-            shown: root.promptHere && !LockState.systemSleeping
+            shown: root.promptHere && !LockState.renderPaused
             onFocusRequested: root.grabKeys()
         }
     }
 
-    // 100% static cyberpunk Standby HUD shown across all monitors while entering sleep
+    // 100% static cyberpunk Standby / Resume HUD shown across all monitors while
+    // entering sleep, parked on an inactive VT, or settling after wake / VT return.
     Loader {
         id: standbyLoader
         anchors.fill: parent
         z: 20
-        active: root.interactive && LockState.systemSleeping
+        active: root.interactive && LockState.renderPaused
 
         sourceComponent: LockStandbyOverlay {
             uiScale: root.uiScale
             screenName: root.screenName
+            mode: LockState.standbyMode === "wake" ? "wake" : "sleep"
         }
     }
 }

@@ -129,7 +129,7 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(fs.statSync(path.join(top, "assets/images/matrix-glyphs.png")).size > 5000, "matrix-glyphs.png non-empty");
 
     const canvasQml = read("modules/sekai/lock/MatrixRainCanvas.qml");
-    assert.ok(/FrameAnimation\s*\{[\s\S]{0,120}!LockState\.systemSleeping/.test(canvasQml), "MatrixRainCanvas pauses GPU FrameAnimation during system sleep");
+    assert.ok(/FrameAnimation\s*\{[\s\S]{0,120}!LockState\.renderPaused/.test(canvasQml), "MatrixRainCanvas pauses GPU FrameAnimation during sleep, inactive VT, and wake settle");
     assert.ok(/Directories\.asset\("images\/matrix-glyphs\.png"\)/.test(canvasQml), "MatrixRainCanvas loads pre-baked PNG atlas (zero CPU Canvas paint)");
     assert.ok(!/Canvas\s*\{/.test(canvasQml), "no slow runtime Canvas left in MatrixRainCanvas");
     assert.ok(/visible: !root\.unlockActive/.test(canvasQml), "MatrixRainCanvas hides opaque backdrop during unlock shockwave");
@@ -144,8 +144,13 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/function lockFromScreensaver\(\)/.test(lockState), "LockState.lockFromScreensaver");
     assert.ok(/function lockImmediate\(\)/.test(lockState), "LockState.lockImmediate");
     assert.ok(/property bool systemSleeping: false/.test(lockState)
+        && /property bool sessionInactive: false/.test(lockState)
+        && /property bool wakeSettling: false/.test(lockState)
+        && /readonly property bool renderPaused: root\.systemSleeping \|\| root\.sessionInactive \|\| root\.wakeSettling/.test(lockState)
+        && /readonly property string standbyMode:/.test(lockState)
+        && /function setSessionActive\(active, initial\)/.test(lockState)
         && /function beginSleep\(\)/.test(lockState)
-        && /function endSleep\(\)/.test(lockState), "LockState tracks systemSleeping across suspend/resume");
+        && /function endSleep\(\)/.test(lockState), "LockState tracks systemSleeping, sessionInactive, wakeSettling, renderPaused, and standbyMode");
     assert.ok(/property bool fadeInOnLock: false/.test(lockState), "LockState.fadeInOnLock");
     assert.ok(/readonly property int lockFadeMs: 350/.test(lockState), "LockState.lockFadeMs");
     assert.ok(/readonly property int unlockBlastMs:[\s\S]*screensaver\.unlockDuration[\s\S]*1200/.test(lockState), "LockState.unlockBlastMs reads screensaver.unlockDuration (default 1200)");
@@ -156,6 +161,7 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/id: handoffHoldTimer/.test(lockState), "LockState has handoffHoldTimer");
 
     const lockRing = read("modules/sekai/lock/LockRing.qml");
+    assert.ok(/\(LockState\.phase === "locked" && !LockState\.renderPaused\)/.test(lockRing), "LockRing unmaps hidden overlays while renderPaused (sleep/inactive VT/wake settle)");
     assert.ok(/id: rainLoader[\s\S]*active: win\.ringActive[\s\S]*MatrixRainCanvas/.test(lockRing), "LockRing renders MatrixRainCanvas directly without FBO double-pass");
     assert.ok(/unlockCenterX: LockState\.unlockOriginX - win\.screenX/.test(lockRing), "LockRing maps global unlock origin into local monitor X");
     assert.ok(/unlockCenterY: LockState\.unlockOriginY - win\.screenY/.test(lockRing), "LockRing maps global unlock origin into local monitor Y");
@@ -173,11 +179,14 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/id: entryFadeAnim/.test(surface) && /LockState\.fadeInOnLock/.test(surface), "LockMatrixSurface fades rain in from #030604 on manual lock");
     assert.ok(/avoidRect:\s*\(\{[\s\S]*active:\s*root\.promptHere && unlockCardLoader\.item !== null && unlockCardLoader\.item\.visible/.test(surface), "avoidRect tracks lazy unlockCardLoader");
     assert.ok(/Loader\s*\{[\s\S]*id: unlockCardLoader[\s\S]*anchors\.centerIn: parent[\s\S]*LockUnlockCard/.test(surface), "LockUnlockCard lazy-loaded and centered on cursor monitor");
-    assert.ok(/Loader\s*\{[\s\S]*id: standbyLoader[\s\S]*active: root\.interactive && LockState\.systemSleeping[\s\S]*LockStandbyOverlay/.test(surface), "LockStandbyOverlay shown across all monitors during systemSleeping");
+    assert.ok(/Loader\s*\{[\s\S]*id: standbyLoader[\s\S]*active: root\.interactive && LockState\.renderPaused[\s\S]*LockStandbyOverlay[\s\S]*mode: LockState\.standbyMode === "wake" \? "wake" : "sleep"/.test(surface), "LockStandbyOverlay shown across all monitors while renderPaused with sleep/wake mode");
 
     const standby = read("modules/sekai/lock/LockStandbyOverlay.qml");
-    assert.ok(/ENTERING STANDBY/.test(standby) && /DECKARD'S DECK/.test(standby), "LockStandbyOverlay shows Deckard's Deck standby HUD");
-    assert.ok(!/\b(Timer|NumberAnimation|SequentialAnimation|ColorAnimation|FrameAnimation|Behavior)\b/.test(standby.replace(/\/\/[^\n]*/g, "")), "LockStandbyOverlay is 100% static (zero timers or animations during suspend)");
+    assert.ok(/ENTERING STANDBY/.test(standby)
+        && /RETURNING FROM STANDBY/.test(standby)
+        && /DECKARD'S DECK/.test(standby)
+        && /property string mode: "sleep"/.test(standby), "LockStandbyOverlay supports both Entering Standby and Returning From Standby HUD modes");
+    assert.ok(!/\b(Timer|NumberAnimation|SequentialAnimation|ColorAnimation|FrameAnimation|Behavior)\b/.test(standby.replace(/\/\/[^\n]*/g, "")), "LockStandbyOverlay is 100% static (zero timers or animations during suspend/wake)");
 
     const overlay = read("modules/sekai/lock/ScreensaverOverlay.qml");
     assert.ok(/WlrLayershell\.layer: WlrLayer\.Overlay/.test(overlay), "ScreensaverOverlay uses Overlay layer");
@@ -196,12 +205,13 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/target: "screensaver"/.test(lockscreen), "Lockscreen exposes screensaver IPC handler");
     assert.ok(/LockState\.beginUnlock\(lockContext\.promptScreen\)/.test(lockscreen), "Lockscreen passes promptScreen into beginUnlock");
     assert.ok(/Directories\.script\("system\/logind-watch\.sh"\)/.test(lockscreen), "logindWatcher runs scripts/system/logind-watch.sh");
+    assert.ok(/ev === "INIT_ACTIVE=false"[\s\S]{0,120}LockState\.setSessionActive\(false, true\)/.test(lockscreen), "INIT_ACTIVE initializes sessionInactive without false wake");
     assert.ok(/ev === "LOCK"[\s\S]{0,60}LockState\.lockImmediate\(\)/.test(lockscreen), "LOCK engages WlSessionLock immediately");
     assert.ok(/ev === "SLEEP_START"[\s\S]{0,80}LockState\.beginSleep\(\)/.test(lockscreen), "SLEEP_START pauses GPU rain and locks immediately");
-    assert.ok(/ev === "SLEEP_END"[\s\S]{0,120}LockState\.endSleep\(\)/.test(lockscreen), "SLEEP_END resumes GPU rain and wakes monitors");
-    assert.ok(/ev === "ACTIVE=false"[\s\S]{0,140}lockOnSwitch[\s\S]{0,80}LockState\.lockImmediate\(\)/.test(lockscreen), "ACTIVE=false locks immediately when idle.lock > 0");
-    assert.ok(/ev === "ACTIVE=true"[\s\S]{0,400}lockContext\.resumed\(\)/.test(lockscreen), "ACTIVE=true refreshes render & focus on return");
-    assert.ok(/id: vtWakeTimer/.test(lockscreen) && /Directories\.script\("system\/lock-wake\.sh"\)/.test(lockscreen), "Lockscreen schedules staggered lock-wake.sh pulses on VT return");
+    assert.ok(/ev === "SLEEP_END"[\s\S]{0,300}LockState\.sessionInactive[\s\S]{0,100}deferredSleepResume = true/.test(lockscreen), "SLEEP_END defers resume and DPMS nudges when waking on an inactive VT");
+    assert.ok(/ev === "ACTIVE=false"[\s\S]{0,200}LockState\.setSessionActive\(false, false\)[\s\S]{0,120}lockOnSwitch[\s\S]{0,80}LockState\.lockImmediate\(\)/.test(lockscreen), "ACTIVE=false pauses GPU, stops wake timer, and locks immediately when idle.lock > 0");
+    assert.ok(/ev === "ACTIVE=true"[\s\S]{0,500}LockState\.setSessionActive\(true, false\)[\s\S]{0,220}lockContext\.resumed\(\)/.test(lockscreen), "ACTIVE=true enters wake settle and refreshes render & focus on return");
+    assert.ok(/id: vtWakeTimer[\s\S]{0,400}LockState\.sessionInactive \|\| LockState\.systemSleeping/.test(lockscreen) && /Directories\.script\("system\/lock-wake\.sh"\)/.test(lockscreen), "Lockscreen gates staggered lock-wake.sh pulses on active non-sleeping session");
 
     const settings = read("modules/sekai/settings/SettingsPageGeneral.qml");
     assert.ok(/title: "Screensaver"/.test(settings), "Settings has Screensaver card");
@@ -295,8 +305,8 @@ EOF
         const events = res.stdout.trim().split("\n").filter(Boolean);
         assert.deepStrictEqual(
             events,
-            ["ACTIVE=false", "ACTIVE=true", "LOCK", "SLEEP_START", "SLEEP_END"],
-            "emits deduplicated ACTIVE transitions from EMITS_INVALIDATION plus LOCK and SLEEP events"
+            ["INIT_ACTIVE=true", "ACTIVE=false", "ACTIVE=true", "LOCK", "SLEEP_START", "SLEEP_END"],
+            "emits initial active state, deduplicated ACTIVE transitions from EMITS_INVALIDATION, plus LOCK and SLEEP events"
         );
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
@@ -350,6 +360,26 @@ printf '%s\\n' "$*" >> "${logFile}"
             'dispatch movecursor 961 540',
             'dispatch movecursor 960 540'
         ], "hyprland.conf mode enables dpms and nudges cursor 1px and back");
+
+        // Inactive VT guard: must NOT touch hyprctl if logind reports Active=false
+        fs.rmSync(logFile);
+        fs.writeFileSync(path.join(bin, "busctl"), `#!/bin/sh
+if [ "$2" = "call" ] && [ "$6" = "GetSession" ]; then
+    echo 'o "/org/freedesktop/login1/session/_32"'
+    exit 0
+fi
+if [ "$2" = "get-property" ] && [ "$6" = "Active" ]; then
+    echo "b false"
+    exit 0
+fi
+exit 1
+`, { mode: 0o755 });
+        res = spawnSync("sh", [script], {
+            env: { PATH: bin + ":/usr/bin:/bin", XDG_CONFIG_HOME: tmp, HOME: tmp, XDG_SESSION_ID: "2" },
+            encoding: "utf8"
+        });
+        assert.strictEqual(res.status, 0);
+        assert.strictEqual(fs.existsSync(logFile), false, "lock-wake.sh refuses to invoke hyprctl while VT is inactive");
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
     }

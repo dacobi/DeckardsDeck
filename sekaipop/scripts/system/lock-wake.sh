@@ -7,6 +7,20 @@
 
 command -v hyprctl >/dev/null 2>&1 || exit 0
 
+# Never poke DPMS or move the cursor while our VT is inactive (e.g. GDM or another user owns DRM master).
+if [ -n "${XDG_SESSION_ID:-}" ] && command -v busctl >/dev/null 2>&1; then
+    sid=$(busctl --system call org.freedesktop.login1 /org/freedesktop/login1 \
+        org.freedesktop.login1.Manager GetSession s "$XDG_SESSION_ID" 2>/dev/null \
+        | sed -n 's/^o "\(.*\)"$/\1/p')
+    if [ -n "$sid" ]; then
+        active=$(busctl --system get-property org.freedesktop.login1 "$sid" \
+            org.freedesktop.login1.Session Active 2>/dev/null || true)
+        case "$active" in
+            *false*) exit 0 ;;
+        esac
+    fi
+fi
+
 cfg="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
 use_lua=0
 [ -f "$cfg/hyprland.lua" ] && use_lua=1

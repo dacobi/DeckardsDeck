@@ -1,6 +1,7 @@
 #!/bin/sh
 # Watches systemd-logind for session lock, suspend/resume, and VT/user-switch
 # Active transitions for THIS login session, emitting single-line events:
+#   INIT_ACTIVE=true|false
 #   LOCK
 #   SLEEP_START
 #   SLEEP_END
@@ -59,6 +60,9 @@ SEAT_PATH="/org/freedesktop/login1/seat/$SEAT"
 last_active=""
 if [ -n "$SID" ]; then
     last_active=$(query_active || true)
+    if [ -n "$last_active" ]; then
+        printf 'INIT_ACTIVE=%s\n' "$last_active"
+    fi
 fi
 
 check_active() {
