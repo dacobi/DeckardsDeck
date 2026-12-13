@@ -53,30 +53,43 @@ Singleton {
     // without DRM master, especially when PrepareForSleep(false) wakes another VT.
     property bool sessionInactive: false
 
+    // True briefly while preparing to hand off the seat to GDM/greeter via Switch User
+    // so LockStandbyOverlay commits a clean static HUD into Hyprland's DRM framebuffer
+    // before the VT switch occurs.
+    property bool switchingUser: false
+
     // True when a system suspend/hibernate occurred while this session was on an
     // inactive VT (e.g. suspended from GDM or GNOME), so returning to Hyprland
-    // displays the longer "RETURNING FROM STANDBY" settle HUD instead of "RESUMING SESSION".
+    // displays "RETURNING FROM STANDBY" instead of "RESUMING SESSION".
     property bool sleptWhileAway: false
 
     // Briefly true right after waking or returning to this VT while locked so
-    // NVIDIA DRM / DisplayPort monitors finish modesetting before 3-monitor
-    // GPU Matrix rain shaders resume.
+    // NVIDIA DRM / DisplayPort monitors (including slower QD-OLED panels) finish
+    // modesetting before 3-monitor GPU Matrix rain shaders resume.
     property bool wakeSettling: false
+    // True until every connected monitor has swapped a real compositor frame after
+    // ACTIVE=true / SLEEP_END (prevents the hold timer from expiring while modeset stalls).
+    property bool wakeAwaitingFrame: false
     // "wake" (Returning From Standby after sleep) | "resume" (Resuming Session on plain VT switch)
     property string wakeKind: "wake"
-    readonly property int wakeSettleSleepMs: 1500
-    readonly property int wakeSettleResumeMs: 800
+    readonly property int wakeHoldSleepMs: 900
+    readonly property int wakeHoldResumeMs: 700
+    readonly property int wakeSafetyCapMs: 3500
+    property var _wakeSwappedScreens: ({})
 
-    // Unified GPU-pause gate across suspend, inactive VT, and post-wake DRM settle.
-    readonly property bool renderPaused: root.systemSleeping || root.sessionInactive || root.wakeSettling
+    // Unified GPU-pause gate across suspend, user-switch handoff, inactive VT, and wake settle.
+    readonly property bool renderPaused: root.systemSleeping || root.switchingUser || root.sessionInactive || root.wakeSettling
 
     // Static HUD mode while renderPaused is true: "sleep" (Entering Standby),
-    // "wake" (Returning From Standby), "resume" (Resuming Session), or "" when live rain runs.
+    // "switch" (Switching User), "wake" (Returning From Standby),
+    // "resume" (Resuming Session), or "" when live rain runs.
     readonly property string standbyMode: root.systemSleeping
         ? "sleep"
-        : (root.wakeSettling
-            ? root.wakeKind
-            : (root.sessionInactive ? (root.sleptWhileAway ? "wake" : "resume") : ""))
+        : (root.switchingUser
+            ? "switch"
+            : (root.wakeSettling
+                ? root.wakeKind
+                : (root.sessionInactive ? (root.sleptWhileAway ? "wake" : "resume") : "")))
 
     // Briefly true right after screensaver -> locked handoff so ScreensaverOverlay
     // stays mapped until WlSessionLockSurface covers the screen (zero flicker).
@@ -155,12 +168,36 @@ Singleton {
         onTriggered: root.systemSleeping = false
     }
 
-    // Holds GPU Matrix rain paused after returning to an active VT or waking from
-    // sleep so NVIDIA DRM / DisplayPort modesetting completes cleanly.
+    // Safety net: if GDM / greeter fails to take the seat after Switch User,
+    // unpause the lockscreen automatically after 8s.
     Timer {
-        id: wakeSettleTimer
-        interval: root.wakeSettleSleepMs
-        onTriggered: root.wakeSettling = false
+        id: switchGuardTimer
+        interval: 8000
+        onTriggered: root.switchingUser = false
+    }
+
+    // Post-modeset hold timer: started ONLY once every monitor has swapped a real
+    // compositor frame of the static wake/resume HUD (notifyWakeFrameSwapped).
+    Timer {
+        id: wakeHoldTimer
+        interval: root.wakeHoldSleepMs
+        onTriggered: {
+            wakeSafetyTimer.stop()
+            root.wakeAwaitingFrame = false
+            root.wakeSettling = false
+        }
+    }
+
+    // Hard upper bound so wakeSettling can never hang if a monitor is powered off
+    // or never emits frameSwapped.
+    Timer {
+        id: wakeSafetyTimer
+        interval: root.wakeSafetyCapMs
+        onTriggered: {
+            wakeHoldTimer.stop()
+            root.wakeAwaitingFrame = false
+            root.wakeSettling = false
+        }
     }
 
     function startScreensaver(preview) {
@@ -277,35 +314,83 @@ Singleton {
         root.phase = "locked"
     }
 
+    // Starts the frame-gated post-wake / post-VT-return settle window.
+    // The short hold countdown does not begin until all monitors have actually
+    // swapped a frame through Hyprland (adapting automatically to slow QD-OLED modesets).
+    function beginWakeSettle(kind) {
+        wakeHoldTimer.stop()
+        root._wakeSwappedScreens = ({})
+        root.wakeKind = kind === "wake" ? "wake" : "resume"
+        root.wakeSettling = true
+        root.wakeAwaitingFrame = true
+        wakeSafetyTimer.restart()
+    }
+
+    // Called from LockMatrixSurface on Window.window.frameSwapped while wakeAwaitingFrame is true.
+    function notifyWakeFrameSwapped(screenName) {
+        if (!root.wakeSettling || !root.wakeAwaitingFrame || root.systemSleeping || root.sessionInactive || root.switchingUser)
+            return
+        const key = (screenName && screenName !== "") ? screenName : "__default__"
+        const seen = Object.assign({}, root._wakeSwappedScreens)
+        seen[key] = true
+        root._wakeSwappedScreens = seen
+        const expected = Math.max(1, Quickshell.screens.length)
+        if (Object.keys(seen).length < expected)
+            return
+        root.wakeAwaitingFrame = false
+        wakeHoldTimer.interval = root.wakeKind === "wake" ? root.wakeHoldSleepMs : root.wakeHoldResumeMs
+        wakeHoldTimer.restart()
+    }
+
+    // Engages WlSessionLock and paints the static SWITCHING USER HUD across all
+    // monitors before handing off the seat to GDM/greeter so Hyprland's saved DRM
+    // framebuffer never holds a frozen Matrix rain frame.
+    function beginSwitchUser() {
+        wakeHoldTimer.stop()
+        wakeSafetyTimer.stop()
+        root.wakeAwaitingFrame = false
+        root.wakeSettling = false
+        root.sleptWhileAway = false
+        root.switchingUser = true
+        switchGuardTimer.restart()
+        root.lockImmediate()
+    }
+
     // Tracks logind Session.Active transitions (GDM / multi-user VT switches).
-    // Pauses GPU rendering while inactive and runs a post-return settle window
-    // ("wake" 1500ms if the machine suspended while away, "resume" 800ms otherwise).
+    // Pauses GPU rendering while inactive and starts a frame-gated settle window
+    // ("wake" if the machine suspended while away, "resume" otherwise).
     function setSessionActive(active, initial) {
         const inactive = !active
         if (inactive) {
-            wakeSettleTimer.stop()
+            wakeHoldTimer.stop()
+            wakeSafetyTimer.stop()
+            switchGuardTimer.stop()
+            root.wakeAwaitingFrame = false
             root.wakeSettling = false
+            root.switchingUser = false
             root.sessionInactive = true
             return
         }
+        switchGuardTimer.stop()
+        root.switchingUser = false
         const wasInactive = root.sessionInactive
         const hadSleep = root.sleptWhileAway
         root.sessionInactive = false
         root.sleptWhileAway = false
-        if (!initial && wasInactive && root.locked && !root.systemSleeping) {
-            root.wakeKind = hadSleep ? "wake" : "resume"
-            root.wakeSettling = true
-            wakeSettleTimer.interval = hadSleep ? root.wakeSettleSleepMs : root.wakeSettleResumeMs
-            wakeSettleTimer.restart()
-        }
+        if (!initial && wasInactive && root.locked && !root.systemSleeping)
+            root.beginWakeSettle(hadSleep ? "wake" : "resume")
     }
 
     // Engages WlSessionLock immediately and pauses all GPU Matrix rain rendering
     // right before suspend/hibernate so zero DRM atomic flips are in flight while
     // the display driver enters S3/S4.
     function beginSleep() {
-        wakeSettleTimer.stop()
+        wakeHoldTimer.stop()
+        wakeSafetyTimer.stop()
+        switchGuardTimer.stop()
+        root.wakeAwaitingFrame = false
         root.wakeSettling = false
+        root.switchingUser = false
         root.systemSleeping = true
         if (root.sessionInactive)
             root.sleptWhileAway = true
@@ -320,10 +405,7 @@ Singleton {
             root.sleptWhileAway = true
         } else if (root.locked) {
             root.sleptWhileAway = false
-            root.wakeKind = "wake"
-            root.wakeSettling = true
-            wakeSettleTimer.interval = root.wakeSettleSleepMs
-            wakeSettleTimer.restart()
+            root.beginWakeSettle("wake")
         }
     }
 
@@ -364,9 +446,13 @@ Singleton {
         if (root.phase !== "locked")
             return
         sleepGuardTimer.stop()
-        wakeSettleTimer.stop()
+        switchGuardTimer.stop()
+        wakeHoldTimer.stop()
+        wakeSafetyTimer.stop()
         root.systemSleeping = false
+        root.switchingUser = false
         root.sleptWhileAway = false
+        root.wakeAwaitingFrame = false
         root.wakeSettling = false
         root.configureBlast(originScreenName, 115)
         root.locked = false

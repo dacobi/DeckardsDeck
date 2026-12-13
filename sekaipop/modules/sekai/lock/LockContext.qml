@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Pam
 import qs.services
+import qs.modules.common
 
 // The password side of the lockscreen: what's been typed, and asking
 // PAM whether it's right. Shared by every monitor's LockSurface (the
@@ -138,6 +139,23 @@ Scope {
         sleepAction.running = true
     }
 
+    // Lock, paint the static SWITCHING USER HUD across all monitors, wait 350ms
+    // so it commits into Hyprland's DRM framebuffer, then hand off the seat to GDM.
+    function switchUser() {
+        root.armed = ""
+        stopFp()
+        root.clearText()
+        root.hidePrompt()
+        LockState.beginSwitchUser()
+        switchUserTimer.restart()
+    }
+
+    Timer {
+        id: switchUserTimer
+        interval: 350
+        onTriggered: switchUserAction.running = true
+    }
+
     Timer {
         id: armTimer
         interval: 4000
@@ -164,6 +182,11 @@ Scope {
     Process {
         id: sleepAction
         command: ["sh", "-c", "systemctl suspend || loginctl suspend"]
+    }
+
+    Process {
+        id: switchUserAction
+        command: ["sh", Directories.script("system/switch-user.sh")]
     }
 
     function typeText(t) {

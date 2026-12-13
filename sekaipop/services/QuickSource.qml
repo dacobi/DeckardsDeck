@@ -1918,10 +1918,16 @@ Scope {
         root.lockThen("hibernate")
     }
 
+    function switchUser() {
+        root.lockThen("switchUser")
+    }
+
     function lockThen(action) {
         if (LockState.phase === "locked") {
             if (action === "sleep" || action === "hibernate")
                 LockState.beginSleep()
+            else if (action === "switchUser")
+                LockState.beginSwitchUser()
             root.pendingAfterLock = action
             settleTimer.restart()
             return
@@ -1930,6 +1936,8 @@ Scope {
         lockSafety.restart()
         if (action === "sleep" || action === "hibernate")
             LockState.beginSleep()
+        else if (action === "switchUser")
+            LockState.beginSwitchUser()
         else
             LockState.lock()
     }
@@ -1943,6 +1951,8 @@ Scope {
             hibernateAction.running = true
         else if (action === "sleep")
             sleepAction.running = true
+        else if (action === "switchUser")
+            switchUserAction.running = true
     }
 
     Connections {
@@ -2000,6 +2010,11 @@ Scope {
     Process {
         id: hibernateAction
         command: ["sh", "-c", "systemctl hibernate || loginctl hibernate"]
+    }
+
+    Process {
+        id: switchUserAction
+        command: ["sh", Directories.script("system/switch-user.sh")]
     }
 
     Process {

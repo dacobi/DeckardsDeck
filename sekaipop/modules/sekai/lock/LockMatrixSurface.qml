@@ -78,6 +78,16 @@ Item {
         }
     }
 
+    // Signals LockState once Hyprland + NVIDIA have finished modesetting this monitor
+    // and actually swapped the static wake/resume HUD frame to the display.
+    Connections {
+        target: Window.window
+        function onFrameSwapped() {
+            if (root.interactive && LockState.wakeAwaitingFrame)
+                LockState.notifyWakeFrameSwapped(root.screenName)
+        }
+    }
+
     Component.onCompleted: {
         if (root.interactive) {
             root.grabKeys()

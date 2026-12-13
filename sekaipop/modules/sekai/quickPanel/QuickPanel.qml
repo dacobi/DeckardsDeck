@@ -3176,6 +3176,10 @@ Scope {
                         onPowerOffRequested: root.source.powerOff()
                         onRebootRequested: root.source.reboot()
                         onLogoutRequested: root.source.logout()
+                        onSwitchUserRequested: {
+                            root.close()
+                            root.source.switchUser()
+                        }
                         onLockRequested: {
                             root.close()
                             root.source.lock()

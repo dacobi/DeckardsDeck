@@ -14,13 +14,14 @@ Item {
 
     property real uiScale: 1
     property string screenName: ""
-    // "sleep" (Entering Standby) | "wake" (Returning From Standby) | "resume" (Resuming Session)
+    // "sleep" (Entering Standby) | "switch" (Switching User) | "wake" (Returning From Standby) | "resume" (Resuming Session)
     property string mode: "sleep"
     // Bumped once on ACTIVE=true / discrete wake nudges to force a fresh wl_surface.commit
     // after Hyprland regains DRM master (zero timers or continuous animation).
     property int commitTick: 0
     readonly property bool isWake: root.mode === "wake"
     readonly property bool isResume: root.mode === "resume"
+    readonly property bool isSwitch: root.mode === "switch"
 
     readonly property real s: Math.max(0.75, root.uiScale)
     function px(v) { return Math.round(v * root.s) }
@@ -62,7 +63,9 @@ Item {
         y: root.edgeMargin + root.px(6)
         text: root.isWake
             ? "SYS.PWR // S3_RESUME"
-            : (root.isResume ? "SYS.VT // SESSION_SYNC" : "SYS.PWR // S3_STANDBY")
+            : (root.isResume
+                ? "SYS.VT // SESSION_SYNC"
+                : (root.isSwitch ? "SYS.VT // SEAT_HANDOFF" : "SYS.PWR // S3_STANDBY"))
         color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.55)
         font.family: Theme.monoFontFamily
         font.pixelSize: root.px(11)
@@ -187,7 +190,11 @@ Item {
 
                         MaterialIcon {
                             anchors.centerIn: parent
-                            name: root.isWake ? "bolt" : (root.isResume ? "radar" : "bedtime")
+                            name: root.isWake
+                                ? "bolt"
+                                : (root.isResume
+                                    ? "radar"
+                                    : (root.isSwitch ? "account_circle" : "bedtime"))
                             size: root.px(28)
                             color: root.accent
                         }
@@ -200,7 +207,9 @@ Item {
                         Text {
                             text: root.isWake
                                 ? "RETURNING FROM STANDBY"
-                                : (root.isResume ? "RESUMING SESSION" : "ENTERING STANDBY")
+                                : (root.isResume
+                                    ? "RESUMING SESSION"
+                                    : (root.isSwitch ? "SWITCHING USER" : "ENTERING STANDBY"))
                             color: root.inkMain
                             font.family: Theme.monoFontFamily
                             font.pixelSize: root.px(21)
@@ -213,7 +222,9 @@ Item {
                                 ? "RESTORING DISPLAYS  ·  SYNCING LINK"
                                 : (root.isResume
                                     ? "RESTORING DISPLAYS  ·  LINK ACTIVE"
-                                    : "SUSPENDING SESSION  ·  LINK PAUSED")
+                                    : (root.isSwitch
+                                        ? "SESSION LOCKED  ·  HANDING OFF SEAT"
+                                        : "SUSPENDING SESSION  ·  LINK PAUSED"))
                             color: root.inkDim
                             font.family: Theme.monoFontFamily
                             font.pixelSize: root.px(11)
@@ -236,7 +247,9 @@ Item {
                         ? "RE-INITIALIZING GPU PIPELINE  //  HOLD"
                         : (root.isResume
                             ? "SYNCING COMPOSITOR OUTPUTS  //  HOLD"
-                            : "GPU PIPELINE HALTED  //  AWAITING WAKE SIGNAL")
+                            : (root.isSwitch
+                                ? "GPU PIPELINE HALTED  //  TRANSFERRING TO GREETER"
+                                : "GPU PIPELINE HALTED  //  AWAITING WAKE SIGNAL"))
                     color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.58)
                     font.family: Theme.monoFontFamily
                     font.pixelSize: root.px(10)

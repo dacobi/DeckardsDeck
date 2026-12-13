@@ -145,15 +145,21 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/function lockImmediate\(\)/.test(lockState), "LockState.lockImmediate");
     assert.ok(/property bool systemSleeping: false/.test(lockState)
         && /property bool sessionInactive: false/.test(lockState)
+        && /property bool switchingUser: false/.test(lockState)
         && /property bool sleptWhileAway: false/.test(lockState)
         && /property bool wakeSettling: false/.test(lockState)
-        && /readonly property int wakeSettleSleepMs: 1500/.test(lockState)
-        && /readonly property int wakeSettleResumeMs: 800/.test(lockState)
-        && /readonly property bool renderPaused: root\.systemSleeping \|\| root\.sessionInactive \|\| root\.wakeSettling/.test(lockState)
+        && /property bool wakeAwaitingFrame: false/.test(lockState)
+        && /readonly property int wakeHoldSleepMs: 900/.test(lockState)
+        && /readonly property int wakeHoldResumeMs: 700/.test(lockState)
+        && /readonly property int wakeSafetyCapMs: 3500/.test(lockState)
+        && /readonly property bool renderPaused: root\.systemSleeping \|\| root\.switchingUser \|\| root\.sessionInactive \|\| root\.wakeSettling/.test(lockState)
         && /readonly property string standbyMode:/.test(lockState)
+        && /function beginWakeSettle\(kind\)/.test(lockState)
+        && /function notifyWakeFrameSwapped\(screenName\)/.test(lockState)
+        && /function beginSwitchUser\(\)/.test(lockState)
         && /function setSessionActive\(active, initial\)/.test(lockState)
         && /function beginSleep\(\)/.test(lockState)
-        && /function endSleep\(\)/.test(lockState), "LockState tracks systemSleeping, sessionInactive, sleptWhileAway, wakeSettling (1500ms/800ms), renderPaused, and standbyMode");
+        && /function endSleep\(\)/.test(lockState), "LockState tracks frame-gated wake settle, switchingUser, sleptWhileAway, renderPaused, and standbyMode");
     assert.ok(/property bool fadeInOnLock: false/.test(lockState), "LockState.fadeInOnLock");
     assert.ok(/readonly property int lockFadeMs: 350/.test(lockState), "LockState.lockFadeMs");
     assert.ok(/readonly property int unlockBlastMs:[\s\S]*screensaver\.unlockDuration[\s\S]*1200/.test(lockState), "LockState.unlockBlastMs reads screensaver.unlockDuration (default 1200)");
@@ -175,6 +181,9 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/property string promptScreen: ""/.test(lockCtx), "LockContext.promptScreen");
     assert.ok(/function wakePrompt\(screenName\)/.test(lockCtx), "LockContext.wakePrompt");
     assert.ok(/function hidePrompt\(\)/.test(lockCtx), "LockContext.hidePrompt");
+    assert.ok(/function switchUser\(\)/.test(lockCtx)
+        && /LockState\.beginSwitchUser\(\)/.test(lockCtx)
+        && /Directories\.script\("system\/switch-user\.sh"\)/.test(lockCtx), "LockContext.switchUser pre-paints static HUD before invoking switch-user.sh");
     assert.ok(/id: promptIdleTimer/.test(lockCtx), "LockContext.promptIdleTimer");
 
     const surface = read("modules/sekai/lock/LockMatrixSurface.qml");
@@ -184,16 +193,18 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/Loader\s*\{[\s\S]*id: unlockCardLoader[\s\S]*anchors\.centerIn: parent[\s\S]*LockUnlockCard/.test(surface), "LockUnlockCard lazy-loaded and centered on cursor monitor");
     assert.ok(/property int standbyCommitTick: 0/.test(surface)
         && /root\.standbyCommitTick\+\+/.test(surface), "LockMatrixSurface forces fresh surface commit on resumed() while paused");
-    assert.ok(/Loader\s*\{[\s\S]*id: standbyLoader[\s\S]*active: root\.interactive && LockState\.renderPaused[\s\S]*LockStandbyOverlay[\s\S]*mode: LockState\.standbyMode \|\| "sleep"[\s\S]*commitTick: root\.standbyCommitTick/.test(surface), "LockStandbyOverlay shown across all monitors while renderPaused with sleep/wake/resume mode and commitTick");
+    assert.ok(/onFrameSwapped\(\)[\s\S]{0,120}LockState\.notifyWakeFrameSwapped\(root\.screenName\)/.test(surface), "LockMatrixSurface reports per-monitor frameSwapped to gate wake hold timer");
+    assert.ok(/Loader\s*\{[\s\S]*id: standbyLoader[\s\S]*active: root\.interactive && LockState\.renderPaused[\s\S]*LockStandbyOverlay[\s\S]*mode: LockState\.standbyMode \|\| "sleep"[\s\S]*commitTick: root\.standbyCommitTick/.test(surface), "LockStandbyOverlay shown across all monitors while renderPaused with sleep/switch/wake/resume mode and commitTick");
 
     const standby = read("modules/sekai/lock/LockStandbyOverlay.qml");
     assert.ok(/ENTERING STANDBY/.test(standby)
+        && /SWITCHING USER/.test(standby)
         && /RETURNING FROM STANDBY/.test(standby)
         && /RESUMING SESSION/.test(standby)
         && /DECKARD'S DECK/.test(standby)
         && /property string mode: "sleep"/.test(standby)
-        && /property int commitTick: 0/.test(standby), "LockStandbyOverlay supports Entering Standby, Returning From Standby, and Resuming Session HUD modes");
-    assert.ok(!/\b(Timer|NumberAnimation|SequentialAnimation|ColorAnimation|FrameAnimation|Behavior)\b/.test(standby.replace(/\/\/[^\n]*/g, "")), "LockStandbyOverlay is 100% static (zero timers or animations during suspend/wake)");
+        && /property int commitTick: 0/.test(standby), "LockStandbyOverlay supports Entering Standby, Switching User, Returning From Standby, and Resuming Session HUD modes");
+    assert.ok(!/\b(Timer|NumberAnimation|SequentialAnimation|ColorAnimation|FrameAnimation|Behavior)\b/.test(standby.replace(/\/\/[^\n]*/g, "")), "LockStandbyOverlay is 100% static (zero timers or animations during suspend/wake/switch)");
 
     const overlay = read("modules/sekai/lock/ScreensaverOverlay.qml");
     assert.ok(/WlrLayershell\.layer: WlrLayer\.Overlay/.test(overlay), "ScreensaverOverlay uses Overlay layer");
@@ -219,6 +230,18 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/ev === "ACTIVE=false"[\s\S]{0,200}LockState\.setSessionActive\(false, false\)[\s\S]{0,120}lockOnSwitch[\s\S]{0,80}LockState\.lockImmediate\(\)/.test(lockscreen), "ACTIVE=false pauses GPU, stops wake timer, and locks immediately when idle.lock > 0");
     assert.ok(/ev === "ACTIVE=true"[\s\S]{0,500}LockState\.setSessionActive\(true, false\)[\s\S]{0,220}lockContext\.resumed\(\)/.test(lockscreen), "ACTIVE=true enters wake settle and refreshes render & focus on return");
     assert.ok(/id: vtWakeTimer[\s\S]{0,400}LockState\.sessionInactive \|\| LockState\.systemSleeping/.test(lockscreen) && /Directories\.script\("system\/lock-wake\.sh"\)/.test(lockscreen), "Lockscreen gates staggered lock-wake.sh pulses on active non-sleeping session");
+    assert.ok(/function switchUser\(\): void\s*\{\s*lockContext\.switchUser\(\)/.test(lockscreen), "Lockscreen exposes ipc call lock switchUser");
+
+    const unlockCard = read("modules/sekai/lock/LockUnlockCard.qml");
+    assert.ok(/label: "SWITCH"[\s\S]{0,80}root\.context\.switchUser\(\)/.test(unlockCard), "LockUnlockCard power rail has SWITCH user button");
+
+    const powerMenu = read("modules/sekai/quickPanel/PowerMenu.qml");
+    assert.ok(/signal switchUserRequested\(\)/.test(powerMenu) && /"Switch user"/.test(powerMenu), "PowerMenu includes Switch user pill");
+
+    const quickSource = read("services/QuickSource.qml");
+    assert.ok(/function switchUser\(\)/.test(quickSource)
+        && /LockState\.beginSwitchUser\(\)/.test(quickSource)
+        && /Directories\.script\("system\/switch-user\.sh"\)/.test(quickSource), "QuickSource.switchUser pre-paints static HUD before switch-user.sh");
 
     const settings = read("modules/sekai/settings/SettingsPageGeneral.qml");
     assert.ok(/title: "Screensaver"/.test(settings), "Settings has Screensaver card");
@@ -387,6 +410,30 @@ exit 1
         });
         assert.strictEqual(res.status, 0);
         assert.strictEqual(fs.existsSync(logFile), false, "lock-wake.sh refuses to invoke hyprctl while VT is inactive");
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+ok("switch-user.sh invokes GDM CreateTransientDisplay via busctl", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sekaipop-switch-"));
+    try {
+        const bin = path.join(tmp, "bin");
+        fs.mkdirSync(bin);
+        const logFile = path.join(tmp, "calls");
+        fs.writeFileSync(path.join(bin, "busctl"), `#!/bin/sh
+printf '%s\\n' "$*" >> "${logFile}"
+echo 'o "/org/gnome/DisplayManager/Displays/1"'
+exit 0
+`, { mode: 0o755 });
+        const script = path.join(top, "scripts", "system", "switch-user.sh");
+        const res = spawnSync("sh", [script], {
+            env: { PATH: bin + ":/usr/bin:/bin" },
+            encoding: "utf8"
+        });
+        assert.strictEqual(res.status, 0, "switch-user.sh exited cleanly");
+        const call = fs.readFileSync(logFile, "utf8").trim();
+        assert.ok(call.includes("CreateTransientDisplay"), "calls org.gnome.DisplayManager.LocalDisplayFactory.CreateTransientDisplay");
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
     }

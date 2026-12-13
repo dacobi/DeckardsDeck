@@ -196,7 +196,7 @@ Scope {
         readonly property var delays: [60, 250, 650, 1200]
 
         function begin() {
-            if (LockState.sessionInactive || LockState.systemSleeping)
+            if (LockState.sessionInactive || LockState.systemSleeping || LockState.switchingUser)
                 return
             step = 0
             interval = delays[0]
@@ -204,7 +204,7 @@ Scope {
         }
 
         onTriggered: {
-            if (!LockState.locked || LockState.sessionInactive || LockState.systemSleeping || lockContext.promptVisible)
+            if (!LockState.locked || LockState.sessionInactive || LockState.systemSleeping || LockState.switchingUser || lockContext.promptVisible)
                 return
             lockContext.resumed()
             lockContext.focusRequested()
@@ -259,11 +259,15 @@ Scope {
             LockState.lockImmediate()
         }
 
+        function switchUser(): void {
+            lockContext.switchUser()
+        }
+
         // Hyprland sometimes drops keyboard focus from the lock surface
         // after a wake from sleep; hypridle's after_sleep_cmd (or a
         // keybind) can call this to hand it back.
         function focus(): void {
-            if (!LockState.sessionInactive && !LockState.systemSleeping)
+            if (!LockState.sessionInactive && !LockState.systemSleeping && !LockState.switchingUser)
                 lockContext.focusRequested()
         }
     }

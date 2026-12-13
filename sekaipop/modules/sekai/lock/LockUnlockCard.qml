@@ -450,8 +450,8 @@ Item {
                 Row {
                     visible: root.showPower
                     width: parent.width
-                    spacing: root.px(8)
-                    readonly property real btnW: Math.floor((width - spacing * 2) / 3)
+                    spacing: root.px(6)
+                    readonly property real btnW: Math.floor((width - spacing * 3) / 4)
 
                     component PowerBtn: Rectangle {
                         id: pbtn
@@ -506,6 +506,11 @@ Item {
                         icon: "bedtime"
                         label: "SLEEP"
                         onTriggered: root.context.sleep()
+                    }
+                    PowerBtn {
+                        icon: "account_circle"
+                        label: "SWITCH"
+                        onTriggered: root.context.switchUser()
                     }
                     PowerBtn {
                         icon: "restart_alt"

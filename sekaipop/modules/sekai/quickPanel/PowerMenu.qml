@@ -73,11 +73,12 @@ Item {
             case 0: root.powerOffRequested(); break
             case 1: root.rebootRequested(); break
             case 2: root.logoutRequested(); break
-            case 3: root.lockRequested(); break
-            case 4: root.sleepRequested(); break
-            case 5: root.hibernateRequested(); break
-            case 6: root.firmwareRequested(); break
-            case 7: root.systemMonitorRequested(); break
+            case 3: root.switchUserRequested(); break
+            case 4: root.lockRequested(); break
+            case 5: root.sleepRequested(); break
+            case 6: root.hibernateRequested(); break
+            case 7: root.firmwareRequested(); break
+            case 8: root.systemMonitorRequested(); break
         }
         root.dismissRequested()
     }
@@ -95,6 +96,7 @@ Item {
     signal powerOffRequested()
     signal rebootRequested()
     signal logoutRequested()
+    signal switchUserRequested()
     signal lockRequested()
     signal sleepRequested()
     signal hibernateRequested()
@@ -103,12 +105,13 @@ Item {
     signal dismissRequested()
 
     // Top to bottom: Material Symbols Rounded names, in the same order
-    // as the signals they trigger (power off, reboot, log out, lock,
-    // sleep, hibernate, firmware, system monitor).
+    // as the signals they trigger (power off, reboot, log out, switch user,
+    // lock, sleep, hibernate, firmware, system monitor).
     readonly property var rows: [
         "power_settings_circle",
         "restart_alt",
         "exit_to_app",
+        "account_circle",
         "lock",
         "moon_stars",
         "hotel",
@@ -122,6 +125,7 @@ Item {
         "Shut down",
         "Reboot",
         "Log out",
+        "Switch user",
         "Lock",
         "Sleep",
         "Hibernate",
