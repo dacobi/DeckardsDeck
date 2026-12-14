@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Effects
+import qs.modules.common
 import "../../common/functions/WelcomeMath.js" as WM
 
 // The central ignition of the logo's entrance, and the small flash where the
@@ -20,9 +21,9 @@ Item {
     property real unit: 1
     property real run: 0
     property real flash: 0
-    property color glowColor: "#00f0ff"
-    property color ringColor: "#00f0ff"
-    property color starFill: "#ff2a55"
+    property color glowColor: Qt.color(Theme.pal.A || "#00f0ff")
+    property color ringColor: Qt.color(Theme.pal.A || "#00f0ff")
+    property color starFill: Qt.color(Theme.pal.C || "#9d176d")
     property color starInk: "#05070d"
 
     readonly property real u: WM.clamp01(root.run)

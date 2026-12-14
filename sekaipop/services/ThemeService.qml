@@ -54,7 +54,7 @@ Singleton {
     id: root
 
     readonly property var baseGroups: [
-        { id: "vs", name: "LAPD 2019 // Night City HUD", c: { border: "#1e3448", A: "#00f0ff", B: "#38bdf8", C: "#ff2a55", D: "#7dd3fc", E: "#00d2ff", F: "#ff5c7c", hudTint: "#0b1622", deep: "#070b12", rimHi: "#4a7491", bezel: "#111924", wallLight: "#34546e", wallMid: "#1e3346", wallDark: "#101b26", hardware: "#06090e", divider: "#d6eef8", lens: "#0091ea", glint: "#84ffff", hoverTint: "#162b3b", boardBg: "#0b1018", boardDot: "#1d3142", lockMint: "#00f0ff", lockPink: "#ff2a55" } },
+        { id: "vs", name: "LAPD 2019 // Night City HUD", c: { border: "#1e3448", A: "#00f0ff", B: "#38bdf8", C: "#9d176d", D: "#7dd3fc", E: "#00d2ff", F: "#c0268a", hudTint: "#0b1622", deep: "#070b12", rimHi: "#4a7491", bezel: "#111924", wallLight: "#34546e", wallMid: "#1e3346", wallDark: "#101b26", hardware: "#06090e", divider: "#d6eef8", lens: "#0091ea", glint: "#84ffff", hoverTint: "#162b3b", boardBg: "#0b1018", boardDot: "#1d3142", lockMint: "#00f0ff", lockPink: "#9d176d" } },
         { id: "leoneed", name: "2049 Vegas // Wallace Corp", c: { border: "#3d2616", A: "#ff9e2c", B: "#ffcc4d", C: "#e0532c", D: "#ffe082", E: "#ffb74d", F: "#ff7043", hudTint: "#1a0f08", deep: "#0c0805", rimHi: "#8c5e38", bezel: "#1c130c", wallLight: "#6b472a", wallMid: "#422b19", wallDark: "#24170d", hardware: "#0a0604", divider: "#f7e6d4", lens: "#ff6d00", glint: "#ffd180", hoverTint: "#2c1e13", boardBg: "#110c08", boardDot: "#362417", lockMint: "#ff9e2c", lockPink: "#ffcc4d" } },
         { id: "mmj", name: "Voight-Kampff // Bio Matrix", c: { border: "#183829", A: "#00ff7f", B: "#00e5c3", C: "#14b886", D: "#80ffdb", E: "#00e676", F: "#26c6da", hudTint: "#071912", deep: "#060e0a", rimHi: "#3f8261", bezel: "#0d1c15", wallLight: "#2e6349", wallMid: "#1c3f2e", wallDark: "#10241a", hardware: "#050a07", divider: "#d4f5e4", lens: "#00c853", glint: "#b9f6ca", hoverTint: "#142b20", boardBg: "#09110d", boardDot: "#1b3829", lockMint: "#00ff7f", lockPink: "#00e5c3" } },
         { id: "vbs", name: "Joi // Holo Magenta", c: { border: "#3b1932", A: "#ff2a85", B: "#c04cff", C: "#9d28d9", D: "#ff80bf", E: "#e040fb", F: "#00e5ff", hudTint: "#1b0918", deep: "#0c060b", rimHi: "#8f3d78", bezel: "#1e0d1a", wallLight: "#6e2b5c", wallMid: "#451a3a", wallDark: "#260f20", hardware: "#0b0409", divider: "#f7d8ec", lens: "#c51162", glint: "#ff80ab", hoverTint: "#2e1427", boardBg: "#120910", boardDot: "#3b1a32", lockMint: "#c04cff", lockPink: "#ff2a85" } },
@@ -88,7 +88,7 @@ Singleton {
     // Five colours the user applied from the Palette tool (modules/sekai/palette), seeded
     // with a default 5-colour strip so "Custom palette" is always available in `groups`.
     // Its colours are PaletteMath.toShell of them (plus any custom.pin* role overrides).
-    property var customColors: ["#1e3448", "#070b12", "#00f0ff", "#38bdf8", "#ff2a55"]
+    property var customColors: ["#1e3448", "#070b12", "#00f0ff", "#38bdf8", "#9d176d"]
     property bool customTouched: false
     readonly property string customPinA: MG.cleanHex(SettingsService.get("custom.pinA"))
     readonly property string customPinB: MG.cleanHex(SettingsService.get("custom.pinB"))

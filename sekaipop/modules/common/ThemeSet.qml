@@ -28,7 +28,7 @@ QtObject {
     readonly property color colBg: "#0d1118"
     readonly property color accentCyan: pal.A
     readonly property color accentMint: pal.B
-    readonly property color accentFrame: Qt.color(pal.C || "#ff2a55")
+    readonly property color accentFrame: Qt.color(pal.C || "#9d176d")
     readonly property color accentRed: accentFrame
     readonly property color accentYellow: Qt.color(pal.D || "#fcee0a")
     readonly property color accentGreen: Qt.color(pal.E || "#00ff66")
@@ -227,7 +227,7 @@ QtObject {
     // neighbours (the workspace badges, the lock dots) still read as different.
     readonly property var attributeColors: mono
         ? ["#e4e4e4", "#b0b0b0", "#f6f6f6", "#8c8c8c", "#cecece"]
-        : [String(pal.A || "#00F0FF"), String(pal.C || "#FF2A55"), String(pal.D || "#FCEE0A"), String(pal.E || "#00FF66"), String(pal.F || "#FF8800")]
+        : [String(pal.A || "#00F0FF"), String(pal.C || "#9D176D"), String(pal.D || "#FCEE0A"), String(pal.E || "#00FF66"), String(pal.F || "#C0268A")]
 
     readonly property int pillHeight: 36
     readonly property int radiusOuter: edgy ? 3 : 13

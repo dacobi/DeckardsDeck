@@ -42,6 +42,7 @@ const fn = name => { const m = svc.match(new RegExp("function " + name + "\\([^)
 for (const name of ["setSource", "fillFrom", "shuffle", "toggleLock", "saveFavorite", "removeFavorite", "toggleFavorite", "useFavorite", "copy", "copyAll", "persist", "snapshot", "restore"])
     assert.ok(!/ThemeService\./.test(fn(name)), "PaletteService." + name + "() must not touch the theme")
 assert.ok(/ThemeService\.applyPalette/.test(fn("apply")), "apply() applies")
+assert.ok(/ThemeService\.setTheme\(id\)/.test(fn("pickDefault")), "pickDefault() switches to a built-in default scheme")
 assert.ok(/ThemeService\.setTheme\(root\.prevTheme\)/.test(fn("undo")), "undo() restores the previous theme")
 
 // 4. the tool: Apply and Undo are single buttons; no IPC, no shuffle, no tab and no favourite applies anything
@@ -57,6 +58,10 @@ assert.ok(/function toggle\(\)/.test(ipc) && /function shuffle\(\)/.test(ipc), "
 assert.ok(!/apply|undo/.test(ipc), "the IPC handler cannot apply")
 // the strings the user reads say so
 assert.ok(/Preview only, theme unchanged/.test(tool))
+// expanded tool has a Defaults tab after Random wired to PaletteService.defaultThemes & pickDefault()
+assert.ok(/\{ id: "random", label: "Random" \},\s*\{ id: "defaults", label: "Defaults" \}/.test(tool), "PaletteTool places Defaults tab right after Random")
+assert.ok(/model: PaletteService\.defaultThemes/.test(tool) && /PaletteService\.pickDefault\(/.test(tool), "Defaults tab renders built-in schemes with 1-click pickDefault()")
+assert.ok(/readonly property var defaultThemes: ThemeService\.baseGroups\.concat\(ThemeService\.extraGroups\)/.test(svc), "PaletteService exposes all 7 built-in schemes (6 Noir sectors + Monochrome)")
 
 // 4b. the desktop widget: one Apply (the primary key), one Undo, and an IPC that cannot apply
 const wid = code(read(widgetFile))

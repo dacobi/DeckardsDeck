@@ -50,6 +50,10 @@ Scope {
     // to let "Copy all" say it did something
     property bool copiedAll: false
 
+    // Local tab flag for the expanded Defaults picker (keeps PaletteService.source valid for the desktop widget).
+    property bool defaultsTab: false
+    readonly property var activeDefaultTheme: PaletteService.defaultThemes.find(t => t.id === PaletteService.currentThemeId) || null
+
     // Which of the 5 swatches is currently open in the inline colour picker (-1 = none).
     property int editingIndex: -1
     readonly property string editingHex: (root.editingIndex >= 0 && root.editingIndex < 5)
@@ -245,7 +249,7 @@ Scope {
                 focus: true
 
                 Keys.onEscapePressed: root.close()
-                Keys.onSpacePressed: PaletteService.shuffle()
+                Keys.onSpacePressed: if (!root.defaultsTab) PaletteService.shuffle()
 
                 // Click outside the card closes it. Bottom of the stack so everything
                 // with its own MouseArea takes the click instead.
@@ -385,19 +389,22 @@ Scope {
 
                                 // says out loud whether the theme is being touched
                                 Rectangle {
+                                    readonly property bool synced: root.defaultsTab
+                                        ? (root.activeDefaultTheme !== null)
+                                        : PaletteService.applied
                                     anchors.verticalCenter: parent.verticalCenter
                                     height: 28
                                     width: statusRow.implicitWidth + 20
                                     radius: Theme.edgy ? Theme.radiusInner : 14
                                     antialiasing: true
                                     color: Theme.edgy
-                                        ? (PaletteService.applied
+                                        ? (synced
                                             ? Qt.rgba(Theme.accentGreen.r, Theme.accentGreen.g, Theme.accentGreen.b, 0.18)
                                             : Theme.hudSurface)
-                                        : (PaletteService.applied ? Theme.accentMint : Theme.surfaceHover)
+                                        : (synced ? Theme.accentMint : Theme.surfaceHover)
                                     border.width: Theme.edgy ? 1 : 2
                                     border.color: Theme.edgy
-                                        ? (PaletteService.applied ? Theme.accentGreen : Theme.accentFrame)
+                                        ? (synced ? Theme.accentGreen : Theme.accentFrame)
                                         : Theme.line
 
                                     Behavior on color { ColorAnimation { duration: 200 } }
@@ -409,21 +416,25 @@ Scope {
 
                                         MaterialIcon {
                                             anchors.verticalCenter: parent.verticalCenter
-                                            name: PaletteService.applied ? "check_circle" : "visibility"
+                                            name: parent.parent.synced ? "check_circle" : "visibility"
                                             size: 16
                                             color: Theme.edgy
-                                                ? (PaletteService.applied ? Theme.accentGreen : Theme.accentYellow)
-                                                : (PaletteService.applied ? Theme.colBorder : Theme.ink)
+                                                ? (parent.parent.synced ? Theme.accentGreen : Theme.accentYellow)
+                                                : (parent.parent.synced ? Theme.colBorder : Theme.ink)
                                         }
 
                                         Text {
                                             anchors.verticalCenter: parent.verticalCenter
-                                            text: Theme.edgy
-                                                ? (PaletteService.applied ? "THEME SYNCED" : "PREVIEW ONLY : UNCHANGED")
-                                                : (PaletteService.applied ? "Applied to the theme" : "Preview only, theme unchanged")
+                                            text: root.defaultsTab
+                                                ? (root.activeDefaultTheme
+                                                    ? (Theme.edgy ? ("ACTIVE : " + root.activeDefaultTheme.shortName.toUpperCase()) : root.activeDefaultTheme.name)
+                                                    : (Theme.edgy ? "CUSTOM / WALLPAPER ACTIVE" : "Custom or wallpaper theme active"))
+                                                : (Theme.edgy
+                                                    ? (PaletteService.applied ? "THEME SYNCED" : "PREVIEW ONLY : UNCHANGED")
+                                                    : (PaletteService.applied ? "Applied to the theme" : "Preview only, theme unchanged"))
                                             color: Theme.edgy
-                                                ? (PaletteService.applied ? Theme.accentGreen : Theme.accentYellow)
-                                                : (PaletteService.applied ? Theme.colBorder : Theme.ink)
+                                                ? (parent.parent.synced ? Theme.accentGreen : Theme.accentYellow)
+                                                : (parent.parent.synced ? Theme.colBorder : Theme.ink)
                                             font.family: Theme.edgy ? Theme.monoFontFamily : Theme.fontFamily
                                             font.pixelSize: Theme.edgy ? 11 : 12
                                             font.weight: Font.ExtraBold
@@ -486,15 +497,22 @@ Scope {
 
                             SegmentSwitch {
                                 id: tabs
-                                width: 330
+                                width: 416
                                 height: 34
                                 options: [
                                     { id: "wallpaper", label: "Wallpaper" },
                                     { id: "music", label: "Music" },
-                                    { id: "random", label: "Random" }
+                                    { id: "random", label: "Random" },
+                                    { id: "defaults", label: "Defaults" }
                                 ]
-                                current: PaletteService.source
+                                current: root.defaultsTab ? "defaults" : PaletteService.source
                                 onPicked: id => {
+                                    if (id === "defaults") {
+                                        root.defaultsTab = true
+                                        root.editingIndex = -1
+                                        return
+                                    }
+                                    root.defaultsTab = false
                                     if (id === "random") {
                                         PaletteService.shuffle()
                                     } else if (id === PaletteService.source) {
@@ -517,6 +535,8 @@ Scope {
                                 font.pixelSize: 12
                                 font.weight: Font.Bold
                                 text: {
+                                    if (root.defaultsTab)
+                                        return "Click a default scheme to apply"
                                     if (PaletteService.source === "random")
                                         return PaletteService.scheme !== "" ? ("Harmony: " + PaletteService.scheme + ", Space shuffles") : "Space shuffles"
                                     if (extractor.problem !== "")
@@ -526,9 +546,144 @@ Scope {
                             }
                         }
 
+                        // ===== built-in default colour schemes (Defaults tab) =====
+                        Grid {
+                            id: defaultsGrid
+                            visible: root.defaultsTab
+                            width: parent.width
+                            columns: 2
+                            spacing: 10
+
+                            Repeater {
+                                model: PaletteService.defaultThemes
+
+                                delegate: Rectangle {
+                                    id: defTile
+                                    required property var modelData
+                                    readonly property bool active: PaletteService.currentThemeId === modelData.id
+                                    readonly property color tileAccent: Qt.color(modelData.A)
+
+                                    width: Math.floor((defaultsGrid.width - defaultsGrid.spacing) / 2)
+                                    height: 76
+                                    radius: Theme.edgy ? Theme.radiusInner : 14
+                                    antialiasing: true
+                                    color: defMouse.containsMouse
+                                        ? Qt.lighter(Qt.color(modelData.hudTint), 1.25)
+                                        : Qt.color(modelData.hudTint)
+                                    border.width: active ? 2 : (defMouse.containsMouse ? 1.5 : 1)
+                                    border.color: active
+                                        ? defTile.tileAccent
+                                        : (defMouse.containsMouse
+                                            ? Qt.rgba(defTile.tileAccent.r, defTile.tileAccent.g, defTile.tileAccent.b, 0.72)
+                                            : Qt.color(modelData.border))
+
+                                    Behavior on border.color { ColorAnimation { duration: 140 } }
+
+                                    // Left accent bar
+                                    Rectangle {
+                                        x: 0
+                                        y: 0
+                                        width: 4
+                                        height: parent.height
+                                        radius: Theme.edgy ? 0 : 2
+                                        color: defTile.active ? defTile.tileAccent : Qt.color(defTile.modelData.C)
+                                    }
+
+                                    Column {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 14
+                                        anchors.rightMargin: 12
+                                        anchors.topMargin: 10
+                                        anchors.bottomMargin: 10
+                                        spacing: 9
+
+                                        Item {
+                                            width: parent.width
+                                            height: 20
+
+                                            Text {
+                                                anchors.left: parent.left
+                                                anchors.right: activeBadge.visible ? activeBadge.left : parent.right
+                                                anchors.rightMargin: activeBadge.visible ? 8 : 0
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: defTile.modelData.name
+                                                elide: Text.ElideRight
+                                                color: defTile.active ? defTile.tileAccent : "#f0f6fc"
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: 13
+                                                font.weight: Font.ExtraBold
+                                                font.styleName: Theme.fontStyleBold
+                                            }
+
+                                            Rectangle {
+                                                id: activeBadge
+                                                visible: defTile.active
+                                                anchors.right: parent.right
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                height: 18
+                                                width: activeText.implicitWidth + 12
+                                                radius: Theme.edgy ? 2 : 9
+                                                color: Qt.rgba(defTile.tileAccent.r, defTile.tileAccent.g, defTile.tileAccent.b, 0.22)
+                                                border.width: 1
+                                                border.color: defTile.tileAccent
+
+                                                Text {
+                                                    id: activeText
+                                                    anchors.centerIn: parent
+                                                    text: "ACTIVE"
+                                                    color: defTile.tileAccent
+                                                    font.family: Theme.monoFontFamily
+                                                    font.pixelSize: 9
+                                                    font.weight: Font.Black
+                                                    font.letterSpacing: 0.8
+                                                }
+                                            }
+                                        }
+
+                                        // 5-colour signature strip: border, deep, A, B, C
+                                        Row {
+                                            width: parent.width
+                                            height: 24
+                                            spacing: 5
+                                            readonly property real swW: Math.floor((width - spacing * 4) / 5)
+
+                                            Repeater {
+                                                model: [
+                                                    defTile.modelData.border,
+                                                    defTile.modelData.deep,
+                                                    defTile.modelData.A,
+                                                    defTile.modelData.B,
+                                                    defTile.modelData.C
+                                                ]
+
+                                                Rectangle {
+                                                    required property string modelData
+                                                    width: parent.swW
+                                                    height: parent.height
+                                                    radius: Theme.edgy ? 2 : 6
+                                                    color: modelData
+                                                    border.width: 1
+                                                    border.color: Qt.rgba(1, 1, 1, 0.22)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: defMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: PaletteService.pickDefault(defTile.modelData.id)
+                                    }
+                                }
+                            }
+                        }
+
                         // ===== the swatches =====
                         Row {
                             id: swatches
+                            visible: !root.defaultsTab
                             width: parent.width
                             spacing: (width - 5 * 124) / 4
 
@@ -559,7 +714,7 @@ Scope {
                         // ===== inline swatch colour picker =====
                         Rectangle {
                             id: pickerBar
-                            visible: root.editingIndex >= 0
+                            visible: !root.defaultsTab && root.editingIndex >= 0
                             width: parent.width
                             height: 92
                             radius: Theme.edgy ? Theme.radiusInner : 14
@@ -769,7 +924,7 @@ Scope {
 
                                     Repeater {
                                         model: [
-                                            "#00f0ff", "#ff2a55", "#fcee0a", "#00ff7f", "#38bdf8", "#a855f7",
+                                            "#00f0ff", "#9d176d", "#fcee0a", "#00ff7f", "#38bdf8", "#a855f7",
                                             "#ff9e2c", "#ff2a85", "#1e3448", "#0b1622", "#070b12", "#e6e6e6"
                                         ]
 
@@ -821,10 +976,12 @@ Scope {
 
                         // ===== actions =====
                         Item {
+                            visible: !root.defaultsTab || PaletteService.canUndo
                             width: parent.width
                             height: 37
 
                             Row {
+                                visible: !root.defaultsTab
                                 spacing: 10
 
                                 PaletteButton {
@@ -862,8 +1019,9 @@ Scope {
                                     onClicked: PaletteService.undo()
                                 }
 
-                                // the ONE button that changes the theme
+                                // the ONE button that changes the theme for custom palettes
                                 PaletteButton {
+                                    visible: !root.defaultsTab
                                     primary: true
                                     enabled: !PaletteService.applied
                                     icon: PaletteService.applied ? "check" : "format_paint"
@@ -875,6 +1033,7 @@ Scope {
 
                         // ===== live preview + how it maps =====
                         Item {
+                            visible: !root.defaultsTab
                             width: parent.width
                             height: preview.height
 
@@ -951,6 +1110,7 @@ Scope {
 
                         // ===== favourites =====
                         Column {
+                            visible: !root.defaultsTab
                             width: parent.width
                             spacing: 8
 

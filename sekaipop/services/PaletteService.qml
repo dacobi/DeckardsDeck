@@ -43,12 +43,30 @@ Singleton {
     // The theme id worn before the last Apply, so Undo can put it back
     property string prevTheme: ""
 
+    // Current live shell theme id (exposed so PaletteTool never touches ThemeService directly).
+    readonly property string currentThemeId: ThemeService.current
+
+    // Built-in default colour schemes (6 Noir sectors + Esper Monochrome) for the Defaults tab.
+    readonly property var defaultThemes: ThemeService.baseGroups.concat(ThemeService.extraGroups).map(g => ({
+        id: g.id,
+        name: g.name,
+        shortName: g.name.indexOf(" /") > 0 ? g.name.slice(0, g.name.indexOf(" /")) : g.name,
+        border: g.c.border,
+        deep: g.c.deep,
+        hudTint: g.c.hudTint || g.c.deep,
+        A: g.c.A,
+        B: g.c.B,
+        C: g.c.C || g.c.A,
+        mono: g.c.mono === true
+    }))
+
     readonly property bool isFavorite: PM.isFavorite(root.favorites, root.colors)
     // The shell is wearing exactly the strip's colours right now
     readonly property bool applied: ThemeService.current === "custom"
         && PM.sameColors(ThemeService.customColors, root.colors)
-    readonly property bool canUndo: ThemeService.current === "custom"
-        && root.prevTheme !== "" && root.prevTheme !== "custom" && ThemeService.has(root.prevTheme)
+    readonly property bool canUndo: root.prevTheme !== ""
+        && root.prevTheme !== ThemeService.current
+        && ThemeService.has(root.prevTheme)
 
     // ===== the desktop widget (modules/sekai/desktopWidgets/PaletteWidget.qml) =====
     // Off until you add it (Edit Desktop, Settings -> Desktop, or the ipc): a shell update
@@ -207,13 +225,24 @@ Singleton {
         root.setSize(root.small ? "full" : "2x2")
     }
 
-    // ===== wearing (the only two places the theme changes) =====
+    // ===== wearing (the only places the theme changes) =====
     function apply() {
         if (root.applied)
             return
         if (ThemeService.current !== "custom")
             root.prevTheme = ThemeService.current
         ThemeService.applyPalette(root.colors)
+        root.persist()
+    }
+
+    // One-click switch to one of the built-in default colour schemes (Defaults tab).
+    function pickDefault(id) {
+        if (!root.defaultThemes.some(t => t.id === id))
+            return
+        if (ThemeService.current === id)
+            return
+        root.prevTheme = ThemeService.current
+        ThemeService.setTheme(id)
         root.persist()
     }
 

@@ -346,6 +346,16 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
     const amp = Math.max(...amps)
     ok(amps.length >= 4 && amp >= 0.1 && amp <= 0.2, "the main wave's ripple is clearly a ripple (" + amp + " of the letters' height), not a flat band")
 }
+// ---- page 2 cyberpunk Cyberdeck HUD hero & default vs dark magenta ----
+{
+    const heroRaw = read("modules/sekai/welcome/WelcomeGlyphHero.qml")
+    const hero = codeOf("modules/sekai/welcome/WelcomeGlyphHero.qml")
+    ok(!/WelcomeLetter/.test(hero) && /CYBERDECK \/\/ MK-IV/.test(heroRaw) && /DECKARD\.OS/.test(heroRaw), "page 2 hero renders the procedural cyberpunk Cyberdeck HUD instead of a Material glyph")
+    const th = read("services/ThemeService.qml")
+    ok(/id: "vs"[^\n]*C: "#9d176d"[^\n]*F: "#c0268a"[^\n]*lockPink: "#9d176d"/.test(th), "default vs profile uses dark magenta (#9d176d / #c0268a) instead of dominating red")
+    const ign = codeOf("modules/sekai/welcome/WelcomeIgnition.qml")
+    ok(/Theme\.pal\.C \|\| "#9d176d"/.test(ign), "WelcomeIgnition follows Theme.pal.C with dark magenta fallback")
+}
 // ---- welcome-state.sh, the real script, in a throwaway state folder ----
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "welcome-test-"))
 const script = path.join(top, "scripts", "state", "welcome-state.sh")

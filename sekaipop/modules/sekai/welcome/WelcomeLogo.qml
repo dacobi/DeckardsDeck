@@ -51,9 +51,9 @@ Item {
     property color fill: Qt.color(Theme.pal.A)
     property color ink: Qt.color("#05070d")
     property color haloColor: Qt.rgba(Theme.accentCyan.r * 0.14, Theme.accentCyan.g * 0.14, Theme.accentCyan.b * 0.20, 0.94)
-    property color haloShadow: Qt.color(Theme.pal.C || "#ff2a55")
+    property color haloShadow: Qt.color(Theme.pal.C || "#9d176d")
     property color haloDots: Qt.color(Theme.pal.A)
-    property color sparkFill: Qt.color(Theme.pal.C || "#ff2a55")
+    property color sparkFill: Qt.color(Theme.pal.C || "#9d176d")
     // the dots' and the wave's ink: the fill, darker
     readonly property color dotInk: Qt.darker(root.fill, 1.4)
     // The wave texture's three tones, all made of the letter's own colour so it
@@ -241,7 +241,7 @@ Item {
             family: cell.small ? Theme.fontFamily : Theme.displayFontFamily
             pixelSize: Math.round(cell.pixelSize)
             axes: cell.small ? root.axes : ({})
-            fill: cell.small ? Qt.color(Theme.pal.C || "#ff2a55") : root.fill
+            fill: cell.small ? Qt.color(Theme.pal.C || "#9d176d") : root.fill
             outlineColor: root.ink
             halftone: cell.dots
             wave: cell.dots
