@@ -413,6 +413,7 @@ printf 'RIFF....WAVE' > "$last"
         assert.ok(log.includes("pactl set-sink-volume sinkA 150%"), `expected clamped 150% volume:\n${log}`);
         assert.ok(log.includes("pactl set-sink-port sinkA analog-output-headphones"));
         assert.ok(log.includes("pactl set-card-profile cardA output:iec958-stereo"));
+        assert.ok(log.includes("--device=sinkA") && log.includes("--raw --rate=48000 --format=s16le --channels=1"), `expected cold sink wake preroll:\n${log}`);
         assert.ok(log.includes("--device=sinkA") && log.includes("--channel-map=front-left"), `expected left test:\n${log}`);
         assert.ok(log.includes("--device=sinkA") && log.includes("--channel-map=front-right"), `expected right test:\n${log}`);
         assert.ok(log.includes("--channel-map=front-center"), `expected front-center test:\n${log}`);
@@ -420,6 +421,20 @@ printf 'RIFF....WAVE' > "$last"
         assert.ok(log.includes("--channel-map=side-right"), `expected side-right test:\n${log}`);
         assert.ok(log.includes("--channel-map=lfe"), `expected lfe subwoofer test:\n${log}`);
         assert.ok(micOut.includes("RECORDING") && micOut.includes("PLAYING") && micOut.includes("DONE"), `unexpected mic test output: ${micOut}`);
+
+        // Verify RUNNING sink skips silent wake preroll (0 ms delay)
+        fs.writeFileSync(t.log, "");
+        fs.writeFileSync(path.join(t.root, "running.json"), JSON.stringify([{ name: "sinkRun", state: "RUNNING" }]));
+        writeStub(t.bin, "pactl", `
+case "$*" in
+  "-f json list sinks") cat "${t.root}/running.json" ;;
+  *) echo "pactl $*" >> "$TEST_LOG" ;;
+esac
+`);
+        execFileSync("bash", [AUDIO_SH, "test_output", "sinkRun", "left"], { env: t.env });
+        const runLog = fs.readFileSync(t.log, "utf8");
+        assert.ok(!runLog.includes("--raw --rate=48000"), `RUNNING sink must skip wake preroll:\n${runLog}`);
+        assert.ok(runLog.includes("--device=sinkRun") && runLog.includes("--channel-map=front-left"));
     } finally {
         t.cleanup();
     }

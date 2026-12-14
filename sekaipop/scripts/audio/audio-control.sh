@@ -62,6 +62,36 @@ migrate_source_outputs() {
     done
 }
 
+wake_sink_for_test() {
+    local sink="$1" state="" bytes=0
+    state=$(python3 -c '
+import sys, json, subprocess
+try:
+    sinks = json.loads(subprocess.check_output(["pactl", "-f", "json", "list", "sinks"], text=True, stderr=subprocess.DEVNULL) or "[]")
+except Exception:
+    sinks = []
+for s in sinks:
+    if isinstance(s, dict) and s.get("name") == sys.argv[1]:
+        print(str(s.get("state") or "").upper())
+        break
+' "$sink")
+    case "$state" in
+        RUNNING)
+            return 0
+            ;;
+        IDLE)
+            # ~250 ms of 48 kHz mono s16le silence (96,000 bytes/s -> 24,000 bytes)
+            bytes=24000
+            ;;
+        *)
+            # SUSPENDED / unknown: ~650 ms so PipeWire resumes ALSA and S/PDIF/HDMI receivers lock PCM
+            bytes=62400
+            ;;
+    esac
+    dd if=/dev/zero bs="$bytes" count=1 2>/dev/null \
+        | paplay --device="$sink" --raw --rate=48000 --format=s16le --channels=1 >/dev/null 2>&1 || true
+}
+
 play_lfe_pulse() {
     local sink="$1" tmpwav
     tmpwav=$(mktemp /tmp/sekaipop-lfe-XXXXXX.wav)
@@ -729,6 +759,7 @@ except Exception:
     test_output)
         [ -n "$arg1" ] || exit 1
         ch="${arg2:-tone}"
+        wake_sink_for_test "$arg1"
         if [ "$ch" = "sweep" ] || [ "$ch" = "all" ]; then
             channels=$(python3 -c '
 import sys, json, subprocess
