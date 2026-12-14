@@ -65,6 +65,36 @@ Singleton {
     property string lastAppliedLayouts: ""
     property string pendingActiveTarget: ""
     property int restoreRetries: 0
+    // Protects kb.active from being overwritten by Hyprland's index-0 reset when USB
+    // keyboards re-enumerate across sleep/wake, VT switch, or unlock.
+    property bool wakeGuardActive: false
+    readonly property bool sessionAway: LockState.systemSleeping || LockState.sessionInactive || LockState.renderPaused
+    readonly property bool protectActive: root.sessionAway || root.wakeGuardActive
+
+    function clearWakeGuard() {
+        root.wakeGuardActive = false
+        wakePulseTimer.stop()
+        wakeGuardTimer.stop()
+    }
+
+    function armActiveRestore() {
+        if (!SettingsService.loaded || root.savedActive === "")
+            return
+        root.needsActiveRestore = true
+        root.pendingActiveTarget = root.savedActive
+        root.restoreRetries = 0
+        if (!root.sessionAway)
+            root.refresh()
+    }
+
+    function beginWakeRestore() {
+        if (!SettingsService.loaded || root.savedActive === "")
+            return
+        root.wakeGuardActive = true
+        wakePulseTimer.restart()
+        wakeGuardTimer.restart()
+        root.armActiveRestore()
+    }
 
     function applyLayoutsLive(layouts) {
         if (!layouts || layouts === "")
@@ -159,6 +189,7 @@ Singleton {
     // same on a Lua-mode and a hyprlang config. "all" moves every keyboard together, so the
     // code shown is always the one you are typing with.
     function cycle() {
+        root.clearWakeGuard()
         const ids = root.layoutIds.length > 0 ? root.layoutIds : root.configuredLayouts
         if (ids.length > 1) {
             const nextIdx = (root.activeIndex + 1) % ids.length
@@ -174,6 +205,7 @@ Singleton {
 
     // Straight to one layout, on every keyboard.
     function select(index) {
+        root.clearWakeGuard()
         root.activeIndex = index
         const ids = root.layoutIds.length > 0 ? root.layoutIds : root.configuredLayouts
         if (index >= 0 && index < ids.length) {
@@ -217,32 +249,36 @@ Singleton {
             onStreamFinished: {
                 try {
                     const parsed = JSON.parse(collector.text)
-                    const kb = (parsed.keyboards || []).find(k => k.main === true) || (parsed.keyboards || [])[0]
+                    const kbs = (parsed.keyboards || []).filter(k => (k.layout || "").trim() !== "")
+                    const kb = (parsed.keyboards || []).find(k => k.main === true) || kbs[0] || (parsed.keyboards || [])[0]
                     if (kb) {
-                        root.layoutName = kb.active_keymap || ""
                         const ids = (kb.layout || "").split(",").map(s => s.trim()).filter(s => s.length > 0)
                         root.layoutIds = ids
                         root.layoutCount = ids.length
                         root.activeIndex = kb.active_layout_index || 0
-                        if (SettingsService.loaded && !root.pendingWrite) {
+                        const expectedCode = root.pendingActiveTarget !== "" ? root.pendingActiveTarget : root.savedActive
+                        const expectedIdx = expectedCode !== "" ? ids.indexOf(expectedCode) : -1
+                        const keepSavedDisplay = root.protectActive && expectedIdx >= 0 && expectedIdx !== root.activeIndex
+                        if (!keepSavedDisplay)
+                            root.layoutName = kb.active_keymap || ""
+                        if (SettingsService.loaded && !root.pendingWrite && !root.sessionAway) {
                             const currentJoined = ids.join(",")
+                            const anyMismatch = expectedIdx >= 0 && kbs.some(k => (k.active_layout_index || 0) !== expectedIdx)
                             if (root.savedLayouts !== "" && currentJoined !== root.savedLayouts && root.restoreRetries < 6) {
                                 root.restoreRetries++
                                 root.lastAppliedLayouts = root.savedLayouts
                                 root.needsActiveRestore = true
                                 root.applyLayoutsLive(root.savedLayouts)
                                 refetch.restart()
-                            } else if (root.needsActiveRestore) {
+                            } else if (root.needsActiveRestore || root.wakeGuardActive) {
                                 if (root.savedLayouts === "" && ids.length > 1)
                                     SettingsService.set("kb.layouts", currentJoined)
-                                const targetCode = root.pendingActiveTarget !== "" ? root.pendingActiveTarget : root.savedActive
-                                const targetIdx = targetCode !== "" ? ids.indexOf(targetCode) : -1
-                                if (targetIdx >= 0 && targetIdx !== root.activeIndex) {
+                                if (expectedIdx >= 0 && (expectedIdx !== root.activeIndex || anyMismatch)) {
                                     if (root.restoreRetries < 6) {
                                         root.restoreRetries++
-                                        root.pendingActiveTarget = targetCode
-                                        root.activeIndex = targetIdx
-                                        Quickshell.execDetached(["hyprctl", "switchxkblayout", "all", String(targetIdx)])
+                                        root.pendingActiveTarget = expectedCode
+                                        root.activeIndex = expectedIdx
+                                        Quickshell.execDetached(["hyprctl", "switchxkblayout", "all", String(expectedIdx)])
                                         refetch.restart()
                                     } else {
                                         root.needsActiveRestore = false
@@ -253,7 +289,7 @@ Singleton {
                                     root.needsActiveRestore = false
                                     root.pendingActiveTarget = ""
                                     root.restoreRetries = 0
-                                    if (root.savedActive === "" && ids.length > 0 && root.activeIndex >= 0 && root.activeIndex < ids.length)
+                                    if (!root.wakeGuardActive && root.savedActive === "" && ids.length > 0 && root.activeIndex >= 0 && root.activeIndex < ids.length)
                                         SettingsService.set("kb.active", ids[root.activeIndex])
                                 }
                             } else if (root.pendingActiveTarget !== "") {
@@ -266,7 +302,7 @@ Singleton {
                                     Quickshell.execDetached(["hyprctl", "switchxkblayout", "all", String(targetIdx)])
                                     refetch.restart()
                                 }
-                            } else if (ids.length > 0 && root.activeIndex >= 0 && root.activeIndex < ids.length) {
+                            } else if (!root.protectActive && ids.length > 0 && root.activeIndex >= 0 && root.activeIndex < ids.length) {
                                 if (root.savedLayouts === "" && ids.length > 1)
                                     SettingsService.set("kb.layouts", currentJoined)
                                 if (root.savedActive !== ids[root.activeIndex])
@@ -292,6 +328,17 @@ Singleton {
         function onRawEvent(event) {
             // Hyprland sends "activelayout" as "<device>,<layout name>"
             if (event.name === "activelayout") {
+                if (root.protectActive && root.savedActive !== "") {
+                    // During sleep, inactive VT, or the post-wake USB re-enumeration window,
+                    // ignore Hyprland's reset to layout 0 and re-apply kb.active once awake.
+                    if (!root.sessionAway) {
+                        root.needsActiveRestore = true
+                        root.pendingActiveTarget = root.savedActive
+                        root.restoreRetries = 0
+                        refetch.restart()
+                    }
+                    return
+                }
                 root.layoutName = event.data.substring(event.data.indexOf(",") + 1)
                 // The event gives the name, not the place in the list; debounce across sub-devices.
                 refetch.restart()
@@ -324,11 +371,54 @@ Singleton {
 
     // Locking is when the code matters most and when a missed event would hurt: nobody can
     // fix it from the lockscreen, so start from what Hyprland says right now.
+    // Across sleep/wake, VT switches, and unlock, USB keyboards can re-enumerate at index 0;
+    // protect kb.active and actively restore it across all keyboards.
     Connections {
         target: LockState
         function onLockedChanged() {
             if (LockState.locked)
                 root.refresh()
+            else
+                root.beginWakeRestore()
+        }
+        function onRenderPausedChanged() {
+            if (LockState.renderPaused) {
+                refetch.stop()
+                root.wakeGuardActive = true
+                wakePulseTimer.stop()
+                wakeGuardTimer.stop()
+            } else {
+                root.beginWakeRestore()
+            }
+        }
+        function onSystemSleepingChanged() {
+            if (!LockState.systemSleeping && !LockState.renderPaused)
+                root.beginWakeRestore()
+        }
+        function onSessionInactiveChanged() {
+            if (!LockState.sessionInactive && !LockState.renderPaused)
+                root.beginWakeRestore()
+        }
+    }
+
+    // Mid-window check catches slow USB HID keyboards finishing re-enumeration after S3 wake.
+    Timer {
+        id: wakePulseTimer
+        interval: 1500
+        onTriggered: {
+            if (root.wakeGuardActive && !root.sessionAway)
+                root.armActiveRestore()
+        }
+    }
+
+    // End of post-wake settle window: release guard after one final restore verification.
+    Timer {
+        id: wakeGuardTimer
+        interval: 5000
+        onTriggered: {
+            root.wakeGuardActive = false
+            if (!root.sessionAway)
+                root.armActiveRestore()
         }
     }
 

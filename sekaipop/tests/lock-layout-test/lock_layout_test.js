@@ -93,4 +93,26 @@ ok(/property string pendingActiveTarget: ""/.test(service) && /root\.restoreRetr
 const settingsSvc = read("services/SettingsService.qml");
 ok(/loader\.streamDone = true[\s\S]{0,160}root\.loaded = true/.test(settingsSvc) && /if \(!loader\.streamDone\)\s*root\.loaded = true/.test(settingsSvc), "SettingsService sets loaded after StdioCollector parses settings.json");
 
+// ---- sleep / wake / VT-switch / unlock layout preservation ----
+ok(/readonly property bool sessionAway: LockState\.systemSleeping \|\| LockState\.sessionInactive \|\| LockState\.renderPaused/.test(service)
+    && /readonly property bool protectActive: root\.sessionAway \|\| root\.wakeGuardActive/.test(service),
+    "tracks sessionAway and wakeGuardActive to protect kb.active across sleep/wake/VT switches");
+ok(/function beginWakeRestore\(\)/.test(service)
+    && /function onRenderPausedChanged\(\)/.test(service)
+    && /function onSystemSleepingChanged\(\)/.test(service)
+    && /function onSessionInactiveChanged\(\)/.test(service)
+    && /else\s*root\.beginWakeRestore\(\)/.test(service),
+    "arms wake restore on wake from sleep, VT return, and unlock");
+ok(/id: wakePulseTimer[\s\S]{0,80}interval: 1500/.test(service)
+    && /id: wakeGuardTimer[\s\S]{0,80}interval: 5000/.test(service),
+    "re-verifies USB keyboard layout across a 5 s post-wake settle window");
+ok(/if \(root\.protectActive && root\.savedActive !== ""\)/.test(service)
+    && /else if \(!root\.protectActive && ids\.length > 0/.test(service),
+    "never overwrites kb.active during sleep/wake/VT-return USB re-enumeration while keeping XKB hotkeys working when awake");
+ok(/const anyMismatch = expectedIdx >= 0 && kbs\.some\(k => \(k\.active_layout_index \|\| 0\) !== expectedIdx\)/.test(service),
+    "restores all keyboards if any re-attached USB keyboard resets to layout 0");
+ok(/function cycle\(\) \{\s*root\.clearWakeGuard\(\)/.test(service)
+    && /function select\(index\) \{\s*root\.clearWakeGuard\(\)/.test(service),
+    "explicit UI layout switches clear the wake guard immediately");
+
 console.log("lock layout: " + n + " checks passed");
