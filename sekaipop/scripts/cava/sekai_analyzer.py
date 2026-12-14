@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import shutil
 import signal
 import subprocess
@@ -368,13 +369,21 @@ def open_capture():
     attempts = []
     if shutil.which("parec"):
         attempts.append(["parec", "--device=@DEFAULT_MONITOR@", "--format=s16le",
-                         "--rate=%d" % SR, "--channels=1", "--latency-msec=20"])
+                         "--rate=%d" % SR, "--channels=1", "--latency-msec=20",
+                         "--client-name=sekaipop-visualizer",
+                         "--property=sekaipop.internal=visualizer",
+                         "--property=application.id=sekaipop.visualizer"])
     if shutil.which("pw-record"):
-        attempts.append(["pw-record", "-P", "stream.capture.sink=true", "--format", "s16",
+        attempts.append(["pw-record", "-P",
+                         '{ stream.capture.sink=true sekaipop.internal="visualizer" application.id="sekaipop.visualizer" }',
+                         "--format", "s16",
                          "--rate", str(SR), "--channels", "1", "-"])
     if not attempts:
         raise RuntimeError("neither parec (pipewire-pulse / pulseaudio-utils) nor pw-record found")
-    return subprocess.Popen(attempts[0], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    env = os.environ.copy()
+    env.setdefault("PIPEWIRE_PROPS", '{ sekaipop.internal = "visualizer" application.id = "sekaipop.visualizer" }')
+    env.setdefault("PULSE_PROP", "sekaipop.internal=visualizer application.id=sekaipop.visualizer")
+    return subprocess.Popen(attempts[0], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
 
 
 def read_exact(stream, n):

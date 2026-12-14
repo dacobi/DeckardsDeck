@@ -179,6 +179,8 @@ case "$mode" in
         have wf-recorder || { notify -i material:videocam "Recording" "wf-recorder is not installed"; exit 127; }
         mkdir -p "$(dirname "$file")" || exit 1
         enc=$(pick_encoder)
+        export PIPEWIRE_PROPS='{ sekaipop.internal = "recorder" application.id = "sekaipop.recorder" }'
+        export PULSE_PROP='sekaipop.internal=recorder application.id=sekaipop.recorder'
         case "$sound" in
             system)
                 sink=$(pactl get-default-sink 2>/dev/null)

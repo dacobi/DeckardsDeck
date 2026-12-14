@@ -66,7 +66,13 @@ Singleton {
     Process {
         id: cava
         running: root.wanted
-        command: ["setpriv", "--pdeathsig", "TERM", "nice", "-n", "5", "cava", "-p", root.conf]
+        command: [
+            "setpriv", "--pdeathsig", "TERM",
+            "env",
+            'PIPEWIRE_PROPS={ sekaipop.internal = "visualizer" application.id = "sekaipop.visualizer" }',
+            "PULSE_PROP=sekaipop.internal=visualizer application.id=sekaipop.visualizer",
+            "nice", "-n", "5", "cava", "-p", root.conf
+        ]
 
         stdout: SplitParser {
             onRead: data => {

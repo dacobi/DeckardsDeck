@@ -74,13 +74,28 @@ Singleton {
         return n.length > 0 && n === n.toLowerCase() ? n.charAt(0).toUpperCase() + n.slice(1) : n
     }
 
-    // Level meters and the like (pavucontrol, helvum...) listen to the mic
-    // without being "an app using the microphone".
+    // Level meters and spectrum visualizers (pavucontrol, helvum, cava...) listen
+    // without being "an app recording audio".
     function isMeter(node) {
         return root.prop(node, "stream.monitor") === "true"
             || root.prop(node, "node.passive") === "true"
+            || /^cava(-in)?$/i.test(root.prop(node, "node.name"))
+            || /^cava(-in)?$/i.test(root.prop(node, "media.name"))
+            || /^cava$/i.test(root.prop(node, "application.process.binary"))
             || /pavucontrol|peak detect|level|volume control|wireplumber|plasma-pa/i.test(
                 root.appName(node) + " " + root.prop(node, "media.name"))
+    }
+
+    // Streams owned by Deckard's Deck itself (built-in Visualizer and built-in
+    // Screen Record Util), explicitly tagged via PIPEWIRE_PROPS / PULSE_PROP / CLI flags.
+    function isShellInternal(node) {
+        if (root.prop(node, "sekaipop.internal") !== "")
+            return true
+        if (root.prop(node, "application.id").indexOf("sekaipop.") === 0)
+            return true
+        if (root.prop(node, "application.name").indexOf("sekaipop-") === 0)
+            return true
+        return false
     }
 
     // Recording what is playing (an output's monitor), not a microphone: PipeWire's own
@@ -99,11 +114,11 @@ Singleton {
     }
 
     function isMicStream(node) {
-        return root.mediaClass(node) === "Stream/Input/Audio" && !root.isMeter(node) && !root.isDesktopCapture(node)
+        return root.mediaClass(node) === "Stream/Input/Audio" && !root.isMeter(node) && !root.isShellInternal(node) && !root.isDesktopCapture(node)
     }
 
     function isAudioCapture(node) {
-        return root.mediaClass(node) === "Stream/Input/Audio" && !root.isMeter(node) && root.isDesktopCapture(node)
+        return root.mediaClass(node) === "Stream/Input/Audio" && !root.isMeter(node) && !root.isShellInternal(node) && root.isDesktopCapture(node)
     }
 
     function isScreenProducer(node) {
@@ -194,6 +209,7 @@ Singleton {
                 const l = "[privacy] " + mc + " | node.name=" + root.prop(n, "node.name")
                     + " | media.name=" + root.prop(n, "media.name")
                     + " | app=" + root.appName(n)
+                    + (root.isShellInternal(n) ? " | SHELL-INTERNAL" : "")
                     + (root.isMicStream(n) ? " | MIC" : "")
                     + (root.isAudioCapture(n) ? " | DESKTOP-AUDIO" : "")
                     + (root.isScreenProducer(n) ? " | SCREEN-SOURCE" : "")

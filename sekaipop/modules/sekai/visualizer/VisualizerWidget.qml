@@ -334,7 +334,12 @@ PanelWindow {
     Process {
         id: analyzerProc
         running: win.wantAudio && win.useAnalyzer
-        command: ["nice", "-n", "5", "python3", win.analyzerScript, "--engine", VisualizerService.useAubio ? "auto" : "numpy"]
+        command: [
+            "env",
+            'PIPEWIRE_PROPS={ sekaipop.internal = "visualizer" application.id = "sekaipop.visualizer" }',
+            "PULSE_PROP=sekaipop.internal=visualizer application.id=sekaipop.visualizer",
+            "nice", "-n", "5", "python3", win.analyzerScript, "--engine", VisualizerService.useAubio ? "auto" : "numpy"
+        ]
 
         property double startedAt: 0
 
@@ -394,7 +399,13 @@ PanelWindow {
     Process {
         id: cava
         running: win.wantAudio && win.isSekai && !win.useAnalyzer
-        command: ["setpriv", "--pdeathsig", "TERM", "nice", "-n", "5", "cava", "-p", win.cavaConf]
+        command: [
+            "setpriv", "--pdeathsig", "TERM",
+            "env",
+            'PIPEWIRE_PROPS={ sekaipop.internal = "visualizer" application.id = "sekaipop.visualizer" }',
+            "PULSE_PROP=sekaipop.internal=visualizer application.id=sekaipop.visualizer",
+            "nice", "-n", "5", "cava", "-p", win.cavaConf
+        ]
 
         stdout: SplitParser {
             onRead: data => levelEngine.raw = win.parseBands(data)
