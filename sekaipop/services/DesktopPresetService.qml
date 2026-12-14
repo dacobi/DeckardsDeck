@@ -155,6 +155,8 @@ Singleton {
         "launcher.webSuggestions",
         "launcher.clipboard",
         "lock.style",
+        "lock.background",
+        "lock.textureCleared",
         "lock.crop",
         "lock.tone",
         "lock.powerButtons",

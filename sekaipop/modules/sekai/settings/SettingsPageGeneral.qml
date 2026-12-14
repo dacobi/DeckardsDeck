@@ -9,6 +9,15 @@ import qs.modules.common
 SettingsPage {
     id: page
 
+    readonly property string lockTextureName: {
+        const p = WallpaperService.lockTexturePathFor(page.host ? page.host.screenName : "")
+        if (!p)
+            return ""
+        const base = p.split("/").pop() || ""
+        const dot = base.lastIndexOf(".")
+        return dot > 0 ? base.slice(0, dot) : base
+    }
+
     SectionCard {
         title: "Time & alerts"
 
@@ -322,7 +331,7 @@ SettingsPage {
     }
 
     SectionCard {
-        title: "Launcher & lock"
+        title: "Launcher"
 
         SettingToggle {
             icon: "search"
@@ -349,6 +358,44 @@ SettingsPage {
                 { id: "used", label: "Most used", icon: "history" }
             ]
             onPicked: id => SettingsService.set("launcher.order", id)
+        }
+    }
+
+    SectionCard {
+        title: "Lockscreen"
+
+        SettingChoice {
+            label: "Lockscreen background"
+            sublabel: "Matrix Rain runs 3D parallax digital rain; Texture displays your lockscreen wallpaper (or a pure black screen if cleared) with a water-ripple shockwave when the login window opens"
+            current: SettingsService.get("lock.background") === "texture" ? "texture" : "matrix"
+            options: [
+                { id: "matrix", label: "Matrix Rain", icon: "terminal" },
+                { id: "texture", label: "Texture", icon: "image" }
+            ]
+            onPicked: id => SettingsService.set("lock.background", id)
+        }
+
+        SettingAction {
+            icon: "wallpaper"
+            label: "Select texture"
+            detail: WallpaperService.lockTextureCleared
+                ? "None (black screen)"
+                : (page.lockTextureName !== "" ? page.lockTextureName : "default-wallpaper")
+            onActivated: {
+                if (!WallpaperService.separateLock)
+                    WallpaperService.setSeparateLock(true)
+                if (page.host)
+                    page.host.lockWallpapersRequested()
+            }
+        }
+
+        SettingAction {
+            icon: "hide_image"
+            label: "Clear texture"
+            detail: WallpaperService.lockTextureCleared
+                ? "Cleared · black screen in Texture mode"
+                : "Use a pure black screen instead of an image"
+            onActivated: WallpaperService.clearLockTexture()
         }
 
         SettingToggle {

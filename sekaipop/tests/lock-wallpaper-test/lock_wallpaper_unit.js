@@ -30,13 +30,14 @@ function handler(name) {              // `onFooChanged: { ... }`
 }
 
 function make(screens) {
-    const settings = { "wallpaper.perMonitor": false, "wallpaper.separateLock": false };
+    const settings = { "wallpaper.perMonitor": false, "wallpaper.separateLock": false, "lock.textureCleared": false };
     const log = { lockSaves: [], lockScreenSaves: 0, deskSaves: [], stillJobs: [] };
     const Quickshell = { screens: screens.map(n => ({ name: n })) };
     const root = {
         restoring: false, defaultPath: "", screenPaths: {}, lockDefaultPath: "", lockScreenPaths: {}, stills: {},
         get perMonitor() { return !!settings["wallpaper.perMonitor"]; },
         get separateLock() { return !!settings["wallpaper.separateLock"]; },
+        get lockTextureCleared() { return !!settings["lock.textureCleared"]; },
         get ready() { return !this.restoring; },
         get themeScreen() { return Quickshell.screens.length ? Quickshell.screens[0].name : ""; },
         get lockCurrentPath() { return this.lockPathFor(this.themeScreen); },
@@ -48,12 +49,15 @@ function make(screens) {
     const saver = { save: p => log.deskSaves.push(p) }, screensSaver = { saveAll() {} };
     // The real code refers to these as free identifiers (ids in the QML file).
     const ids = { saver, screensSaver,
+        HookService: { emit() {} },
+        Directories: { asset: p => "/assets/" + p },
         lockSaver: { save: p => log.lockSaves.push(p) },
         lockScreensSaver: { saveAll: () => log.lockScreenSaves++ },
         SettingsService: { set: (k, v) => { settings[k] = v; if (k === "wallpaper.perMonitor") root.__perChanged(); if (k === "wallpaper.separateLock") root.__lockChanged(); } } };
     const names = ["pathFor", "pinMissing", "adoptMain", "forgetScreenPicks", "applyWallpaper", "setWallpaper", "setPerMonitor",
         "forgetLockScreenPicks", "lockPathFor", "seedLock", "adoptMainLock", "setSeparateLock",
-        "applyLockWallpaper", "setLockWallpaper", "ensureDefault", "lockImagePathFor"];
+        "applyLockWallpaper", "setLockWallpaper", "ensureDefault", "lockImagePathFor",
+        "lockTexturePathFor", "clearLockTexture"];
     for (const n of names) {
         const f = fn(n);
         // free identifiers -> pass through a Proxy scope
@@ -234,6 +238,23 @@ t("option off in per-monitor mode: lockscreen mirrors each monitor's desktop wal
     const r = twoMonitors();
     assert.strictEqual(r.lockPathFor("DP-1"), "/w/A.png");
     assert.strictEqual(r.lockPathFor("HDMI-A-1"), "/w/B.png");
+});
+
+// ===== textured lockscreen default fallback & clearLockTexture =====
+t("lockTexturePathFor falls back to default-wallpaper.png on fresh install before any pick", () => {
+    const r = make(["DP-1"]);
+    assert.strictEqual(r.lockTexturePathFor("DP-1"), "/assets/images/default-wallpaper.png");
+});
+
+t("clearLockTexture returns empty texture path (pure black screen) until a new lock wallpaper is set", () => {
+    const r = make(["DP-1"]); r.defaultPath = "/w/A.png"; r.setSeparateLock(true);
+    assert.strictEqual(r.lockTexturePathFor("DP-1"), "/w/A.png");
+    r.clearLockTexture();
+    assert.strictEqual(r.lockTextureCleared, true);
+    assert.strictEqual(r.lockTexturePathFor("DP-1"), "");
+    r.setLockWallpaper("/w/C.png");
+    assert.strictEqual(r.lockTextureCleared, false);
+    assert.strictEqual(r.lockTexturePathFor("DP-1"), "/w/C.png");
 });
 
 console.log("\n" + n + " passed");

@@ -171,7 +171,10 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
 
     const lockRing = read("modules/sekai/lock/LockRing.qml");
     assert.ok(/\(LockState\.phase === "locked" && !LockState\.renderPaused\)/.test(lockRing), "LockRing unmaps hidden overlays while renderPaused (sleep/inactive VT/wake settle)");
-    assert.ok(/id: rainLoader[\s\S]*active: win\.ringActive[\s\S]*MatrixRainCanvas/.test(lockRing), "LockRing renders MatrixRainCanvas directly without FBO double-pass");
+    assert.ok(/id: matrixRingComp[\s\S]*MatrixRainCanvas/.test(lockRing)
+        && /id: textureRingComp[\s\S]*LockTextureCanvas/.test(lockRing)
+        && /id: rainLoader[\s\S]*active: win\.ringActive[\s\S]*sourceComponent: LockState\.useTextureBackground \? textureRingComp : matrixRingComp/.test(lockRing),
+        "LockRing switches directly between MatrixRainCanvas and LockTextureCanvas without FBO double-pass");
     assert.ok(/unlockCenterX: LockState\.unlockOriginX - win\.screenX/.test(lockRing), "LockRing maps global unlock origin into local monitor X");
     assert.ok(/unlockCenterY: LockState\.unlockOriginY - win\.screenY/.test(lockRing), "LockRing maps global unlock origin into local monitor Y");
     assert.ok(/id: unlockBlastAnim/.test(lockRing), "LockRing drives configurable incineration blast");
@@ -437,6 +440,83 @@ exit 0
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
     }
+});
+
+ok("GPU shader pair lock_texture.vert/frag exists, compiled .qsb exist, and textured lockscreen pond-ripple wiring matches", () => {
+    assert.ok(exists("shaders/lock_texture.vert.qsb"), "lock_texture.vert.qsb compiled");
+    assert.ok(exists("shaders/lock_texture.frag.qsb"), "lock_texture.frag.qsb compiled");
+    assert.ok(fs.statSync(path.join(top, "shaders/lock_texture.frag.qsb")).size > 500, "lock_texture.frag.qsb non-empty");
+
+    const vert = read("shaders/lock_texture.vert");
+    const frag = read("shaders/lock_texture.frag");
+    const vBlock = uniformBlock(vert);
+    const fBlock = uniformBlock(frag);
+    assert.deepStrictEqual(vBlock, fBlock, "lock_texture vert & frag std140 uniform blocks match exactly");
+
+    const declared = new Set(fBlock.map(l => l.split(/[ ;]+/)[1]));
+    const used = new Set([...frag.replace(/\/\/.*/g, "").matchAll(/ubuf\.(\w+)/g)].map(m => m[1]));
+    for (const u of used)
+        assert.ok(declared.has(u), "lock_texture.frag reads undeclared uniform ubuf." + u);
+
+    const texCanvas = read("modules/sekai/lock/LockTextureCanvas.qml");
+    const effect = texCanvas.slice(texCanvas.indexOf("ShaderEffect {"));
+    const supplied = new Set([...effect.matchAll(/property \w+ (\w+):/g)].map(m => m[1]));
+    for (const d of declared) {
+        if (d === "qt_Matrix" || d === "qt_Opacity") continue;
+        assert.ok(supplied.has(d), "LockTextureCanvas ShaderEffect supplies uniform `" + d + "`");
+    }
+    assert.ok(supplied.has("source"), "LockTextureCanvas ShaderEffect supplies sampler2D `source`");
+    assert.ok(/rippleDispUv/.test(frag) && /ubuf\.rippleCenter/.test(frag), "lock_texture.frag computes stone-in-a-pond refraction ripples");
+    assert.ok(/evalRadialUnlockFire\(/.test(frag) && /if \(dEdge < -72\.0 \* scale\)\s*\{\s*fragColor = vec4\(0\.0\);/.test(frag),
+        "lock_texture.frag retains expanding radial unlock incineration with transparent desktop interior");
+    assert.ok(/live: false/.test(texCanvas) && /Directories\.shader\("lock_texture\.frag\.qsb"\)/.test(texCanvas),
+        "LockTextureCanvas caches texture in non-live ShaderEffectSource and loads lock_texture.frag.qsb");
+
+    const settingsSvc = read("services/SettingsService.qml");
+    assert.ok(/"lock\.background":\s*"matrix"/.test(settingsSvc) && /"lock\.textureCleared":\s*false/.test(settingsSvc),
+        "SettingsService defaults lock.background to matrix and lock.textureCleared to false");
+
+    const presetSvc = read("services/DesktopPresetService.qml");
+    assert.ok(/"lock\.background"/.test(presetSvc) && /"lock\.textureCleared"/.test(presetSvc),
+        "DesktopPresetService preserves lock.background and lock.textureCleared across theme presets");
+
+    const wpSvc = read("services/WallpaperService.qml");
+    assert.ok(/readonly property bool lockTextureCleared:/.test(wpSvc)
+        && /function lockTexturePathFor\(name\)/.test(wpSvc)
+        && /images\/default-wallpaper\.png/.test(wpSvc)
+        && /function clearLockTexture\(\)/.test(wpSvc),
+        "WallpaperService provides lockTextureCleared, lockTexturePathFor with default-wallpaper fallback, and clearLockTexture");
+
+    const wpFace = read("modules/sekai/wallpaperSelector/WallpaperFace.qml");
+    assert.ok(/function setLock[\s\S]{0,600}SettingsService\.set\("lock\.textureCleared", false\)[\s\S]{0,120}SettingsService\.set\("lock\.background", "texture"\)/.test(wpFace),
+        "WallpaperFace.setLock un-clears texture and switches lockscreen background to texture mode");
+
+    const lockState = read("services/LockState.qml");
+    assert.ok(/readonly property bool useTextureBackground: SettingsService\.get\("lock\.background"\) === "texture"/.test(lockState)
+        && /property real rippleOriginX:/.test(lockState)
+        && /property real rippleOriginY:/.test(lockState)
+        && /property int rippleTrigger: 0/.test(lockState)
+        && /function triggerPromptRipple\(originScreenName\)/.test(lockState),
+        "LockState exposes useTextureBackground and multi-monitor pond-ripple state");
+
+    const lockCtx = read("modules/sekai/lock/LockContext.qml");
+    assert.ok(/function wakePrompt\(screenName\)[\s\S]{0,600}LockState\.useTextureBackground[\s\S]{0,160}LockState\.triggerPromptRipple\(root\.promptScreen\)/.test(lockCtx),
+        "LockContext.wakePrompt triggers pond-ripple shockwave when opening/moving login window in texture mode");
+
+    const surface = read("modules/sekai/lock/LockMatrixSurface.qml");
+    assert.ok(/id: rainLoader[\s\S]{0,120}active: !LockState\.useTextureBackground[\s\S]{0,120}MatrixRainCanvas/.test(surface)
+        && /id: textureLoader[\s\S]{0,120}active: LockState\.useTextureBackground[\s\S]{0,120}LockTextureCanvas/.test(surface),
+        "LockMatrixSurface switches cleanly between MatrixRainCanvas and LockTextureCanvas");
+
+    const settings = read("modules/sekai/settings/SettingsPageGeneral.qml");
+    assert.ok(/title: "Launcher"/.test(settings)
+        && /title: "Lockscreen"/.test(settings)
+        && /label: "Lockscreen background"/.test(settings)
+        && /label: "Select texture"/.test(settings)
+        && /label: "Clear texture"/.test(settings)
+        && /WallpaperService\.clearLockTexture\(\)/.test(settings)
+        && /page\.host\.lockWallpapersRequested\(\)/.test(settings),
+        "SettingsPageGeneral has dedicated Lockscreen section with background toggle, select texture, and clear texture");
 });
 
 console.log("\nmatrix-lock: " + passed + " passed");

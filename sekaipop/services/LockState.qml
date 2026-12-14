@@ -141,6 +141,16 @@ Singleton {
         return (m === "inOutCubic" || m === "linear") ? m : "outCubic"
     }
 
+    // True when Settings > General > Lockscreen > Lockscreen background is "texture"
+    // (selected wallpaper texture or cleared pure-black screen) instead of "matrix".
+    readonly property bool useTextureBackground: SettingsService.get("lock.background") === "texture"
+
+    // Shared global desktop coordinates and pulse counter for the pond-ripple
+    // shockwave when user input opens the login window on a textured lockscreen.
+    property real rippleOriginX: 960
+    property real rippleOriginY: 540
+    property int rippleTrigger: 0
+
     // Shared global desktop coordinates for the expanding incineration circle on unlock,
     // so the shockwave erupts from the unlock window's monitor and sweeps continuously
     // across adjacent monitors.
@@ -211,6 +221,31 @@ Singleton {
         root.screensaverCursorScreen = ""
         handoffHoldTimer.stop()
         root.phase = "screensaver"
+    }
+
+    // Computes global center of the monitor holding the newly opened login window
+    // and bumps rippleTrigger so every monitor's LockTextureCanvas radiates one
+    // continuous stone-in-a-pond shockwave across the desktop.
+    function triggerPromptRipple(originScreenName) {
+        const screens = Quickshell.screens
+        let preferred = originScreenName || ""
+        if (preferred === "" && Hyprland.focusedMonitor)
+            preferred = Hyprland.focusedMonitor.name || ""
+
+        let originScreen = screens.length > 0 ? screens[0] : null
+        if (preferred !== "") {
+            for (let i = 0; i < screens.length; i++) {
+                if (screens[i].name === preferred) {
+                    originScreen = screens[i]
+                    break
+                }
+            }
+        }
+        if (originScreen) {
+            root.rippleOriginX = (Number(originScreen.x) || 0) + (Number(originScreen.width) || 1920) * 0.5
+            root.rippleOriginY = (Number(originScreen.y) || 0) + (Number(originScreen.height) || 1080) * 0.5
+        }
+        root.rippleTrigger++
     }
 
     // Computes global origin (center of the monitor holding the cursor / unlock card)

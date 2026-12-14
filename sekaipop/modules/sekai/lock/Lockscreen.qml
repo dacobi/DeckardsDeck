@@ -99,10 +99,9 @@ Scope {
         WlSessionLockSurface {
             id: lockWindow
 
-            // Opaque dark Matrix base from the first frame: the compositor may
-            // show this the instant it's mapped, and the desktop must never peek
-            // through.
-            color: "#030604"
+            // Opaque dark base from the first frame: the compositor may show this
+            // the instant it's mapped, and the desktop must never peek through.
+            color: LockState.useTextureBackground ? "#000000" : "#030604"
 
             LockHost {
                 anchors.fill: parent

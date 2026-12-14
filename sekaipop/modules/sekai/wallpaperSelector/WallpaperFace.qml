@@ -512,6 +512,8 @@ Item {
         // desktop, so picking one here has to turn that on.
         if (!WallpaperService.separateLock)
             WallpaperService.setSeparateLock(true)
+        SettingsService.set("lock.textureCleared", false)
+        SettingsService.set("lock.background", "texture")
         if (all)
             WallpaperService.setLockWallpaper(p)
         else

@@ -121,6 +121,10 @@ Singleton {
         "settings.page": "",
         // The lockscreen's look: matrix (Deckard's Deck Matrix rain + cyberpunk unlock window).
         "lock.style": "matrix",
+        // Lockscreen background mode: "matrix" (3D Matrix rain, default) | "texture" (selected wallpaper texture or cleared black screen).
+        "lock.background": "matrix",
+        // True when the user explicitly cleared the lockscreen texture (pure #000000 black screen in Texture mode).
+        "lock.textureCleared": false,
         // Calendar lockscreen legacy keys kept for config compatibility.
         "lock.crop": "auto",
         "lock.tone": "color",

@@ -59,10 +59,14 @@ Scope {
     function wakePrompt(screenName) {
         if (!LockState.locked)
             return
+        const nextScreen = (screenName && screenName !== "") ? screenName : root.promptScreen
+        const newlyOpened = !root.promptVisible || (nextScreen !== "" && nextScreen !== root.promptScreen)
         if (screenName && screenName !== "")
             root.promptScreen = screenName
         root.promptVisible = true
         promptIdleTimer.restart()
+        if (newlyOpened && LockState.useTextureBackground)
+            LockState.triggerPromptRipple(root.promptScreen)
     }
 
     function hidePrompt() {

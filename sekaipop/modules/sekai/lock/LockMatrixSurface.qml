@@ -20,6 +20,16 @@ Item {
     // No async wallpaper decode needed: LockRing can begin transitions immediately.
     readonly property bool wallpaperReady: true
 
+    readonly property var currentScreen: {
+        for (let i = 0; i < Quickshell.screens.length; i++) {
+            if (Quickshell.screens[i].name === root.screenName)
+                return Quickshell.screens[i]
+        }
+        return null
+    }
+    readonly property real screenX: currentScreen ? (Number(currentScreen.x) || 0) : 0
+    readonly property real screenY: currentScreen ? (Number(currentScreen.y) || 0) : 0
+
     readonly property bool isFallbackScreen: Quickshell.screens.length > 0
         && Quickshell.screens[0].name === root.screenName
 
@@ -72,8 +82,8 @@ Item {
                 root.standbyCommitTick++
                 if (Window.window)
                     Window.window.update()
-            } else {
-                rain.kick()
+            } else if (rainLoader.item) {
+                rainLoader.item.kick()
             }
         }
     }
@@ -106,26 +116,49 @@ Item {
         }
     }
 
-    MatrixRainCanvas {
-        id: rain
+    // Matrix rain lockscreen background (active when lock.background === "matrix").
+    Loader {
+        id: rainLoader
         anchors.fill: parent
         visible: !LockState.renderPaused
-        opacity: root.entryOpacity
-        screenName: root.screenName
-        uiScale: root.uiScale
-        running: root.interactive
-            ? (root.visible && LockState.locked && !LockState.renderPaused)
-            : (LockState.phase === "locking" || LockState.phase === "unlocking")
-        // Real lock surface owns stepping while locked; LockRing only steps during
-        // "locking" / "unlocking" when WlSessionLockSurface is not mapped.
-        stepOwner: root.interactive || LockState.phase === "locking" || LockState.phase === "unlocking"
-        avoidRect: ({
-            active: root.promptHere && unlockCardLoader.item !== null && unlockCardLoader.item.visible,
-            x: unlockCardLoader.x,
-            y: unlockCardLoader.y,
-            w: unlockCardLoader.item ? unlockCardLoader.item.width : 0,
-            h: unlockCardLoader.item ? unlockCardLoader.item.height : 0
-        })
+        active: !LockState.useTextureBackground
+
+        sourceComponent: MatrixRainCanvas {
+            opacity: root.entryOpacity
+            screenName: root.screenName
+            uiScale: root.uiScale
+            running: root.interactive
+                ? (root.visible && LockState.locked && !LockState.renderPaused)
+                : (LockState.phase === "locking" || LockState.phase === "unlocking")
+            // Real lock surface owns stepping while locked; LockRing only steps during
+            // "locking" / "unlocking" when WlSessionLockSurface is not mapped.
+            stepOwner: root.interactive || LockState.phase === "locking" || LockState.phase === "unlocking"
+            avoidRect: ({
+                active: root.promptHere && unlockCardLoader.item !== null && unlockCardLoader.item.visible,
+                x: unlockCardLoader.x,
+                y: unlockCardLoader.y,
+                w: unlockCardLoader.item ? unlockCardLoader.item.width : 0,
+                h: unlockCardLoader.item ? unlockCardLoader.item.height : 0
+            })
+        }
+    }
+
+    // Textured (or cleared pure-black) lockscreen background with pond-ripple shockwave
+    // when the login window opens (active when lock.background === "texture").
+    Loader {
+        id: textureLoader
+        anchors.fill: parent
+        visible: !LockState.renderPaused
+        active: LockState.useTextureBackground
+
+        sourceComponent: LockTextureCanvas {
+            opacity: root.entryOpacity
+            screenName: root.screenName
+            uiScale: root.uiScale
+            screenX: root.screenX
+            screenY: root.screenY
+            rippleEnabled: root.interactive
+        }
     }
 
     // Full-screen pointer & keyboard capture on real lock surfaces.

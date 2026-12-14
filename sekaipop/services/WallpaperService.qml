@@ -549,6 +549,26 @@ Singleton {
         return root.imageFor(root.lockPathFor(name));
     }
 
+    // True when the user explicitly cleared the lockscreen texture in Settings
+    // (gives a pure #000000 black screen when lock.background === "texture").
+    readonly property bool lockTextureCleared: SettingsService.flag("lock.textureCleared")
+
+    // Resolved texture path for the textured lockscreen mode:
+    //   - "" when cleared (pure black screen)
+    //   - otherwise the monitor's lockscreen wallpaper image, falling back to
+    //     the bundled default wallpaper so fresh installs always have a preselected texture.
+    function lockTexturePathFor(name) {
+        if (root.lockTextureCleared)
+            return "";
+        const p = root.lockImagePathFor(name);
+        return p !== "" ? p : Directories.asset("images/default-wallpaper.png");
+    }
+
+    // Clears the lockscreen texture to pure black without losing saved desktop wallpapers.
+    function clearLockTexture() {
+        SettingsService.set("lock.textureCleared", true);
+    }
+
     // Should this monitor play a video right now? (False for a picture, or
     // with "Play video wallpapers" off.)
     function videoFor(name) {
@@ -663,6 +683,7 @@ Singleton {
     function setLockWallpaper(path, screenName) {
         if (!path || path.length === 0)
             return;
+        SettingsService.set("lock.textureCleared", false);
         const target = (root.perMonitor && screenName) ? screenName : "";
         // A video needs its first frame (that is all the lockscreen shows).
         if (root.isVideo(path) && !root.stills[path]) {

@@ -59,15 +59,9 @@ PanelWindow {
     readonly property real screenX: win.modelData ? (Number(win.modelData.x) || 0) : 0
     readonly property real screenY: win.modelData ? (Number(win.modelData.y) || 0) : 0
 
-    // Direct single-pass GPU Matrix rain renderer (zero offscreen FBO copy).
-    // Sits mapped & paused underneath WlSessionLockSurface while locked so there
-    // is zero desktop flash when WlSessionLock releases into the unlock blast.
-    Loader {
-        id: rainLoader
-        anchors.fill: parent
-        active: win.ringActive
-
-        sourceComponent: MatrixRainCanvas {
+    Component {
+        id: matrixRingComp
+        MatrixRainCanvas {
             screenName: win.modelData ? win.modelData.name : ""
             uiScale: ShellScale.forScreen(win.modelData)
             opacity: win.fadeOpacity
@@ -79,6 +73,33 @@ PanelWindow {
             unlockRadius: LockState.unlockStartRadius
                 + (LockState.unlockMaxRadius - LockState.unlockStartRadius) * win.unlockProgress
         }
+    }
+
+    Component {
+        id: textureRingComp
+        LockTextureCanvas {
+            screenName: win.modelData ? win.modelData.name : ""
+            uiScale: ShellScale.forScreen(win.modelData)
+            screenX: win.screenX
+            screenY: win.screenY
+            rippleEnabled: false
+            opacity: win.fadeOpacity
+            unlockActive: LockState.phase === "unlocking"
+            unlockCenterX: LockState.unlockOriginX - win.screenX
+            unlockCenterY: LockState.unlockOriginY - win.screenY
+            unlockRadius: LockState.unlockStartRadius
+                + (LockState.unlockMaxRadius - LockState.unlockStartRadius) * win.unlockProgress
+        }
+    }
+
+    // Direct single-pass GPU lockscreen renderer (Matrix rain or textured/black).
+    // Sits mapped & paused underneath WlSessionLockSurface while locked so there
+    // is zero desktop flash when WlSessionLock releases into the unlock blast.
+    Loader {
+        id: rainLoader
+        anchors.fill: parent
+        active: win.ringActive
+        sourceComponent: LockState.useTextureBackground ? textureRingComp : matrixRingComp
     }
 
     NumberAnimation {
