@@ -291,6 +291,7 @@ Item {
             context: root.context
             overlay: root
             uiScale: root.uiScale
+            screenName: root.screenName
             shown: root.promptHere && !LockState.renderPaused
             onFocusRequested: root.grabKeys()
         }

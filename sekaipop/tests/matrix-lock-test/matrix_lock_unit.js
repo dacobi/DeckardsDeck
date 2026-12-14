@@ -519,4 +519,72 @@ ok("GPU shader pair lock_texture.vert/frag exists, compiled .qsb exist, and text
         "SettingsPageGeneral has dedicated Lockscreen section with background toggle, select texture, and clear texture");
 });
 
+ok("textured lockscreen login window adopts matugen texture colours while black/matrix keep default scheme", () => {
+    const themeSvc = read("services/ThemeService.qml");
+    assert.ok(/readonly property bool lockTextureNeedsMatugen: SettingsService\.get\("lock\.background"\) === "texture" && !WallpaperService\.lockTextureCleared/.test(themeSvc),
+        "ThemeService enables lock matugen whenever lock.background is texture and not cleared");
+    assert.ok(/readonly property bool lockMatugenWanted: root\.lockOwnColours \|\| root\.lockTextureNeedsMatugen/.test(themeSvc),
+        "ThemeService runs lock matugen for textured lockscreens regardless of active desktop theme");
+    assert.ok(/property var lockScreenMatugenColors:/.test(themeSvc)
+        && /function refreshLockScreenMatugen\(\)/.test(themeSvc)
+        && /function buildLockHudColors\(d\)/.test(themeSvc)
+        && /function lockHudColorsFor\(screenName\)/.test(themeSvc),
+        "ThemeService extracts per-monitor lockscreen texture colours and maps HUD roles");
+
+    // Extract and run the real buildLockHudColors(d) from ThemeService.qml
+    const fnIdx = themeSvc.indexOf("function buildLockHudColors(d)");
+    const open = themeSvc.indexOf("{", fnIdx);
+    let depth = 0, end = open;
+    for (let i = open; i < themeSvc.length; i++) {
+        if (themeSvc[i] === "{") depth++;
+        else if (themeSvc[i] === "}" && --depth === 0) { end = i; break; }
+    }
+    const fakeQt = {
+        color: hex => ({ hex, r: parseInt(hex.slice(1, 3), 16) / 255, g: parseInt(hex.slice(3, 5), 16) / 255, b: parseInt(hex.slice(5, 7), 16) / 255 }),
+        rgba: (r, g, b, a) => ({ r, g, b, a })
+    };
+    const buildLockHudColors = new Function("Qt", "d", themeSvc.slice(open + 1, end)).bind(null, fakeQt);
+    assert.strictEqual(buildLockHudColors(null), null, "null matugen JSON returns null");
+    assert.strictEqual(buildLockHudColors({ dark: { primary: "#8dcff1" }, light: {} }), null, "incomplete matugen JSON returns null");
+    const mapped = buildLockHudColors({
+        dark: {
+            primary: "#8dcff1",
+            secondary: "#b4cad6",
+            tertiary: "#c8c2ea",
+            surface: "#0f1417",
+            surface_container_lowest: "#0a0f12",
+            surface_container: "#1b2023"
+        },
+        light: { surface: "#f6fafe" }
+    });
+    assert.strictEqual(mapped.accent.hex, "#8dcff1");
+    assert.strictEqual(mapped.accent2.hex, "#c8c2ea");
+    assert.strictEqual(mapped.panelBg.hex, "#1b2023");
+    assert.strictEqual(mapped.inkMain.hex, "#f6fafe");
+    assert.strictEqual(mapped.hudBg.a, 0.94);
+    assert.strictEqual(mapped.fieldBg.a, 0.95);
+    assert.strictEqual(mapped.inkDim.a, 0.78);
+
+    const surface = read("modules/sekai/lock/LockMatrixSurface.qml");
+    assert.ok(/LockUnlockCard\s*\{[\s\S]{0,160}screenName: root\.screenName/.test(surface),
+        "LockMatrixSurface passes screenName into LockUnlockCard");
+
+    const card = read("modules/sekai/lock/LockUnlockCard.qml");
+    assert.ok(/property string screenName: ""/.test(card)
+        && /readonly property var texColors: \(LockState\.useTextureBackground && !WallpaperService\.lockTextureCleared\)[\s\S]{0,120}ThemeService\.lockHudColorsFor\(root\.screenName\)/.test(card)
+        && /readonly property color accent: root\.texColors \? root\.texColors\.accent :/.test(card)
+        && /readonly property color hudBg: root\.texColors \? root\.texColors\.hudBg :/.test(card)
+        && /readonly property color fieldBg: root\.texColors \? root\.texColors\.fieldBg :/.test(card)
+        && /readonly property color panelBg: root\.texColors \? root\.texColors\.panelBg :/.test(card)
+        && /readonly property color inkMain: root\.texColors \? root\.texColors\.inkMain :/.test(card)
+        && /readonly property color inkDim: root\.texColors \? root\.texColors\.inkDim :/.test(card)
+        && /panelColor: root\.panelBg/.test(card),
+        "LockUnlockCard adopts matugen texture HUD colours when textured and falls back for cleared black / Matrix Rain");
+
+    const texCanvas = read("modules/sekai/lock/LockTextureCanvas.qml");
+    assert.ok(/readonly property var texColors: root\.hasTexture \? ThemeService\.lockHudColorsFor\(root\.screenName\) : null/.test(texCanvas)
+        && /property color accentColor: root\.texColors \? root\.texColors\.accent : Qt\.color\(String\(Theme\.accentCyan\)\)/.test(texCanvas),
+        "LockTextureCanvas harmonizes ripple crest accent with texture colours while keeping Theme.accentCyan on cleared black");
+});
+
 console.log("\nmatrix-lock: " + passed + " passed");

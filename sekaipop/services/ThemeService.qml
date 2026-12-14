@@ -776,38 +776,187 @@ Singleton {
     // Lockscreen Wallpaper both on, the lockscreen shows a different picture
     // from the desktop, so it wears THAT picture's colours (matugen run on it,
     // written to its own lock-colors.json) instead of the desktop wallpaper's.
-    // In every other case the lockscreen uses the shell palette, as before.
+    // Independently, whenever Settings -> General -> Lockscreen -> Lockscreen
+    // background is "texture" (and not cleared to pure black), matugen also
+    // extracts dark HUD colours from the active lockscreen texture(s) for
+    // LockUnlockCard regardless of which desktop theme is active.
     readonly property bool lockOwnColours: root.current === "matugen" && WallpaperService.separateLock
+    readonly property bool lockTextureNeedsMatugen: SettingsService.get("lock.background") === "texture" && !WallpaperService.lockTextureCleared
+    readonly property bool lockMatugenWanted: root.lockOwnColours || root.lockTextureNeedsMatugen
     property var lockMatugenColors: null
     property string lockMatugenRaw: ""
     property string lockMatugenFor: ""
     readonly property var lockMatugenPalette: root.lockMatugenColors ? MG.applyPins(root.buildMatugenPalette(root.lockMatugenColors), root.matugenPinA, root.matugenPinB) : null
 
+    // Per-monitor matugen results for lockscreen textures that differ from the main monitor's.
+    property var lockScreenMatugenColors: ({})
+    property var lockScreenMatugenFor: ({})
+    property var lockScreenMatugenQueue: []
+
     // What LockPalette.qml reads. Until matugen has produced the lockscreen's
     // colours (or if it fails) it keeps the shell palette, so it is never blank.
     readonly property var lockPalette: (root.lockOwnColours && root.lockMatugenPalette) ? root.lockMatugenPalette : root.palette
 
+    function lockMatugenImageFor(screenName) {
+        if (root.lockTextureNeedsMatugen)
+            return WallpaperService.lockTexturePathFor(screenName)
+        return WallpaperService.imageFor(WallpaperService.lockCurrentPath)
+    }
+
+    // Maps matugen-template.json (dark + light roles) into high-contrast cyberpunk
+    // HUD colours for LockUnlockCard. Returns null if the JSON is incomplete.
+    function buildLockHudColors(d) {
+        const dk = d && d.dark
+        const lt = d && d.light
+        if (!dk || !lt)
+            return null
+        const need = [
+            [dk, ["primary", "secondary", "tertiary", "surface", "surface_container_lowest", "surface_container"]],
+            [lt, ["surface"]]
+        ]
+        for (let i = 0; i < need.length; i++)
+            for (let j = 0; j < need[i][1].length; j++)
+                if (!/^#[0-9a-fA-F]{6}$/.test(String(need[i][0][need[i][1][j]])))
+                    return null
+        const s = Qt.color(dk.surface)
+        const f = Qt.color(dk.surface_container_lowest)
+        const sec = Qt.color(dk.secondary)
+        return {
+            accent: Qt.color(dk.primary),
+            accent2: Qt.color(dk.tertiary),
+            hudBg: Qt.rgba(s.r, s.g, s.b, 0.94),
+            fieldBg: Qt.rgba(f.r, f.g, f.b, 0.95),
+            panelBg: Qt.color(dk.surface_container),
+            inkMain: Qt.color(lt.surface),
+            inkDim: Qt.rgba(sec.r, sec.g, sec.b, 0.78)
+        }
+    }
+
+    // Extracted dark HUD colours for the textured lockscreen on `screenName`.
+    // Returns null in Matrix Rain mode, when cleared to pure black, or before
+    // matugen has produced a valid scheme (callers fall back to their default scheme).
+    function lockHudColorsFor(screenName) {
+        if (!root.lockTextureNeedsMatugen)
+            return null
+        const img = WallpaperService.lockTexturePathFor(screenName)
+        if (img === "")
+            return null
+        const mainImg = WallpaperService.lockTexturePathFor(root.mainScreen)
+        const raw = (screenName && img !== mainImg && root.lockScreenMatugenColors[screenName])
+            ? root.lockScreenMatugenColors[screenName]
+            : root.lockMatugenColors
+        return root.buildLockHudColors(raw)
+    }
+
     function regenerateLock(force) {
-        if (!root.lockOwnColours)
+        if (!root.lockMatugenWanted || !root.matugenInstalled)
             return
-        const img = WallpaperService.imageFor(WallpaperService.lockCurrentPath)
-        if (img === "" || (!force && img === root.lockMatugenFor))
+        const img = root.lockMatugenImageFor(root.mainScreen)
+        const sig = img + "|" + root.matugenType + "|" + root.matugenContrast
+        if (img === "" || (!force && sig === root.lockMatugenFor))
             return
-        root.lockMatugenFor = img
+        root.lockMatugenFor = sig
         lockMatugenProc.run(img)
     }
 
-    onLockOwnColoursChanged: root.regenerateLock(false)
-
-    Connections {
-        target: WallpaperService
-        function onLockCurrentPathChanged() {
-            root.regenerateLock(false)
+    function refreshLockScreenMatugen() {
+        if (!root.lockTextureNeedsMatugen || !root.matugenInstalled) {
+            if (Object.keys(root.lockScreenMatugenColors).length > 0)
+                root.lockScreenMatugenColors = ({})
+            root.lockScreenMatugenQueue = []
+            return
         }
-        function onReadyChanged() {
+        const mainImg = WallpaperService.lockTexturePathFor(root.mainScreen)
+        const keep = {}
+        const queue = []
+        const names = Quickshell.screens.map(sc => sc.name)
+        for (const n of names) {
+            const img = WallpaperService.lockTexturePathFor(n)
+            if (img === "" || img === mainImg)
+                continue
+            const sig = img + "|" + root.matugenType + "|" + root.matugenContrast
+            if (root.lockScreenMatugenColors[n] !== undefined && root.lockScreenMatugenFor[n] === sig)
+                keep[n] = root.lockScreenMatugenColors[n]
+            else
+                queue.push({ name: n, img: img })
+        }
+        root.lockScreenMatugenColors = keep
+        root.lockScreenMatugenQueue = queue
+        root.pumpLockScreenMatugen()
+    }
+
+    function pumpLockScreenMatugen() {
+        if (lockScreenMatugenProc.running || root.lockScreenMatugenQueue.length === 0)
+            return
+        const job = root.lockScreenMatugenQueue[0]
+        root.lockScreenMatugenQueue = root.lockScreenMatugenQueue.slice(1)
+        lockScreenMatugenProc.job = job
+        const out = root.matugenPath.replace(/colors\.json$/, "lock-screen-" + job.name + ".json")
+        const extra = MG.applyArgs(-1, root.matugenContrast)
+        lockScreenMatugenProc.exec(["sh", "-c", 'sh "$0" apply "$1" "$2" "$3" "$5" "$6" && cat "$4"',
+            root.matugenScript, job.img, root.matugenType, "lock-screen-" + job.name, out, extra[0], extra[1]])
+    }
+
+    Process {
+        id: lockScreenMatugenProc
+        property var job: null
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const job = lockScreenMatugenProc.job
+                if (!job)
+                    return
+                try {
+                    const d = JSON.parse(text)
+                    if (root.buildLockHudColors(d)) {
+                        const next = Object.assign({}, root.lockScreenMatugenColors)
+                        next[job.name] = d
+                        root.lockScreenMatugenColors = next
+                        const done = Object.assign({}, root.lockScreenMatugenFor)
+                        done[job.name] = job.img + "|" + root.matugenType + "|" + root.matugenContrast
+                        root.lockScreenMatugenFor = done
+                    }
+                } catch (e) {
+                    console.log("[ThemeService] matugen (lockscreen " + job.name + "): couldn't read its colours", e)
+                }
+            }
+        }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                if (text.trim().length > 0)
+                    console.log("[ThemeService] matugen (lockscreen " + (lockScreenMatugenProc.job ? lockScreenMatugenProc.job.name : "?") + "):", text.trim())
+            }
+        }
+        onExited: Qt.callLater(root.pumpLockScreenMatugen)
+    }
+
+    Timer {
+        id: lockMatugenDebounce
+        interval: 120
+        onTriggered: {
             root.regenerateLock(false)
+            root.refreshLockScreenMatugen()
         }
     }
+
+    readonly property string lockMatugenKey: [
+        root.lockMatugenWanted,
+        root.matugenInstalled,
+        SettingsService.loaded,
+        WallpaperService.ready,
+        WallpaperService.lockTextureCleared,
+        WallpaperService.separateLock,
+        WallpaperService.perMonitor,
+        WallpaperService.lockDefaultPath,
+        JSON.stringify(WallpaperService.lockScreenPaths),
+        WallpaperService.defaultPath,
+        JSON.stringify(WallpaperService.screenPaths),
+        JSON.stringify(WallpaperService.stills),
+        root.matugenType,
+        root.matugenContrast,
+        Quickshell.screens.map(sc => sc.name).join(",")
+    ].join("|")
+    onLockMatugenKeyChanged: lockMatugenDebounce.restart()
 
     readonly property string lockMatugenPath: {
         const xdgCache = Quickshell.env("XDG_CACHE_HOME")

@@ -14,21 +14,30 @@ Item {
     required property var context
     required property Item overlay
     property real uiScale: 1
+    property string screenName: ""
     property bool shown: false
     signal focusRequested()
 
     readonly property real s: Math.max(0.75, root.uiScale)
     function px(v) { return Math.round(v * root.s) }
 
+    // Adopt matugen colours extracted from the active lockscreen texture whenever
+    // Lockscreen background is "texture" and not cleared to pure black.
+    // Matrix Rain and cleared pure-black lockscreens keep the existing colour scheme.
+    readonly property var texColors: (LockState.useTextureBackground && !WallpaperService.lockTextureCleared)
+        ? ThemeService.lockHudColorsFor(root.screenName)
+        : null
+
     readonly property bool isGreen: (SettingsService.get("screensaver.color") || "green") !== "theme"
-    readonly property color accent: root.isGreen ? Qt.color("#00ff41") : Theme.accentCyan
+    readonly property color accent: root.texColors ? root.texColors.accent : (root.isGreen ? Qt.color("#00ff41") : Theme.accentCyan)
     readonly property color danger: Qt.color("#ff2a55")
     readonly property color warn: Qt.color("#ffb000")
     readonly property color borderCol: root.context.failureText !== "" ? root.danger : root.accent
-    readonly property color hudBg: Qt.rgba(0.035, 0.05, 0.06, 0.94)
-    readonly property color fieldBg: Qt.rgba(0.015, 0.025, 0.03, 0.95)
-    readonly property color inkMain: Qt.color("#e8fff0")
-    readonly property color inkDim: Qt.rgba(0.75, 0.92, 0.82, 0.68)
+    readonly property color hudBg: root.texColors ? root.texColors.hudBg : Qt.rgba(0.035, 0.05, 0.06, 0.94)
+    readonly property color fieldBg: root.texColors ? root.texColors.fieldBg : Qt.rgba(0.015, 0.025, 0.03, 0.95)
+    readonly property color panelBg: root.texColors ? root.texColors.panelBg : Qt.color("#0a0f14")
+    readonly property color inkMain: root.texColors ? root.texColors.inkMain : Qt.color("#e8fff0")
+    readonly property color inkDim: root.texColors ? root.texColors.inkDim : Qt.rgba(0.75, 0.92, 0.82, 0.68)
     readonly property string userName: Quickshell.env("USER") || "OPERATOR"
     readonly property bool showPower: SettingsService.flag("lock.powerButtons")
 
@@ -231,7 +240,7 @@ Item {
                             overlay: root.overlay
                             fillColor: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.22)
                             textColor: root.accent
-                            panelColor: Qt.color("#0a0f14")
+                            panelColor: root.panelBg
                             inkColor: root.inkMain
                             accentColor: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.3)
                             shadowColor: Qt.rgba(0, 0, 0, 0.65)

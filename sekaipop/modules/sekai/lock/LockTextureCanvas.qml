@@ -32,6 +32,7 @@ Item {
 
     readonly property string texturePath: WallpaperService.lockTexturePathFor(root.screenName)
     readonly property bool hasTexture: root.texturePath !== "" && bgImg.status === Image.Ready
+    readonly property var texColors: root.hasTexture ? ThemeService.lockHudColorsFor(root.screenName) : null
     readonly property real monitorSeed: MRM.screenSeed(root.screenName)
 
     property real rippleTime: 0.0
@@ -101,7 +102,7 @@ Item {
         z: 1
 
         property var source: texSource
-        property color accentColor: Qt.color(String(Theme.accentCyan))
+        property color accentColor: root.texColors ? root.texColors.accent : Qt.color(String(Theme.accentCyan))
         property vector2d resolution: Qt.vector2d(Math.max(1, width), Math.max(1, height))
         property vector2d rippleCenter: Qt.vector2d(
             LockState.rippleOriginX - root.screenX,
