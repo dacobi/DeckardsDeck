@@ -24,13 +24,13 @@ Item {
         cornerRadius: mt.edgy ? 6 : 12
         ringWidth: 2
         fillColor: mt.edgy ? mt.hudSurface : mt.barFill
-        ringColorTop: mt.edgy ? mt.accentFrame : mt.ringWhite
+        ringColorTop: mt.edgy ? mt.hudBorder : mt.ringWhite
         ringColorBottom: ringColorTop
         shadowDx: 0
         shadowDy: 2
     }
 
-    // 1/3-thickness cyberpunk Anchor Strip on the left end
+    // 1/3-thickness cyberpunk Anchor Strip on the left end (matches LauncherBar.qml)
     Rectangle {
         id: anchorCap
         x: 2
@@ -38,9 +38,9 @@ Item {
         width: root.anchorW - 2
         height: root.height - 4
         radius: mt.edgy ? 4 : 8
-        color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.22)
+        color: Qt.darker(mt.hudSurface, 1.3)
         border.width: 2
-        border.color: mt.accentCyan
+        border.color: mt.hudBorder
         antialiasing: true
 
         CyberStripe {
@@ -50,7 +50,7 @@ Item {
             rotation: 90
             barWidth: 2
             gap: 2
-            color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.72)
+            color: Qt.rgba(mt.hudBorder.r, mt.hudBorder.g, mt.hudBorder.b, 0.7)
         }
 
         Rectangle {
@@ -63,37 +63,33 @@ Item {
         }
     }
 
-    // Three static cyberpunk app keycaps beside the Anchor Strip
+    // Three static cyberpunk app keycaps beside the Anchor Strip (matches LauncherBar.qml)
     Row {
         x: root.anchorW + Math.max(5, root.gap)
         anchors.verticalCenter: parent.verticalCenter
         spacing: Math.max(4, root.gap)
 
         Repeater {
-            model: [
-                { icon: "terminal", tint: mt.accentCyan },
-                { icon: "language", tint: mt.accentMint },
-                { icon: "folder", tint: mt.accentYellow }
-            ]
+            model: ["terminal", "language", "folder"]
 
             delegate: Rectangle {
-                required property var modelData
+                required property string modelData
                 required property int index
 
                 width: root.keySz
                 height: root.keySz
                 radius: mt.edgy ? 4 : 9
-                color: mt.edgy ? Qt.darker(mt.hudSurface, 1.15) : mt.surface
+                color: mt.edgy ? mt.chipFill : mt.surface
                 border.width: 1.5
-                border.color: index === 0 ? mt.accentCyan : (mt.edgy ? mt.accentFrame : mt.ringWhite)
+                border.color: index === 0 ? mt.accentCyan : (mt.edgy ? mt.hudBorder : mt.ringWhite)
                 antialiasing: true
 
                 MaterialIcon {
                     anchors.centerIn: parent
-                    name: modelData.icon
+                    name: modelData
                     size: Math.round(root.keySz * 0.56)
                     weight: 600
-                    color: modelData.tint
+                    color: index === 0 ? mt.accentCyan : (index === 1 ? mt.accentMint : mt.accentYellow)
                 }
             }
         }
