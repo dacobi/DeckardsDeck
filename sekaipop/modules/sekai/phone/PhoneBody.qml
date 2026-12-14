@@ -865,6 +865,7 @@ Item {
 
             // ===== landscape =====
             Item {
+                id: landscapeWall
                 visible: root.landscape && !root.faceDirect && !root.flat
                 width: root.thickness
                 height: root.faceHeight
@@ -878,46 +879,49 @@ Item {
                                          0, 0, 0, 1])
                 }
 
-                readonly property real hole: root.thickness * 0.26
-                readonly property real midY: root.faceHeight / 2
-
-                // Charging port
-                Rectangle {
-                    x: root.thickness / 2 - root.thickness * 0.21
-                    y: parent.midY - 46
-                    width: root.thickness * 0.42
-                    height: 92
-                    radius: width / 2
-                    color: root.hardwareDark
-                    antialiasing: true
-                }
-
-                // Speaker holes, five below the port and three above it
-                Repeater {
-                    model: 5
-                    delegate: Rectangle {
-                        required property int index
-                        width: parent.hole
-                        height: parent.hole
-                        radius: width / 2
-                        x: root.thickness / 2 - width / 2
-                        y: parent.midY + 78 + index * 30
-                        color: root.hardwareDark
-                        antialiasing: true
-                    }
-                }
+                // Two symmetrical recessed horizontal-slotted speaker grilles along
+                // the visible right wall (~1/2" from top/bottom, ~1" long each).
+                readonly property real grillInset: 78
+                readonly property real grillLen: 140
+                readonly property real grillW: root.thickness * 0.44
+                readonly property var grillYs: [
+                    landscapeWall.grillInset,
+                    root.faceHeight - landscapeWall.grillInset - landscapeWall.grillLen
+                ]
 
                 Repeater {
-                    model: 3
+                    model: landscapeWall.grillYs
+
                     delegate: Rectangle {
-                        required property int index
-                        width: parent.hole
-                        height: parent.hole
-                        radius: width / 2
-                        x: root.thickness / 2 - width / 2
-                        y: parent.midY - 78 - height - index * 30
-                        color: root.hardwareDark
+                        id: speakerGrill
+                        required property real modelData
+
+                        x: (root.thickness - landscapeWall.grillW) / 2
+                        y: modelData
+                        width: landscapeWall.grillW
+                        height: landscapeWall.grillLen
+                        radius: root.edgy ? 6 : 12
+                        color: Qt.rgba(root.wallDark.r, root.wallDark.g, root.wallDark.b, 0.42)
+                        border.width: 2
+                        border.color: root.wallDark
                         antialiasing: true
+
+                        Column {
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            Repeater {
+                                model: 11
+
+                                delegate: Rectangle {
+                                    width: speakerGrill.width - 16
+                                    height: 5
+                                    radius: root.edgy ? 2 : 2.5
+                                    color: root.hardwareDark
+                                    antialiasing: true
+                                }
+                            }
+                        }
                     }
                 }
             }

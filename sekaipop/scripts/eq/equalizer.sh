@@ -266,7 +266,99 @@ start_easyeffects() {
     fi
 }
 
+# Before quitting EasyEffects, move any active playback streams (sink-inputs)
+# off easyeffects_sink back onto the real hardware sink EasyEffects was feeding,
+# so players like Rhythmbox, Firefox, or Spotify keep playing uninterrupted
+# instead of stopping/corking when easyeffects_sink disappears.
+evacuate_easyeffects_streams() {
+    command -v pactl >/dev/null 2>&1 || return 0
+    local moved
+    moved=$(python3 -c '
+import json, subprocess
+
+def pactl_json(*args):
+    try:
+        out = subprocess.check_output(["pactl", "-f", "json", *args], text=True, stderr=subprocess.DEVNULL)
+        v = json.loads(out.strip() or "[]")
+        return v if isinstance(v, list) else []
+    except Exception:
+        return []
+
+try:
+    def_sink = subprocess.check_output(["pactl", "get-default-sink"], text=True, stderr=subprocess.DEVNULL).strip()
+except Exception:
+    def_sink = ""
+
+sinks = pactl_json("list", "sinks")
+ee_sinks = {s.get("index"): str(s.get("name") or "") for s in sinks if isinstance(s, dict) and str(s.get("name") or "").startswith("easyeffects_")}
+if not ee_sinks:
+    print("0")
+    raise SystemExit(0)
+
+hw_sinks = [s for s in sinks if isinstance(s, dict) and s.get("name") and not str(s.get("name")).startswith("easyeffects_")]
+if not hw_sinks:
+    print("0")
+    raise SystemExit(0)
+
+hw_by_idx = {s.get("index"): str(s.get("name")) for s in hw_sinks}
+hw_names = {str(s.get("name")) for s in hw_sinks}
+inputs = pactl_json("list", "sink-inputs")
+
+def is_ee_stream(inp):
+    props = inp.get("properties") if isinstance(inp.get("properties"), dict) else {}
+    vals = " ".join(str(props.get(k) or "") for k in ("application.process.binary", "application.name", "node.name", "media.name")).lower()
+    return "easyeffects" in vals or "easy effects" in vals or "ee_soe_" in vals
+
+# 1. Prefer current default sink if it is already a real hardware sink
+target = def_sink if def_sink in hw_names else ""
+# 2. Otherwise prefer the exact hardware sink EasyEffects itself is feeding
+if not target:
+    for inp in inputs:
+        if isinstance(inp, dict) and is_ee_stream(inp):
+            cand = hw_by_idx.get(inp.get("sink"), "")
+            if cand:
+                target = cand
+                break
+# 3. Fallback: first RUNNING hardware sink, then IDLE, then any hardware sink
+if not target:
+    for wanted in ("RUNNING", "IDLE", ""):
+        for s in hw_sinks:
+            if not wanted or str(s.get("state") or "").upper() == wanted:
+                target = str(s.get("name"))
+                break
+        if target:
+            break
+
+if not target:
+    print("0")
+    raise SystemExit(0)
+
+did_move = 0
+if def_sink in ee_sinks.values():
+    subprocess.run(["pactl", "set-default-sink", target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    did_move = 1
+
+for inp in inputs:
+    if not isinstance(inp, dict):
+        continue
+    if is_ee_stream(inp):
+        continue
+    if inp.get("sink") in ee_sinks and inp.get("index") is not None:
+        subprocess.run(["pactl", "move-sink-input", str(inp["index"]), target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        did_move = 1
+
+print(str(did_move))
+' 2>/dev/null || echo "0")
+    if [ "$moved" = "1" ]; then
+        local settle="${EE_EVACUATE_SETTLE:-0.15}"
+        if [ "$settle" != "0" ]; then
+            sleep "$settle"
+        fi
+    fi
+}
+
 stop_easyeffects() {
+    evacuate_easyeffects_streams
     if command -v easyeffects >/dev/null 2>&1; then
         easyeffects -q >/dev/null 2>&1 || true
     fi

@@ -170,13 +170,40 @@ test("equalizer.sh disabled guard prevents easyeffects calls; set_enabled true/f
         assert.ok(onLog.includes("easyeffects -l deckards-deck"), `expected preset load, got:\n${onLog}`);
         assert.ok(onLog.includes("easyeffects -b 2"), `expected bypass off (-b 2), got:\n${onLog}`);
 
-        // Disable EQ -> sends easyeffects -q
+        // Disable EQ -> migrates playing sink-inputs off easyeffects_sink to the hardware sink EasyEffects was feeding, THEN calls easyeffects -q
         fs.writeFileSync(t.log, "");
-        execFileSync("bash", [EQ_SH, t.state, "set_enabled", "false"], { env: t.env });
+        const eeSinks = [
+            { index: 10, name: "easyeffects_sink", state: "RUNNING" },
+            { index: 20, name: "alsa_output.pci-0000_0b_00.4.iec958-stereo", state: "IDLE" },
+            { index: 30, name: "alsa_output.pci-0000_09_00.1.hdmi-surround71", state: "RUNNING" },
+        ];
+        const eeInputs = [
+            { index: 101, sink: 30, properties: { "application.name": "Easy Effects", "application.process.binary": "easyeffects" } },
+            { index: 202, sink: 10, properties: { "application.name": "Rhythmbox", "application.process.binary": "rhythmbox" } },
+        ];
+        fs.writeFileSync(path.join(t.root, "ee_sinks.json"), JSON.stringify(eeSinks));
+        fs.writeFileSync(path.join(t.root, "ee_inputs.json"), JSON.stringify(eeInputs));
+        writeStub(t.bin, "pactl", `
+case "$*" in
+  "get-default-sink") echo "easyeffects_sink" ;;
+  "-f json list sinks") cat "${t.root}/ee_sinks.json" ;;
+  "-f json list sink-inputs") cat "${t.root}/ee_inputs.json" ;;
+  *) echo "pactl $*" >> "$TEST_LOG" ;;
+esac
+`);
+        execFileSync("bash", [EQ_SH, t.state, "set_enabled", "false"], {
+            env: { ...t.env, EE_EVACUATE_SETTLE: "0" },
+        });
         const enabledOff = execFileSync("bash", [EQ_SH, t.state, "get_enabled"], { env: t.env, encoding: "utf8" }).trim();
         assert.strictEqual(enabledOff, "false");
         const offLog = fs.readFileSync(t.log, "utf8");
-        assert.ok(offLog.includes("easyeffects -q"), `expected clean quit (-q), got:\n${offLog}`);
+        const setDefIdx = offLog.indexOf("pactl set-default-sink alsa_output.pci-0000_09_00.1.hdmi-surround71");
+        const moveIdx = offLog.indexOf("pactl move-sink-input 202 alsa_output.pci-0000_09_00.1.hdmi-surround71");
+        const quitIdx = offLog.indexOf("easyeffects -q");
+        assert.ok(setDefIdx >= 0, `expected default sink restored to LG TV hardware sink:\n${offLog}`);
+        assert.ok(moveIdx > setDefIdx, `expected Rhythmbox stream moved off easyeffects_sink:\n${offLog}`);
+        assert.ok(quitIdx > moveIdx, `expected easyeffects -q AFTER stream evacuation:\n${offLog}`);
+        assert.ok(!offLog.includes("move-sink-input 101"), `must not move EasyEffects own internal stream:\n${offLog}`);
     } finally {
         t.cleanup();
     }
