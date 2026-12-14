@@ -320,6 +320,12 @@ cmd 2 cava cava pac "visualizer fallback / PC waves"
 any 2 "audio capture for the analyzer" libpulse pac parec pw-record
 cmd 2 ffmpeg ffmpeg pac "thumbnails, song recognition"
 cmd 3 easyeffects easyeffects pac "the 10-band equalizer"
+if [ -d /usr/lib/lv2/lsp-plugins.lv2 ] || [ -d /usr/local/lib/lv2/lsp-plugins.lv2 ] || [ -d "$HOME/.lv2/lsp-plugins.lv2" ] \
+    || (have lv2ls && lv2ls 2>/dev/null | grep -q 'para_equalizer_x32_lr'); then
+    record 3 "LSP LV2 equalizer plugin (lsp-plugins-lv2)" 1 lsp-plugins-lv2 pac
+else
+    record 3 "LSP LV2 equalizer plugin (lsp-plugins-lv2)" 0 lsp-plugins-lv2 pac "required by EasyEffects for the 10-band EQ bands (without it only preamp works)"
+fi
 cmd 3 songrec songrec aur "song recognition"
 cmd 3 mpvpaper mpvpaper aur "video wallpaper via mpv (built-in player is the fallback)"
 

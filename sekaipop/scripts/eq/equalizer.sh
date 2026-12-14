@@ -11,6 +11,7 @@
 # through `easyeffects -l`.
 #
 # Usage:
+#   equalizer.sh <state_dir> check_plugin          (prints 'ok' if lsp-plugins-lv2 is installed, else 'missing_lsp')
 #   equalizer.sh <state_dir> get_enabled           (prints true or false; defaults to false)
 #   equalizer.sh <state_dir> set_enabled <bool>    (starts+loads EasyEffects on true, stops it on false)
 #   equalizer.sh <state_dir> init_default          (seeds default 'deckards-deck' EasyEffects preset
@@ -41,6 +42,7 @@
 #                                                     far fewer tracks than artists get tagged -
 #                                                     the QML side treats that as "no opinion" and
 #                                                     falls back to genre_tags rather than erroring)
+#   equalizer.sh <state_dir> check_plugin          (prints 'ok' if lsp-plugins-lv2 is installed, else 'missing_lsp')
 #   equalizer.sh <state_dir> get_enabled           (prints true or false; defaults to false)
 #   equalizer.sh <state_dir> set_enabled <bool>    (starts+loads EasyEffects on true, stops it on false)
 #   equalizer.sh <state_dir> init_default          (seeds default 'deckards-deck' EasyEffects preset
@@ -50,6 +52,7 @@
 #   equalizer.sh <state_dir> list_presets           (JSON array of EasyEffects preset names
 #                                                     actually saved in PRESET_DIR, so the UI
 #                                                     can offer a picker instead of guessing)
+#   equalizer.sh <state_dir> check_plugin          (prints 'ok' if lsp-plugins-lv2 is installed, else 'missing_lsp')
 #   equalizer.sh <state_dir> get_enabled           (prints true or false; defaults to false)
 #   equalizer.sh <state_dir> set_enabled <bool>    (starts+loads EasyEffects on true, stops it on false)
 #   equalizer.sh <state_dir> init_default          (seeds default 'deckards-deck' EasyEffects preset
@@ -541,6 +544,39 @@ save_preset() {
 }
 
 case "$cmd" in
+    "check_plugin")
+        # Native EasyEffects requires lsp-plugins-lv2 (para_equalizer_x32_lr) to process
+        # the 10 EQ bands; without it, only EasyEffects' built-in output-gain (Preamp) works.
+        # Flatpak EasyEffects bundles LSP plugins inside its sandbox.
+        if ! command -v easyeffects >/dev/null 2>&1 \
+            && command -v flatpak >/dev/null 2>&1 \
+            && flatpak info com.github.wwmm.easyeffects >/dev/null 2>&1; then
+            echo 'ok'
+            exit 0
+        fi
+        lv2_dirs="${EQ_LV2_DIRS:-${LV2_PATH:-/usr/lib/lv2:/usr/local/lib/lv2:$HOME/.lv2}}"
+        found_lsp=0
+        old_ifs="$IFS"
+        IFS=':'
+        for d in $lv2_dirs; do
+            [ -n "$d" ] || continue
+            if [ -d "$d/lsp-plugins.lv2" ]; then
+                found_lsp=1
+                break
+            fi
+        done
+        IFS="$old_ifs"
+        if [ "$found_lsp" = "0" ] && [ -z "${EQ_LV2_DIRS:-}" ] \
+            && command -v lv2ls >/dev/null 2>&1 \
+            && lv2ls 2>/dev/null | grep -q 'para_equalizer_x32_lr'; then
+            found_lsp=1
+        fi
+        if [ "$found_lsp" = "1" ]; then
+            echo 'ok'
+        else
+            echo 'missing_lsp'
+        fi
+        ;;
     "init_default")
         seed_default_preset
         ;;

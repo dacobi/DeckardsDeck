@@ -114,6 +114,46 @@ Column {
             }
         }
 
+        // Missing lsp-plugins-lv2 DSP plugin warning banner
+        Rectangle {
+            visible: EqualizerService.pluginMissing
+            width: parent.width
+            height: pluginWarnCol.implicitHeight + 22
+            radius: root.edgy ? mt.settingsRadiusInner : 12
+            color: Qt.rgba(mt.accentYellow.r, mt.accentYellow.g, mt.accentYellow.b, 0.14)
+            border.width: 1.5
+            border.color: mt.accentYellow
+
+            Column {
+                id: pluginWarnCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: 14
+                anchors.rightMargin: 14
+                spacing: 8
+
+                Text {
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    text: "LSP Equalizer plugin (lsp-plugins-lv2) is not installed — without it only Preamp gain works and the 10 EQ bands have no effect. Install with: pkexec pacman -S --needed lsp-plugins-lv2  (then toggle Equalizer Off and On)."
+                    color: mt.accentYellow
+                    font.family: mt.monoFontFamily
+                    font.pixelSize: 12
+                    font.weight: Font.Bold
+                }
+
+                SettingChip {
+                    icon: "refresh"
+                    label: "Recheck plugin"
+                    capH: 32
+                    fontSize: 13
+                    selected: true
+                    onClicked: EqualizerService.refresh()
+                }
+            }
+        }
+
         // Needs-manual-save warning banner
         Rectangle {
             visible: EqualizerService.needsManualSave

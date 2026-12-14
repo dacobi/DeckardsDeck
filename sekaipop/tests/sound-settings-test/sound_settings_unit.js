@@ -118,6 +118,31 @@ test("equalizer.sh init_default migrates orphaned legacy 'output' active_preset 
     }
 });
 
+test("equalizer.sh check_plugin detects missing vs installed lsp-plugins.lv2", () => {
+    const t = makeTempEnv();
+    try {
+        const emptyLv2 = path.join(t.root, "lv2-empty");
+        const fullLv2 = path.join(t.root, "lv2-full");
+        fs.mkdirSync(emptyLv2, { recursive: true });
+        fs.mkdirSync(path.join(fullLv2, "lsp-plugins.lv2"), { recursive: true });
+        writeStub(t.bin, "easyeffects", `exit 0`);
+
+        const missing = execFileSync("bash", [EQ_SH, t.state, "check_plugin"], {
+            env: { ...t.env, EQ_LV2_DIRS: emptyLv2 },
+            encoding: "utf8",
+        }).trim();
+        assert.strictEqual(missing, "missing_lsp");
+
+        const present = execFileSync("bash", [EQ_SH, t.state, "check_plugin"], {
+            env: { ...t.env, EQ_LV2_DIRS: `${emptyLv2}:${fullLv2}` },
+            encoding: "utf8",
+        }).trim();
+        assert.strictEqual(present, "ok");
+    } finally {
+        t.cleanup();
+    }
+});
+
 test("equalizer.sh disabled guard prevents easyeffects calls; set_enabled true/false manages lifecycle", () => {
     const t = makeTempEnv();
     try {
@@ -464,9 +489,12 @@ test("SoundEqPanel puts master Equalizer On/Off toggle first and defaults off in
     assert.ok(panel.includes("EqualizerService.toggleEnabled()"));
     assert.ok(panel.includes("EqualizerService.clearGenreCache()"));
     assert.ok(panel.includes("EqualizerService.deleteActiveChain("));
+    assert.ok(panel.includes("EqualizerService.pluginMissing"));
 
     const svc = fs.readFileSync(path.join(SEKAIPOP, "services/EqualizerService.qml"), "utf8");
     assert.ok(svc.includes("property bool enabled: false"));
+    assert.ok(svc.includes("property bool pluginMissing: false"));
+    assert.ok(svc.includes('"check_plugin"'));
     assert.ok(svc.includes('property string activePreset: "deckards-deck"'));
     assert.ok(svc.includes("function setEnabled(on: bool): void"));
 
@@ -537,6 +565,9 @@ test("install.sh seeds default EasyEffects preset and execs.lua no longer uncond
 
     const execs = fs.readFileSync(path.join(REPO, "hypr/hyprland/execs.lua"), "utf8");
     assert.ok(!execs.includes('hl.exec_cmd("easyeffects'), "execs.lua must not unconditionally launch easyeffects");
+
+    const deps = fs.readFileSync(path.join(REPO, "check-deps.sh"), "utf8");
+    assert.ok(deps.includes("lsp-plugins-lv2"), "check-deps.sh must check/install lsp-plugins-lv2");
 });
 
 console.log(`\nsound-settings: ${passed} passed`);

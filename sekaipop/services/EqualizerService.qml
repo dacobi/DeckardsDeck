@@ -48,6 +48,8 @@ Singleton {
     property bool pending: false
     // equalizer.sh refused to touch a preset EasyEffects never saved.
     property bool needsManualSave: false
+    // Native EasyEffects is missing lsp-plugins-lv2 (only preamp works without it).
+    property bool pluginMissing: false
 
     readonly property var presetNames: ["Flat", "Bass", "Treble", "Vocal", "Pop", "Rock", "Jazz", "Classic"]
     // Mirrors equalizer.sh's save_preset() calls, so a tap moves the pegs at once.
@@ -128,6 +130,8 @@ Singleton {
         keyProc.running = false
         keyProc.running = true
         root.refreshNeedsSave()
+        pluginProc.running = false
+        pluginProc.running = true
         autoGetProc.running = false
         autoGetProc.running = true
     }
@@ -144,6 +148,8 @@ Singleton {
             root.run(["set_enabled", "false"])
         } else {
             root.run(["set_enabled", "true"])
+            pluginProc.running = false
+            pluginProc.running = true
             recheck.restart()
             listRefresh.restart()
             if (root.autoEnabled) {
@@ -663,6 +669,16 @@ Singleton {
     }
 
     Process {
+        id: pluginProc
+        command: ["bash", root.script, root.stateDir, "check_plugin"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root.pluginMissing = text.trim() === "missing_lsp"
+            }
+        }
+    }
+
+    Process {
         id: autoGetProc
         command: ["bash", root.script, root.stateDir, "get_auto"]
         stdout: StdioCollector {
@@ -736,6 +752,7 @@ Singleton {
         function get(): string {
             return JSON.stringify({
                 enabled: root.enabled,
+                pluginMissing: root.pluginMissing,
                 bands: root.bands,
                 preamp: root.preamp,
                 preset: root.presetName,
