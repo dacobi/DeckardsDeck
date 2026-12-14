@@ -21,9 +21,9 @@ Item {
     property string barPosition: "top"
 
     // What the hover tag says.
-    readonly property string tipText: KeyboardLayoutService.configuredLayouts.length > 1
+    readonly property string tipText: KeyboardLayoutService.secondLayout !== ""
         ? "Dual language: " + (KeyboardLayoutService.layoutName || root.layoutCode.toUpperCase()) + " (click to switch)"
-        : "Dual language: " + (KeyboardLayoutService.layoutName || root.layoutCode.toUpperCase()) + " (add a 2nd language in Settings > Bar)"
+        : "Dual language: " + (KeyboardLayoutService.layoutName || root.layoutCode.toUpperCase()) + " (click to set a 2nd language)"
 
     signal clicked()
 

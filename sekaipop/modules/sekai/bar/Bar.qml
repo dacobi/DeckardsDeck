@@ -966,7 +966,14 @@ PanelWindow {
                 onStatusClicked: win.quickPanel.toggleOn(win.screen)
 
                 keyboardLayoutCode: KeyboardLayoutService.code
-                onKeyboardLayoutClicked: KeyboardLayoutService.cycle()
+                onKeyboardLayoutClicked: {
+                    if (KeyboardLayoutService.secondLayout === "") {
+                        if (win.quickPanel)
+                            win.quickPanel.openSettingsAt(win.screen, "bar", "Dual language")
+                    } else {
+                        KeyboardLayoutService.cycle()
+                    }
+                }
 
                 notificationCount: win.quickPanel.notificationSource.count
                 notificationsMuted: !win.quickPanel.source.notificationsOn

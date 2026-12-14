@@ -45,7 +45,8 @@ ok(!/fetch\.running = false/.test(service), "a read is never cut short");
 
 // ---- the bar reads the service and no longer keeps a copy ----
 ok(/keyboardLayoutCode: KeyboardLayoutService\.code/.test(bar), "Bar: the pill shows the service's code");
-ok(/onKeyboardLayoutClicked: KeyboardLayoutService\.cycle\(\)/.test(bar), "Bar: a click cycles through the service");
+ok(/onKeyboardLayoutClicked:[\s\S]{0,260}KeyboardLayoutService\.secondLayout === ""[\s\S]{0,160}openSettingsAt\(win\.screen, "bar", "Dual language"\)[\s\S]{0,120}KeyboardLayoutService\.cycle\(\)/.test(bar),
+    "Bar: a click opens Settings > Bar > Dual language when no second language is set, else cycles through the service");
 ok(!/xkbLayout|xkbFetch|cycleKeyboardLayout/.test(bar), "Bar: no second copy of the layout state");
 
 // ---- the tag: hidden with no code, drawn from the service ----
