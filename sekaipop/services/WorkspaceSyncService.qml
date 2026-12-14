@@ -23,6 +23,8 @@ Singleton {
 
     property bool _syncing: false
     property bool _wasCombined: false
+    property bool _startupSyncDone: false
+    property int _startupAttempts: 0
     property int currentLogicalWorkspace: 1
     property string lastFocusedMonitorName: ""
 
@@ -30,7 +32,18 @@ Singleton {
         id: unlockSyncTimer
         interval: 280
         repeat: false
-        onTriggered: root._syncing = false
+        onTriggered: {
+            root._syncing = false
+            if (root.combineScreens && !root._startupSyncDone)
+                root.scheduleStartupVerify()
+        }
+    }
+
+    Timer {
+        id: startupSyncTimer
+        interval: 250
+        repeat: false
+        onTriggered: root.ensureStartupWorkspaceOne()
     }
 
     function dispatch(lua, classic) {
@@ -255,7 +268,63 @@ Singleton {
             root.dispatch("hl.dsp.focus({ monitor = \"" + focusTarget + "\" })", "focusmonitor " + focusTarget)
     }
 
+    function allMonitorsAtLogical(logicalWs) {
+        const k = ((Math.max(1, Math.round(Number(logicalWs) || 1)) - 1) % 10) + 1
+        const mons = root.sortedMonitors()
+        if (mons.length === 0)
+            return false
+        if (mons.length === 1)
+            return (mons[0].activeWorkspace?.id ?? -1) === k
+        for (let i = 0; i < mons.length; i++) {
+            if ((mons[i].activeWorkspace?.id ?? -1) !== i * 10 + k)
+                return false
+        }
+        return true
+    }
+
+    function scheduleStartupVerify() {
+        if (!root.combineScreens || root._startupSyncDone)
+            return
+        if (root._startupAttempts >= 8) {
+            root._startupSyncDone = true
+            return
+        }
+        startupSyncTimer.restart()
+    }
+
+    function ensureStartupWorkspaceOne() {
+        if (!SettingsService.loaded || !root.combineScreens || root._startupSyncDone)
+            return
+        if (NiriWorkspaces.running) {
+            root._startupSyncDone = true
+            root.syncAllToLogical(1, Hyprland.focusedMonitor?.name ?? "", true)
+            return
+        }
+        const mons = root.sortedMonitors()
+        if (mons.length === 0) {
+            root._startupAttempts++
+            root.scheduleStartupVerify()
+            return
+        }
+        if (root.allMonitorsAtLogical(1)) {
+            root.currentLogicalWorkspace = 1
+            root._startupSyncDone = true
+            startupSyncTimer.stop()
+            return
+        }
+        if (root._syncing) {
+            root.scheduleStartupVerify()
+            return
+        }
+        root._startupAttempts++
+        const focusName = Hyprland.focusedMonitor?.name || root.lastFocusedMonitorName || ""
+        root.syncAllToLogical(1, focusName, true)
+        root.scheduleStartupVerify()
+    }
+
     function requestWorkspace(screen, monitor, workspace) {
+        root._startupSyncDone = true
+        startupSyncTimer.stop()
         const ws = Math.max(1, Math.round(Number(workspace) || 1))
         const monName = monitor?.name || screen?.name || ""
 
@@ -285,14 +354,47 @@ Singleton {
         )
     }
 
+    Component.onCompleted: {
+        if (SettingsService.loaded) {
+            if (root.combineScreens) {
+                root._wasCombined = true
+                root.ensureStartupWorkspaceOne()
+            } else {
+                root._startupSyncDone = true
+            }
+        }
+    }
+
+    Connections {
+        target: SettingsService
+        function onLoadedChanged() {
+            if (!SettingsService.loaded)
+                return
+            if (root.combineScreens) {
+                root._wasCombined = true
+                root.ensureStartupWorkspaceOne()
+            } else {
+                root._startupSyncDone = true
+            }
+        }
+    }
+
     onCombineScreensChanged: {
         if (root.combineScreens) {
             root._wasCombined = true
+            if (!SettingsService.touched && !root._startupSyncDone) {
+                root.ensureStartupWorkspaceOne()
+                return
+            }
+            root._startupSyncDone = true
+            startupSyncTimer.stop()
             const activeRaw = Hyprland.focusedWorkspace?.id ?? 1
             const k = ((Math.max(1, activeRaw) - 1) % 10) + 1
             root.syncAllToLogical(k, Hyprland.focusedMonitor?.name ?? "", true)
         } else if (root._wasCombined) {
             root._wasCombined = false
+            root._startupSyncDone = true
+            startupSyncTimer.stop()
             root.separateScreens()
         }
     }
@@ -300,11 +402,14 @@ Singleton {
     Connections {
         target: Hyprland.monitors
         function onValuesChanged() {
-            if (root.combineScreens && !root._syncing) {
-                const activeRaw = Hyprland.focusedWorkspace?.id ?? root.currentLogicalWorkspace
-                const k = ((Math.max(1, activeRaw) - 1) % 10) + 1
-                root.syncAllToLogical(k, Hyprland.focusedMonitor?.name ?? "", false)
+            if (!root.combineScreens)
+                return
+            if (!root._startupSyncDone) {
+                root.ensureStartupWorkspaceOne()
+                return
             }
+            if (!root._syncing)
+                root.syncAllToLogical(root.currentLogicalWorkspace, Hyprland.focusedMonitor?.name ?? "", false)
         }
     }
 
@@ -326,6 +431,10 @@ Singleton {
             const rawId = parseInt(firstPart, 10)
             if (!Number.isFinite(rawId) || rawId <= 0)
                 return
+            if (!root._startupSyncDone) {
+                root.ensureStartupWorkspaceOne()
+                return
+            }
             const k = root.logicalId(rawId)
             root.syncAllToLogical(k, Hyprland.focusedMonitor?.name ?? root.lastFocusedMonitorName, false)
         }
@@ -338,6 +447,8 @@ Singleton {
             const n = parseInt(ws, 10)
             if (!Number.isFinite(n) || n <= 0)
                 return
+            root._startupSyncDone = true
+            startupSyncTimer.stop()
             if (root.combineScreens) {
                 root.syncAllToLogical(n, Hyprland.focusedMonitor?.name ?? "", false)
             } else {

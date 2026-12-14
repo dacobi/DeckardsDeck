@@ -135,4 +135,18 @@ GridLayout {
             grid.closeRequested()
         }
     }
+
+    UtilKey {
+        visible: grid.src ? (grid.src.showsKeyboardLayout && grid.src.keyboardLayoutCode !== "") : false
+        label: KeyboardLayoutService.configuredLayouts.length > 1
+            ? "Dual language: " + (KeyboardLayoutService.layoutName || (grid.src ? grid.src.keyboardLayoutCode : "EN")) + " (click to switch)"
+            : "Dual language: " + (KeyboardLayoutService.layoutName || (grid.src ? grid.src.keyboardLayoutCode : "EN")) + " (add a 2nd language in Settings > Bar)"
+        textLabel: grid.src ? grid.src.keyboardLayoutCode : ""
+        keyWidth: grid.keyWidth; keyHeight: grid.keyHeight; iconSize: grid.iconSize
+        tip: grid.tips; barPosition: grid.barPosition
+        onClicked: {
+            if (grid.src)
+                grid.src.keyboardLayoutClicked()
+        }
+    }
 }

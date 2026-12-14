@@ -62,6 +62,11 @@ Item {
     // Asks the bar (Bar.qml) to open the wallpaper picker.
     signal wallpapersRequested()
 
+    // Dual language key (integrated inside this utility pill).
+    property bool showsKeyboardLayout: false
+    property string keyboardLayoutCode: ""
+    signal keyboardLayoutClicked()
+
     // ===== Mic =====
     PwObjectTracker {
         objects: [Pipewire.defaultAudioSource]

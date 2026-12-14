@@ -88,5 +88,9 @@ ok(/SettingsService\.get\("kb\.layouts"\)/.test(service) && /SettingsService\.se
 ok(/SettingsService\.get\("kb\.active"\)/.test(service) && /SettingsService\.set\("kb\.active"/.test(service), "persists active layout in SettingsService");
 ok(/function restoreSaved\(\)/.test(service) && /target: SettingsService[\s\S]{0,120}root\.restoreSaved\(\)/.test(service), "restores saved layouts and active layout on startup when SettingsService loads");
 ok(!/event\.name === "configreloaded"[\s\S]{0,200}HyprlandSettings\.set/.test(service), "configreloaded never writes sekaipop_overrides.lua (avoids infinite reload loop)");
+ok(/function applyLayoutsLive\(layouts\)/.test(service) && /hyprctl eval/.test(service) && /hyprctl keyword input:kb_layout/.test(service), "applies saved layouts via Hyprland Lua eval with keyword fallback");
+ok(/property string pendingActiveTarget: ""/.test(service) && /root\.restoreRetries < 6/.test(service), "gates active-layout restore on confirmation with bounded retries (prevents clobbering kb.active)");
+const settingsSvc = read("services/SettingsService.qml");
+ok(/loader\.streamDone = true[\s\S]{0,160}root\.loaded = true/.test(settingsSvc) && /if \(!loader\.streamDone\)\s*root\.loaded = true/.test(settingsSvc), "SettingsService sets loaded after StdioCollector parses settings.json");
 
 console.log("lock layout: " + n + " checks passed");

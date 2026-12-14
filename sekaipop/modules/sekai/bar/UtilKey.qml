@@ -18,13 +18,15 @@ Item {
     readonly property var mt: Theme.of(QsWindow.window)
 
     property string icon: ""
+    property string textLabel: ""
     property bool active: false
     property color activeFill: mt.accentCyan
 
     // The key's name (the flyout's caption shows it while the pointer is over it)
     // and whether the pointer is over it right now.
     property string label: ""
-    readonly property bool hovered: area.containsMouse
+    readonly property bool rawHovered: hover.hovered || area.containsMouse
+    readonly property bool hovered: root.rawHovered && (!root.tip || barTip.pointerOver)
 
     // The bar's own pill shows the key's name as a hover tag (tip: true, with the bar's edge so
     // it opens towards the screen). The flyout keypad has a caption for that instead.
@@ -50,13 +52,14 @@ Item {
         antialiasing: true
         color: root.active ? root.activeFill : mt.chipInk
         opacity: root.active ? 1
-            : (area.pressed ? 0.24 : (area.containsMouse ? 0.12 : 0))
+            : (area.pressed ? 0.24 : (root.hovered ? 0.12 : 0))
 
         Behavior on opacity { NumberAnimation { duration: 120 } }
         Behavior on color { ColorAnimation { duration: 150 } }
     }
 
     MaterialIcon {
+        visible: root.textLabel === ""
         anchors.centerIn: parent
         name: root.icon
         size: root.iconSize
@@ -72,6 +75,30 @@ Item {
         }
     }
 
+    Text {
+        visible: root.textLabel !== ""
+        anchors.centerIn: parent
+        text: root.textLabel
+        color: root.active ? mt.colBorder : mt.chipInk
+        font.family: mt.fontFamily
+        font.pixelSize: Math.max(10, Math.round(root.iconSize * 0.6))
+        font.weight: Font.ExtraBold
+        font.styleName: mt.fontStyleBold
+        scale: area.pressed ? 0.84 : 1
+
+        Behavior on scale {
+            NumberAnimation {
+                duration: area.pressed ? 70 : 220
+                easing.type: area.pressed ? Easing.OutQuad : Easing.OutBack
+                easing.overshoot: 2.2
+            }
+        }
+    }
+
+    HoverHandler {
+        id: hover
+    }
+
     MouseArea {
         id: area
         anchors.fill: parent
@@ -81,7 +108,8 @@ Item {
     }
 
     BarTip {
-        shown: root.tip && area.containsMouse
+        id: barTip
+        shown: root.tip && root.rawHovered
         pressed: area.pressed
         text: root.label
         barPosition: root.barPosition

@@ -968,6 +968,9 @@ Item {
             compact: status_Bar.utilFlyout
             popupOpen: status_Bar.utilPopupOpen
             barPosition: status_Bar.barPosition
+            showsKeyboardLayout: status_Bar.shows("keyboardLayout")
+            keyboardLayoutCode: status_Bar.keyboardLayoutCode
+            onKeyboardLayoutClicked: status_Bar.keyboardLayoutClicked()
             onToggleRequested: status_Bar.utilClicked()
             Layout.alignment: status_Bar.crossAlign
             onWallpapersRequested: status_Bar.wallpapersToggleRequested()
@@ -1037,8 +1040,9 @@ Item {
             parent: status_Bar.zoneItem("keyboardLayout")
             Layout.row: status_Bar.vertical ? status_Bar.slotOf("keyboardLayout") : 0
             Layout.column: status_Bar.vertical ? 0 : status_Bar.slotOf("keyboardLayout")
-            // (Hides itself with nothing to show; repeated, see battery.)
-            visible: layoutCode !== "" && status_Bar.shows("keyboardLayout")
+            // Dual language lives inside the Utility keys pill when Utility keys are shown;
+            // keep this standalone pill only as a fallback if Utility keys are disabled.
+            visible: layoutCode !== "" && status_Bar.shows("keyboardLayout") && !status_Bar.shows("utilButtons")
             vertical: status_Bar.vertical
             Layout.alignment: status_Bar.crossAlign
             transform: Translate { y: status_Bar.liftY }

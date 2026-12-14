@@ -63,6 +63,19 @@ Singleton {
     property bool needsActiveRestore: true
     property bool pendingWrite: false
     property string lastAppliedLayouts: ""
+    property string pendingActiveTarget: ""
+    property int restoreRetries: 0
+
+    function applyLayoutsLive(layouts) {
+        if (!layouts || layouts === "")
+            return
+        Quickshell.execDetached([
+            "sh", "-c",
+            'out=$(hyprctl eval "hl.config({ [\\"input\\"] = { [\\"kb_layout\\"] = [==[$1]==] } })" 2>&1); '
+            + 'case "$out" in ok*|"") ;; *) hyprctl keyword input:kb_layout "$1" >/dev/null 2>&1 ;; esac',
+            "_", layouts
+        ])
+    }
 
     function setConfiguredLayouts(list) {
         if (!list || list.length === 0)
@@ -72,9 +85,13 @@ Singleton {
             return
         const joined = clean.join(",")
         SettingsService.set("kb.layouts", joined)
-        if (root.savedActive === "" || clean.indexOf(root.savedActive) < 0)
-            SettingsService.set("kb.active", clean[0])
+        const targetActive = (root.savedActive === "" || clean.indexOf(root.savedActive) < 0)
+            ? clean[0] : root.savedActive
+        if (root.savedActive !== targetActive)
+            SettingsService.set("kb.active", targetActive)
         root.needsActiveRestore = true
+        root.pendingActiveTarget = targetActive
+        root.restoreRetries = 0
         root.lastAppliedLayouts = joined
         if (HyprlandSettings.str("input.kb_variant") !== "")
             HyprlandSettings.set("input.kb_variant", "str", "")
@@ -89,6 +106,8 @@ Singleton {
             return
         root.restored = true
         root.needsActiveRestore = true
+        root.pendingActiveTarget = root.savedActive
+        root.restoreRetries = 0
         root.lastAppliedLayouts = ""
         refetch.restart()
     }
@@ -144,6 +163,8 @@ Singleton {
         if (ids.length > 1) {
             const nextIdx = (root.activeIndex + 1) % ids.length
             root.activeIndex = nextIdx
+            root.pendingActiveTarget = ids[nextIdx]
+            root.restoreRetries = 0
             SettingsService.set("kb.active", ids[nextIdx])
         }
         root.needsActiveRestore = false
@@ -155,8 +176,11 @@ Singleton {
     function select(index) {
         root.activeIndex = index
         const ids = root.layoutIds.length > 0 ? root.layoutIds : root.configuredLayouts
-        if (index >= 0 && index < ids.length)
+        if (index >= 0 && index < ids.length) {
+            root.pendingActiveTarget = ids[index]
+            root.restoreRetries = 0
             SettingsService.set("kb.active", ids[index])
+        }
         root.needsActiveRestore = false
         Quickshell.execDetached(["hyprctl", "switchxkblayout", "all", String(index)])
         refetch.restart()
@@ -202,22 +226,45 @@ Singleton {
                         root.activeIndex = kb.active_layout_index || 0
                         if (SettingsService.loaded && !root.pendingWrite) {
                             const currentJoined = ids.join(",")
-                            if (root.savedLayouts !== "" && currentJoined !== root.savedLayouts && root.lastAppliedLayouts !== root.savedLayouts) {
+                            if (root.savedLayouts !== "" && currentJoined !== root.savedLayouts && root.restoreRetries < 6) {
+                                root.restoreRetries++
                                 root.lastAppliedLayouts = root.savedLayouts
                                 root.needsActiveRestore = true
-                                Quickshell.execDetached(["hyprctl", "keyword", "input:kb_layout", root.savedLayouts])
+                                root.applyLayoutsLive(root.savedLayouts)
                                 refetch.restart()
                             } else if (root.needsActiveRestore) {
-                                root.needsActiveRestore = false
                                 if (root.savedLayouts === "" && ids.length > 1)
                                     SettingsService.set("kb.layouts", currentJoined)
-                                const targetIdx = root.savedActive !== "" ? ids.indexOf(root.savedActive) : -1
+                                const targetCode = root.pendingActiveTarget !== "" ? root.pendingActiveTarget : root.savedActive
+                                const targetIdx = targetCode !== "" ? ids.indexOf(targetCode) : -1
                                 if (targetIdx >= 0 && targetIdx !== root.activeIndex) {
-                                    root.activeIndex = targetIdx
+                                    if (root.restoreRetries < 6) {
+                                        root.restoreRetries++
+                                        root.pendingActiveTarget = targetCode
+                                        root.activeIndex = targetIdx
+                                        Quickshell.execDetached(["hyprctl", "switchxkblayout", "all", String(targetIdx)])
+                                        refetch.restart()
+                                    } else {
+                                        root.needsActiveRestore = false
+                                        root.pendingActiveTarget = ""
+                                        root.restoreRetries = 0
+                                    }
+                                } else {
+                                    root.needsActiveRestore = false
+                                    root.pendingActiveTarget = ""
+                                    root.restoreRetries = 0
+                                    if (root.savedActive === "" && ids.length > 0 && root.activeIndex >= 0 && root.activeIndex < ids.length)
+                                        SettingsService.set("kb.active", ids[root.activeIndex])
+                                }
+                            } else if (root.pendingActiveTarget !== "") {
+                                const targetIdx = ids.indexOf(root.pendingActiveTarget)
+                                if (targetIdx < 0 || targetIdx === root.activeIndex || root.restoreRetries >= 4) {
+                                    root.pendingActiveTarget = ""
+                                    root.restoreRetries = 0
+                                } else {
+                                    root.restoreRetries++
                                     Quickshell.execDetached(["hyprctl", "switchxkblayout", "all", String(targetIdx)])
                                     refetch.restart()
-                                } else if (root.savedActive === "" && ids.length > 0 && root.activeIndex >= 0 && root.activeIndex < ids.length) {
-                                    SettingsService.set("kb.active", ids[root.activeIndex])
                                 }
                             } else if (ids.length > 0 && root.activeIndex >= 0 && root.activeIndex < ids.length) {
                                 if (root.savedLayouts === "" && ids.length > 1)
@@ -253,6 +300,8 @@ Singleton {
             else if (event.name === "configreloaded") {
                 root.lastAppliedLayouts = ""
                 root.needsActiveRestore = true
+                root.pendingActiveTarget = root.savedActive
+                root.restoreRetries = 0
                 refetch.restart()
             }
         }
@@ -266,6 +315,8 @@ Singleton {
             if (path.indexOf("input.kb_") === 0) {
                 root.pendingWrite = false
                 root.needsActiveRestore = true
+                root.pendingActiveTarget = root.savedActive
+                root.restoreRetries = 0
                 refetch.restart()
             }
         }

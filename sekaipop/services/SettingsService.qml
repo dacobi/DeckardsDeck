@@ -344,7 +344,7 @@ Singleton {
     // strip counts as off when every one of its keys is.
     readonly property var barModules: {
         const anyKey = ["screenshot", "colorPicker", "keyboard", "mic", "darkMode", "profile", "record", "wallpapers"]
-            .some(k => root.flag("util." + k))
+            .some(k => root.flag("util." + k)) || root.flag("bar.keyboardLayout")
         return {
             workspaces: root.flag("bar.workspaces"),
             activeWindow: root.flag("bar.activeWindow"),
@@ -441,16 +441,24 @@ Singleton {
     }
 
     Process {
+        id: loader
         running: true
         command: ["sh", root.script, "load"]
+        property bool streamDone: false
         stdout: StdioCollector {
             onStreamFinished: {
+                loader.streamDone = true
                 if (!root.touched && text.trim() !== "")
                     root.restore(text)
                 root.loaded = true
             }
         }
-        onExited: root.loaded = true
+        onExited: {
+            Qt.callLater(() => {
+                if (!loader.streamDone)
+                    root.loaded = true
+            })
+        }
     }
 
     Process {

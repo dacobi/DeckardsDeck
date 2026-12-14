@@ -57,6 +57,7 @@ Item {
     // (If hyprctl is unavailable the answer is never read and `shown` rules, as before.)
     property bool pointerOver: true
     property bool dismissed: false
+    readonly property bool pointerActive: root.shown && root.pointerOver
 
     onShownChanged: {
         if (shown)
@@ -113,20 +114,22 @@ Item {
         root.pointerOver = inside || (Date.now() - root.lastMove < 350)
     }
 
-    // When the pointer last moved over the module (a hover-only area laid over it; it takes
-    // no clicks, so the module's own area underneath still gets every press).
+    // When the pointer last moved over the module. Uses a passive HoverHandler (not a
+    // MouseArea) so it never swallows HoverEnter / HoverLeave from the module's own MouseArea.
     property double lastMove: 0
 
-    MouseArea {
+    Item {
         width: root.host ? root.host.width : 0
         height: root.host ? root.host.height : 0
-        hoverEnabled: true
-        acceptedButtons: Qt.NoButton
-        onPositionChanged: root.lastMove = Date.now()
+
+        HoverHandler {
+            id: moveTracker
+            onPointChanged: root.lastMove = Date.now()
+        }
     }
 
     Timer {
-        interval: 70
+        interval: root.pointerOver ? 70 : 220
         repeat: true
         running: root.shown && root.text !== ""
         onTriggered: {

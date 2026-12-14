@@ -24,20 +24,25 @@ for (const m of modules) {
     assert.ok(/barPosition: status_Bar\.barPosition/.test(block), m + ": Status_Bar hands it the bar's edge")
 }
 
-// the utility keys (mic, screen snip, record, ...) name themselves on the bar's pill, not in the flyout
+// the utility keys (mic, screen snip, record, ..., dual language) name themselves on the bar's pill, not in the flyout
 const key = read("UtilKey.qml"), keys = read("UtilKeys.qml"), buttons = read("UtilButtons.qml")
-assert.ok(/BarTip \{[^}]*shown: root\.tip && area\.containsMouse[^}]*text: root\.label/.test(key), "UtilKey: tag shows the key's label when tip is on")
-assert.strictEqual((keys.match(/tip: grid\.tips; barPosition: grid\.barPosition/g) || []).length, 8, "UtilKeys: all eight keys get tip + edge")
+assert.ok(/HoverHandler \{[\s\S]{0,40}id: hover/.test(key), "UtilKey: uses passive HoverHandler")
+assert.ok(/readonly property bool hovered: root\.rawHovered && \(!root\.tip \|\| barTip\.pointerOver\)/.test(key), "UtilKey: hover wash clears when pointer leaves")
+assert.ok(/BarTip \{[^}]*id: barTip[^}]*shown: root\.tip && root\.rawHovered[^}]*text: root\.label/.test(key), "UtilKey: tag shows the key's label when tip is on")
+assert.ok(/property string textLabel: ""/.test(key), "UtilKey: supports textLabel for Dual language code")
+assert.strictEqual((keys.match(/tip: grid\.tips; barPosition: grid\.barPosition/g) || []).length, 9, "UtilKeys: all nine keys (8 icons + Dual language) get tip + edge")
 assert.ok(/tips: true/.test(buttons) && /barPosition: root\.barPosition/.test(buttons), "UtilButtons: the bar's keys have tags on")
 assert.ok(!/tips: true/.test(read("UtilPopup.qml")), "UtilPopup: the flyout keeps its caption, no tags")
-assert.ok(/barPosition: status_Bar\.barPosition/.test(statusBar.slice(statusBar.indexOf("UtilButtons {"), statusBar.indexOf("UtilButtons {") + 900)), "Status_Bar hands UtilButtons the edge")
+assert.ok(/barPosition: status_Bar\.barPosition/.test(statusBar.slice(statusBar.indexOf("UtilButtons {"), statusBar.indexOf("UtilButtons {") + 1100)), "Status_Bar hands UtilButtons the edge")
 
-// BarTip: the pointer check knows where a bottom / right bar's window really is, and a pointer that is
-// visibly moving over the module is never "outside"
+// BarTip: the pointer check knows where a bottom / right bar's window really is, a pointer that is
+// visibly moving over the module is never "outside", and it uses a passive HoverHandler (never a
+// MouseArea that swallows hover events from sibling buttons)
 const tip = read("BarTip.qml")
 assert.ok(/barPosition === "bottom"[\s\S]{0,60}scr\.height - win\.height/.test(tip), "BarTip: bottom bar window origin")
 assert.ok(/barPosition === "right"[\s\S]{0,60}scr\.width - win\.width/.test(tip), "BarTip: right bar window origin")
 assert.ok(/inside \|\| \(Date\.now\(\) - root\.lastMove < \d+\)/.test(tip), "BarTip: recent hover movement beats the cursor guess")
-assert.ok(/acceptedButtons: Qt\.NoButton/.test(tip), "BarTip: its hover area takes no clicks")
+assert.ok(/HoverHandler \{[\s\S]{0,80}onPointChanged: root\.lastMove = Date\.now\(\)/.test(tip), "BarTip: tracks live pointer movement with a passive HoverHandler")
+assert.ok(!/MouseArea\s*\{/.test(tip), "BarTip: has no MouseArea that could swallow sibling hover events")
 
 console.log("bar-tip-test: all passed")
