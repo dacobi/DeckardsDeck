@@ -114,18 +114,15 @@ Item {
         root.pointerOver = inside || (Date.now() - root.lastMove < 350)
     }
 
-    // When the pointer last moved over the module. Uses a passive HoverHandler (not a
-    // MouseArea) so it never swallows HoverEnter / HoverLeave from the module's own MouseArea.
+    // When the pointer last moved over the module. Attached directly to `root.host`
+    // (NOT inside a sibling Item stacked above the module's MouseArea) so Qt Quick
+    // delivers hover events to both this HoverHandler and the module's MouseArea.
     property double lastMove: 0
 
-    Item {
-        width: root.host ? root.host.width : 0
-        height: root.host ? root.host.height : 0
-
-        HoverHandler {
-            id: moveTracker
-            onPointChanged: root.lastMove = Date.now()
-        }
+    HoverHandler {
+        id: moveTracker
+        parent: root.host
+        onPointChanged: root.lastMove = Date.now()
     }
 
     Timer {

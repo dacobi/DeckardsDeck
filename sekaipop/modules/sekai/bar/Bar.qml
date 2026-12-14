@@ -1058,12 +1058,10 @@ PanelWindow {
     }
 
     // Sees the pointer on the bar and on the line at the edge, for auto-hide (only the
-    // masked parts get pointer events). Last, so it is on top: a mouse area above it
-    // could take the pointer away. A HoverHandler is passive, so clicks still go through.
-    Item {
-        anchors.fill: parent
-        HoverHandler {
-            onHoveredChanged: win.hoverWin = hovered
-        }
+    // masked parts get pointer events). Attached directly to the window's contentItem
+    // (an ancestor of EditStage, NOT a sibling Item stacked above it) so Qt Quick still
+    // delivers hover events to every MouseArea and HoverHandler inside Status_Bar.
+    HoverHandler {
+        onHoveredChanged: win.hoverWin = hovered
     }
 }
