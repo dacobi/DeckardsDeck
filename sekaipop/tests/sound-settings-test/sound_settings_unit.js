@@ -372,8 +372,8 @@ esac
         const snap = JSON.parse(out);
         assert.strictEqual(snap.defaultSink, "alsa_output.pci-0000_0b_00.4.iec958-stereo");
 
-        // 4 available hardware ports (S/PDIF, HDMI 1, HDMI 2, DualSense Speaker) + 1 EasyEffects virtual sink = 5
-        assert.strictEqual(snap.sinks.length, 5);
+        // 4 available hardware ports (S/PDIF, HDMI 1, HDMI 2, DualSense Speaker); internal easyeffects_sink is filtered out
+        assert.strictEqual(snap.sinks.length, 4);
         assert.strictEqual(snap.sinks[0].active, true);
         assert.strictEqual(snap.sinks[0].online, true);
         assert.strictEqual(snap.sinks[0].volume, 78);
@@ -393,8 +393,7 @@ esac
         assert.ok(hdmi2 && !hdmi2.online && hdmi2.label.includes("ROG PG278QR"));
         assert.strictEqual(hdmi2.switchProfile, "output:hdmi-stereo-extra1");
 
-        const ee = snap.sinks.find(s => s.isEasyEffects);
-        assert.ok(ee && ee.label === "Easy Effects Sink");
+        assert.ok(!snap.sinks.some(s => s.isEasyEffects || s.id === "easyeffects_sink"), "internal easyeffects_sink must be hidden");
 
         // Unplugged ports hidden by default, shown with --all
         assert.ok(!snap.sinks.some(s => s.portName === "analog-output-headphones"));

@@ -250,10 +250,14 @@ case "$cmd" in
         sinks_json=$(pactl -f json list sinks 2>/dev/null || echo '[]')
         sources_json=$(pactl -f json list sources 2>/dev/null || echo '[]')
         cards_json=$(pactl -f json list cards 2>/dev/null || echo '[]')
+        sink_inputs_json='[]'
+        case "$def_sink" in
+            easyeffects_*) sink_inputs_json=$(pactl -f json list sink-inputs 2>/dev/null || echo '[]') ;;
+        esac
         python3 -c '
 import sys, json
 
-def_sink, def_source, sinks_raw, sources_raw, cards_raw, show_all_str = sys.argv[1:7]
+def_sink, def_source, sinks_raw, sources_raw, cards_raw, show_all_str, sink_inputs_raw = sys.argv[1:8]
 def_sink = def_sink.strip()
 def_source = def_source.strip()
 show_all = show_all_str == "1"
@@ -268,6 +272,35 @@ def load_list(raw):
 sinks_in = load_list(sinks_raw)
 sources_in = load_list(sources_raw)
 cards_in = load_list(cards_raw)
+sink_inputs_in = load_list(sink_inputs_raw)
+
+# EasyEffects virtual sinks/sources are internal DSP filter nodes (hidden like
+# GNOME Sound settings). If PipeWire reports easyeffects_sink as default, resolve
+# the underlying hardware sink EasyEffects is feeding so it stays highlighted.
+if def_sink.startswith("easyeffects_"):
+    hw_sinks = [s for s in sinks_in if isinstance(s, dict) and s.get("name") and not str(s["name"]).startswith("easyeffects_")]
+    hw_by_idx = {s.get("index"): str(s["name"]) for s in hw_sinks}
+    resolved = ""
+    for inp in sink_inputs_in:
+        if not isinstance(inp, dict):
+            continue
+        props = inp.get("properties") if isinstance(inp.get("properties"), dict) else {}
+        vals = " ".join(str(props.get(k) or "") for k in ("application.process.binary", "application.name", "node.name", "media.name")).lower()
+        if "easyeffects" in vals or "easy effects" in vals or "ee_soe_" in vals:
+            cand = hw_by_idx.get(inp.get("sink"), "")
+            if cand:
+                resolved = cand
+                break
+    if not resolved:
+        for wanted in ("RUNNING", "IDLE", ""):
+            for s in hw_sinks:
+                if not wanted or str(s.get("state") or "").upper() == wanted:
+                    resolved = str(s["name"])
+                    break
+            if resolved:
+                break
+    if resolved:
+        def_sink = resolved
 
 card_by_name = {}
 for c in cards_in:
@@ -533,12 +566,15 @@ for card in cards_in:
         else:
             in_devices.append(entry)
 
-# Include standalone / virtual sinks & sources (e.g. EasyEffects, Bluetooth, or cards without ports)
+# Include standalone / virtual sinks & sources (Bluetooth, cards without ports),
+# excluding internal EasyEffects DSP filter nodes so toggling EQ never shifts the list.
 def add_standalone(nodes, matched_set, cards_with_ports, def_target, dest, direction):
     for n in nodes:
         if not isinstance(n, dict) or not n.get("name"):
             continue
         name = str(n["name"])
+        if name.startswith("easyeffects_"):
+            continue
         if direction == "input" and name.endswith(".monitor"):
             continue
         if name in matched_set:
@@ -597,7 +633,7 @@ print(json.dumps({
     "sinks": out_devices,
     "sources": in_devices,
 }))
-' "$def_sink" "$def_source" "$sinks_json" "$sources_json" "$cards_json" "$show_all"
+' "$def_sink" "$def_source" "$sinks_json" "$sources_json" "$cards_json" "$show_all" "$sink_inputs_json"
         ;;
 
     activate_output)
