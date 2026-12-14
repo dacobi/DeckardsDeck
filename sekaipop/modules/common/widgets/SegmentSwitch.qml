@@ -39,7 +39,7 @@ Item {
         radius: mt.edgy ? mt.radiusInner : height / 2.4
         color: mt.edgy ? mt.hudSurface : mt.surfaceHover
         border.width: mt.edgy ? 1 : mt.borderWidth
-        border.color: mt.edgy ? mt.accentFrame : mt.line
+        border.color: mt.edgy ? mt.hudBorder : mt.line
         antialiasing: true
     }
 

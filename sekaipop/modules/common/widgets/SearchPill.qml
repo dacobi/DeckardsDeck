@@ -61,7 +61,7 @@ Item {
         radius: root.edgy ? mt.radiusInner : height / 2
         color: root.edgy ? mt.hudSurface : mt.surface
         border.width: mt.borderWidth
-        border.color: root.edgy ? (input.activeFocus ? mt.accentCyan : mt.accentFrame) : mt.line
+        border.color: root.edgy ? (input.activeFocus ? mt.accentCyan : mt.hudBorder) : mt.line
         antialiasing: true
 
         MouseArea {

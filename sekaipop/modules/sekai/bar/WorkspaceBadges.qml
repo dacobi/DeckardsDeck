@@ -222,7 +222,7 @@ Item {
                     cornerRadius: mt.radiusBadge
                     ringWidth: 8
                     ringColorTop: mt.edgy
-                        ? (wrap.isActive ? mt.accentCyan : Qt.tint(mt.line, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.28)))
+                        ? (wrap.isActive ? mt.accentCyan : mt.hudBorder)
                         : mt.ringWhite
                     ringColorBottom: ringColorTop
                     fillColor: wrap.isActive

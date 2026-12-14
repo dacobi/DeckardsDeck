@@ -135,7 +135,7 @@ Item {
                         radius: root.edgy ? 2 : 9
                         color: modelData
                         border.width: root.edgy ? 1.5 : 2
-                        border.color: root.edgy ? mt.accentFrame : mt.pRingWhite
+                        border.color: root.edgy ? mt.hudBorder : mt.pRingWhite
                         antialiasing: true
                     }
                 }

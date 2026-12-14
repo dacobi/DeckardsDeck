@@ -577,7 +577,7 @@ PanelWindow {
                                     radius: mt.radiusInner
                                     color: mt.hudSurface
                                     border.width: 1
-                                    border.color: mt.accentFrame
+                                    border.color: mt.hudBorder
 
                                     MaterialIcon {
                                         anchors.centerIn: parent
@@ -626,7 +626,7 @@ PanelWindow {
                                         : (PaletteService.applied ? mt.accentMint : mt.surfaceHover)
                                     border.width: mt.edgy ? 1 : 2
                                     border.color: mt.edgy
-                                        ? (PaletteService.applied ? mt.accentGreen : mt.accentFrame)
+                                        ? (PaletteService.applied ? mt.accentGreen : mt.hudBorder)
                                         : mt.line
 
                                     Behavior on color { ColorAnimation { duration: 200 } }
@@ -674,7 +674,7 @@ PanelWindow {
                                         : (expandMouse.containsMouse ? mt.surfaceTint : mt.surfaceHover)
                                     border.width: mt.edgy ? 1 : 2
                                     border.color: mt.edgy
-                                        ? (expandMouse.containsMouse ? mt.accentCyan : mt.accentFrame)
+                                        ? (expandMouse.containsMouse ? mt.accentCyan : mt.hudBorder)
                                         : mt.line
 
                                     Behavior on color { ColorAnimation { duration: 120 } }

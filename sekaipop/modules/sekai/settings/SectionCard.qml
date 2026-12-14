@@ -92,7 +92,7 @@ Item {
         radius: root.edgy ? mt.settingsRadiusOuter : 30
         color: root.edgy ? mt.hudSurface : mt.pSurface
         border.width: root.edgy ? 2 : 3
-        border.color: root.edgy ? mt.accentFrame : mt.pLine
+        border.color: root.edgy ? mt.hudBorder : mt.pLine
         antialiasing: true
         clip: root.edgy
 

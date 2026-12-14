@@ -822,7 +822,7 @@ Item {
                             : (row.index === face.selected ? mt.pSurfaceHover : mt.pSurface)
                         border.width: face.edgy ? 2 : 3
                         border.color: face.edgy
-                            ? (row.index === face.selected ? mt.accentCyan : mt.accentFrame)
+                            ? (row.index === face.selected ? mt.accentCyan : mt.hudBorder)
                             : mt.pLine
                         antialiasing: true
 

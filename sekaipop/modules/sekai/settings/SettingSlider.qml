@@ -133,7 +133,7 @@ Item {
             radius: mt.settingsRadiusInner
             color: mt.hudSurface
             border.width: 1
-            border.color: Qt.rgba(mt.accentFrame.r, mt.accentFrame.g, mt.accentFrame.b, 0.6)
+            border.color: mt.hudBorder
 
             CyberStripe {
                 anchors.fill: parent

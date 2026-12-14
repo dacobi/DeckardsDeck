@@ -155,7 +155,7 @@ Column {
         radius: root.edgy ? mt.settingsRadiusInner : 12
         color: root.edgy ? mt.hudSurface : mt.pSurfaceDivider
         border.width: 1
-        border.color: root.edgy ? mt.accentFrame : mt.pLine
+        border.color: root.edgy ? mt.hudBorder : mt.pLine
 
         Text {
             anchors.centerIn: parent
@@ -218,7 +218,7 @@ Column {
             border.color: sinkCard.isDefault
                 ? (root.edgy ? mt.accentCyan : mt.pLine)
                 : (root.edgy
-                    ? Qt.rgba(mt.accentFrame.r, mt.accentFrame.g, mt.accentFrame.b, sinkCard.online ? 0.65 : 0.42)
+                    ? Qt.rgba(mt.hudBorder.r, mt.hudBorder.g, mt.hudBorder.b, sinkCard.online ? 0.88 : 0.55)
                     : mt.pSurfaceDivider)
 
             // Left accent rail
@@ -438,7 +438,7 @@ Column {
                             border.width: 1.5
                             border.color: sinkCard.shownMuted
                                 ? mt.accentYellow
-                                : (sinkMuteArea.containsMouse ? mt.accentCyan : mt.accentFrame)
+                                : (sinkMuteArea.containsMouse ? mt.accentCyan : mt.hudBorder)
 
                             MaterialIcon {
                                 anchors.centerIn: parent
@@ -585,7 +585,7 @@ Column {
         radius: root.edgy ? mt.settingsRadiusInner : 12
         color: root.edgy ? mt.hudSurface : mt.pSurfaceDivider
         border.width: 1
-        border.color: root.edgy ? mt.accentFrame : mt.pLine
+        border.color: root.edgy ? mt.hudBorder : mt.pLine
 
         Text {
             anchors.centerIn: parent
@@ -665,7 +665,7 @@ Column {
             border.color: srcCard.isDefault
                 ? (root.edgy ? mt.accentCyan : mt.pLine)
                 : (root.edgy
-                    ? Qt.rgba(mt.accentFrame.r, mt.accentFrame.g, mt.accentFrame.b, srcCard.online ? 0.65 : 0.42)
+                    ? Qt.rgba(mt.hudBorder.r, mt.hudBorder.g, mt.hudBorder.b, srcCard.online ? 0.88 : 0.55)
                     : mt.pSurfaceDivider)
 
             // Left accent rail
@@ -835,7 +835,7 @@ Column {
                             border.width: 1.5
                             border.color: srcCard.shownMuted
                                 ? mt.accentYellow
-                                : (srcMuteArea.containsMouse ? mt.accentCyan : mt.accentFrame)
+                                : (srcMuteArea.containsMouse ? mt.accentCyan : mt.hudBorder)
 
                             MaterialIcon {
                                 anchors.centerIn: parent

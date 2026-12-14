@@ -74,7 +74,7 @@ Item {
             radius: mt.edgy ? mt.radiusInner : 11
             color: "transparent"
             border.width: root.current ? 3 : 2
-            border.color: root.current ? mt.accentCyan : (mt.edgy ? mt.accentFrame : mt.line)
+            border.color: root.current ? mt.accentCyan : (mt.edgy ? mt.hudBorder : mt.line)
             antialiasing: true
             Behavior on border.color { ColorAnimation { duration: 140 } }
         }
@@ -89,7 +89,7 @@ Item {
             radius: mt.edgy ? 2 : 9
             color: mt.edgy ? mt.hudSurface : mt.surface
             border.width: mt.edgy ? 1 : 2
-            border.color: mt.edgy ? mt.accentFrame : mt.line
+            border.color: mt.edgy ? mt.hudBorder : mt.line
             opacity: mouse.containsMouse || crossMouse.containsMouse ? 1 : 0
             antialiasing: true
             Behavior on opacity { NumberAnimation { duration: 120 } }

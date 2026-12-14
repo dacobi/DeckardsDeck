@@ -548,7 +548,7 @@ Item {
             radius: status_Bar.bgRadius
             color: mt.edgy ? mt.hudSurface : status_Bar.bgRingColor
             border.width: mt.edgy ? 1.5 : mt.borderWidth
-            border.color: mt.edgy ? Qt.tint(mt.line, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.25)) : mt.line
+            border.color: mt.edgy ? mt.hudBorder : mt.line
         }
 
         Rectangle {

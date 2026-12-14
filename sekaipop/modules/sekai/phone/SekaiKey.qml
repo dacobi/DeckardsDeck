@@ -105,7 +105,7 @@ Item {
         shadowDx: root.shadowDx
         shadowDy: root.shadowDy
         pressed: root.pressed
-        borderColor: root.litP > 0.5 ? mt.accentCyan : (root.hovered ? mt.accentMint : mt.accentFrame)
+        borderColor: root.litP > 0.5 ? mt.accentCyan : (root.hovered ? mt.accentMint : mt.hudBorder)
         fillColor: root.litP > 0.05
             ? Qt.tint(mt.hudSurface, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.18 * root.litP))
             : (root.hovered

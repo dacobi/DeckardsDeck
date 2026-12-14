@@ -295,7 +295,7 @@ Scope {
                         radius: Theme.edgy ? Theme.radiusOuter : 22
                         color: Theme.edgy ? Theme.hudSurface : Theme.surface
                         border.width: Theme.borderWidth
-                        border.color: Theme.edgy ? Theme.accentFrame : Theme.line
+                        border.color: Theme.edgy ? Theme.hudBorder : Theme.line
                         antialiasing: true
                         clip: true
 
@@ -352,7 +352,7 @@ Scope {
                                     radius: Theme.radiusInner
                                     color: Theme.hudSurface
                                     border.width: 1
-                                    border.color: Theme.accentFrame
+                                    border.color: Theme.hudBorder
 
                                     MaterialIcon {
                                         anchors.centerIn: parent
@@ -404,7 +404,7 @@ Scope {
                                         : (synced ? Theme.accentMint : Theme.surfaceHover)
                                     border.width: Theme.edgy ? 1 : 2
                                     border.color: Theme.edgy
-                                        ? (synced ? Theme.accentGreen : Theme.accentFrame)
+                                        ? (synced ? Theme.accentGreen : Theme.hudBorder)
                                         : Theme.line
 
                                     Behavior on color { ColorAnimation { duration: 200 } }
@@ -452,7 +452,7 @@ Scope {
                                     antialiasing: true
                                     color: closeMouse.containsMouse ? Theme.surfaceTint : (Theme.edgy ? Theme.hudSurface : Theme.surfaceHover)
                                     border.width: Theme.edgy ? 1 : 2
-                                    border.color: Theme.edgy ? Theme.accentFrame : Theme.line
+                                    border.color: Theme.edgy ? Theme.hudBorder : Theme.line
 
                                     Behavior on color { ColorAnimation { duration: 120 } }
 
@@ -1080,7 +1080,7 @@ Scope {
                                             antialiasing: true
                                             color: root.shell[modelData.key]
                                             border.width: 2
-                                            border.color: Theme.edgy ? Theme.accentFrame : Theme.line
+                                            border.color: Theme.edgy ? Theme.hudBorder : Theme.line
                                             Behavior on color { ColorAnimation { duration: 320; easing.type: Easing.OutCubic } }
                                         }
 

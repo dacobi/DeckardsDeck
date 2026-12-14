@@ -80,7 +80,7 @@ Item {
         edgy: mt.settingsEdgy
         cornerRadius: mt.settingsEdgy ? mt.settingsRadiusInner : 16
         ringWidth: mt.settingsEdgy ? 3 : 4
-        borderColor: mt.settingsEdgy ? (input.activeFocus ? mt.accentCyan : mt.accentFrame) : "transparent"
+        borderColor: mt.settingsEdgy ? (input.activeFocus ? mt.accentCyan : mt.hudBorder) : "transparent"
         fillColor: mt.settingsEdgy ? mt.hudSurface : mt.pSurface
 
         MouseArea {

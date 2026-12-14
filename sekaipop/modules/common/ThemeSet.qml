@@ -115,6 +115,11 @@ QtObject {
         ? Qt.tint(Qt.color("#07080e"), Qt.rgba(hudTint.r, hudTint.g, hudTint.b, 0.52))
         : surface
     readonly property color hudLine: edgy ? accentFrame : line
+    // Sleek structural HUD border: dark slate tinted gently toward the active theme's
+    // primary accent (keeps accentFrame strictly for restrained inner accents).
+    readonly property color hudBorder: edgy
+        ? Qt.tint(line, Qt.rgba(accentCyan.r, accentCyan.g, accentCyan.b, 0.28))
+        : line
     readonly property color surfaceHover: dark ? Qt.lighter(surface, 1.35) : "#1a2230"
     readonly property color surfaceDivider: dark ? Qt.lighter(surface, 1.75) : "#222e40"
     // The INNER rings. Dark: metallic rim. Darker: a dim grey.

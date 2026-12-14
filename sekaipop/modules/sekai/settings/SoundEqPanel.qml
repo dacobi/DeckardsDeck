@@ -43,9 +43,9 @@ Column {
             radius: root.edgy ? 2 : 14
             color: EqualizerService.enabled
                 ? Qt.rgba(mt.accentMint.r, mt.accentMint.g, mt.accentMint.b, 0.14)
-                : Qt.rgba(mt.accentFrame.r, mt.accentFrame.g, mt.accentFrame.b, 0.14)
+                : Qt.rgba(mt.hudBorder.r, mt.hudBorder.g, mt.hudBorder.b, 0.18)
             border.width: 1
-            border.color: EqualizerService.enabled ? mt.accentMint : mt.accentFrame
+            border.color: EqualizerService.enabled ? mt.accentMint : mt.hudBorder
 
             Text {
                 id: eqStatusText

@@ -143,7 +143,7 @@ Item {
                 ? mt.accentYellow
                 : (dragArea.containsMouse || root.shownValue !== 0
                     ? mt.accentCyan
-                    : (root.edgy ? mt.accentFrame : mt.pLine))
+                    : (root.edgy ? mt.hudBorder : mt.pLine))
             scale: root.dragging ? 1.12 : (dragArea.containsMouse ? 1.05 : 1.0)
 
             Behavior on y {

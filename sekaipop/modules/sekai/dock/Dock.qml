@@ -107,12 +107,12 @@ PanelWindow {
     function ringTop(on) {
         return dockWindow.capKeys ? (on ? mt.capLit : mt.capRim)
                                   : (on ? (mt.edgy ? mt.accentCyan : mt.accentMint)
-                                        : (mt.edgy ? Qt.tint(mt.line, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.22)) : mt.ringWhite))
+                                        : (mt.edgy ? mt.hudBorder : mt.ringWhite))
     }
     function ringBottom(on) {
         return dockWindow.capKeys ? (on ? mt.capLit : mt.capRim)
                                   : (on ? mt.accentCyan
-                                        : (mt.edgy ? Qt.tint(mt.line, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.22)) : mt.ringWhite))
+                                        : (mt.edgy ? mt.hudBorder : mt.ringWhite))
     }
     readonly property bool perMonitor: modelData.perMonitor === true
     // +1 / -1: which way is "toward the middle of the screen" along the axis across the dock.
@@ -1839,9 +1839,7 @@ PanelWindow {
                 // border — so it takes borderWidth on top to land on the same band.
                 ringWidth: dockWindow.look === "capsule" ? mt.capRimWidth
                     : mt.borderWidth + mt.outerRingWidth
-                ringColorTop: mt.edgy
-                    ? Qt.tint(mt.line, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.28))
-                    : mt.surfaceRing
+                ringColorTop: mt.edgy ? mt.hudBorder : mt.surfaceRing
                 ringColorBottom: mt.edgy ? mt.accentCyan : mt.surfaceRing
                 fillColor: mt.edgy ? mt.hudSurface : mt.surface
 

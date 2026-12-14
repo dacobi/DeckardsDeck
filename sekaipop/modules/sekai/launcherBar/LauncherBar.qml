@@ -1125,7 +1125,7 @@ PanelWindow {
                         : (mt.edgy ? mt.hudSurface : mt.barFill)
                     ringColorTop: launcherWin.dragRemove ? ScrapbookTheme.tapeCoral
                         : ((launcherWin.externalDragOver || dropArea.containsDrag) ? mt.accentCyan
-                            : (launcherWin.capKeys ? mt.capRim : (mt.edgy ? mt.accentFrame : mt.ringWhite)))
+                            : (launcherWin.capKeys ? mt.capRim : (mt.edgy ? mt.hudBorder : mt.ringWhite)))
                     ringColorBottom: ringColorTop
                     shadowDx: launcherWin.fullBar ? 0 : (mt.edgy ? 2 : 0)
                     shadowDy: launcherWin.fullBar ? 0 : mt.shadowOffset
@@ -1143,7 +1143,7 @@ PanelWindow {
                     readonly property color accentCol: (launcherWin.dragRemove || launcherWin.dragChargingRemove)
                         ? ScrapbookTheme.tapeCoral
                         : (launcherWin.locked ? mt.accentYellow
-                            : ((launcherWin.anchorHovered || launcherWin.anchorMenuOpen || launcherWin.pickingHere) ? mt.accentCyan : mt.accentFrame))
+                            : ((launcherWin.anchorHovered || launcherWin.anchorMenuOpen || launcherWin.pickingHere) ? mt.accentCyan : mt.hudBorder))
 
                     // Cyberpunk metallic anchor cap
                     Rectangle {
@@ -1270,10 +1270,10 @@ PanelWindow {
                             ? ScrapbookTheme.tapeCoral
                             : ((actionHover.hovered || launcherWin.pickingHere)
                                 ? (mt.edgy ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.25) : mt.accentMint)
-                                : (mt.edgy ? Qt.darker(mt.hudSurface, 1.1) : mt.chipFill))
+                                : mt.chipFill)
                         ringColorTop: launcherWin.actionSlotIsRemove
                             ? "#ff3b5c"
-                            : ((actionHover.hovered || launcherWin.pickingHere) ? mt.accentCyan : (mt.edgy ? mt.accentFrame : mt.ringWhite))
+                            : ((actionHover.hovered || launcherWin.pickingHere) ? mt.accentCyan : (mt.edgy ? mt.hudBorder : mt.ringWhite))
                         ringColorBottom: ringColorTop
                         shadowDx: 0
                         shadowDy: mt.edgy ? 2 : 3
@@ -1392,7 +1392,7 @@ PanelWindow {
                             radius: mt.edgy ? 5 : 12
                             color: launcherWin.capKeys ? mt.capBody : mt.surface
                             border.width: 2
-                            border.color: mt.edgy ? mt.accentFrame : mt.line
+                            border.color: mt.edgy ? mt.hudBorder : mt.line
                             rotation: -9
                             antialiasing: true
                         }
@@ -1404,7 +1404,7 @@ PanelWindow {
                             radius: mt.edgy ? 5 : 12
                             color: launcherWin.capKeys ? mt.capBody : mt.surface
                             border.width: 2
-                            border.color: mt.edgy ? mt.accentFrame : mt.line
+                            border.color: mt.edgy ? mt.hudBorder : mt.line
                             rotation: 6
                             antialiasing: true
                         }
@@ -1421,13 +1421,13 @@ PanelWindow {
                                 : (keySlot.focused
                                     ? (mt.edgy ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.24) : mt.chipFill)
                                     : (keyHover.hovered
-                                        ? (mt.edgy ? Qt.lighter(mt.hudSurface, 1.35) : mt.chipFill)
-                                        : (mt.edgy ? Qt.darker(mt.hudSurface, 1.15) : mt.surface)))
+                                        ? (mt.edgy ? Qt.lighter(mt.chipFill, 1.18) : mt.chipFill)
+                                        : (mt.edgy ? mt.chipFill : mt.surface)))
                             ringColorTop: (keySlot.isDragged && launcherWin.dragRemove)
                                 ? ScrapbookTheme.tapeCoral
                                 : (keySlot.focused ? mt.accentCyan
-                                    : (keySlot.running ? (mt.edgy ? mt.accentYellow : mt.accentMint)
-                                        : (keyHover.hovered ? mt.accentCyan : (mt.edgy ? mt.accentFrame : mt.ringWhite))))
+                                    : (keySlot.running ? mt.accentMint
+                                        : (keyHover.hovered ? mt.accentCyan : (mt.edgy ? mt.hudBorder : mt.ringWhite))))
                             ringColorBottom: ringColorTop
                             shadowDx: 0
                             shadowDy: mt.edgy ? 2 : 3

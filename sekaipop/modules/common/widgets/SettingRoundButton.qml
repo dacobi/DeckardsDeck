@@ -94,7 +94,7 @@ Item {
                     : mt.hudSurface)
                 : mt.pRingWhite
             border.width: root.edgy ? 2 : (3 + 1 * root.litP)
-            border.color: root.edgy ? (root.litP > 0.5 ? mt.accentCyan : mt.accentFrame) : mt.pLine
+            border.color: root.edgy ? (root.litP > 0.5 ? mt.accentCyan : mt.hudBorder) : mt.pLine
             antialiasing: true
 
             Rectangle {

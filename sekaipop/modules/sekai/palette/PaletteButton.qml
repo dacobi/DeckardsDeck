@@ -45,7 +45,7 @@ Item {
         shadowDy: root.lift
         pressed: mouse.pressed && root.enabled
         borderColor: mt.edgy
-            ? (root.primary || root.lit ? mt.accentCyan : (root.hovered ? mt.accentMint : mt.accentFrame))
+            ? (root.primary || root.lit ? mt.accentCyan : (root.hovered ? mt.accentMint : mt.hudBorder))
             : mt.line
         fillColor: mt.edgy
             ? (root.primary

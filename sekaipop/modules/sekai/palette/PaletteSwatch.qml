@@ -79,7 +79,7 @@ Item {
         antialiasing: true
         color: root.hex
         border.width: mt.edgy ? 2 : (root.selected ? 4 : 3)
-        border.color: root.selected ? mt.accentCyan : (mt.edgy ? mt.accentFrame : mt.line)
+        border.color: root.selected ? mt.accentCyan : (mt.edgy ? mt.hudBorder : mt.line)
         scale: mouse.pressed ? 0.98 : 1
 
         Behavior on color { ColorAnimation { duration: 340; easing.type: Easing.OutCubic } }
