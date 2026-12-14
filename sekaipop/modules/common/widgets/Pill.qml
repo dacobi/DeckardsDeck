@@ -138,7 +138,7 @@ Item {
         ShapePath {
             strokeWidth: 1.2
             strokeColor: root.capRim ? mt.capShade
-                : Qt.rgba(mt.accentFrame.r, mt.accentFrame.g, mt.accentFrame.b, mt.dark ? 0.52 : 0.38)
+                : Qt.rgba(mt.line.r, mt.line.g, mt.line.b, mt.dark ? 0.72 : 0.38)
             fillColor: Qt.rgba(0.02, 0.02, 0.05, mt.dark ? 0.78 : 0.28)
             startX: 0
             startY: 0
@@ -220,14 +220,14 @@ Item {
             visible: root.edgy && !root.capsule && !root.bare && surface.width > 4 && surface.height > 4
             anchors.fill: parent
 
-            readonly property bool customRing: root.ringColorTop !== (root.classicScope ? mt.pRingTop : mt.ringTop)
+            readonly property bool customRing: root.ringColorTop !== (root.classicScope ? mt.pRingWhite : mt.ringWhite)
             readonly property color baseFill: root.capRim ? mt.capBody
                 : (root.isHudCard && root.fillColor === mt.surface ? mt.hudSurface : root.fillColor)
             readonly property color strokeCol: root.borderColor.a > 0 ? root.borderColor
                 : (root.capRim ? mt.capRim
                     : (hudFace.customRing ? root.ringColorTop
                         : (root.fillGradient !== null ? mt.accentCyan
-                            : (root.isHudCard ? mt.accentFrame : mt.line))))
+                            : (root.isHudCard ? mt.surfaceRing : mt.line))))
             readonly property color gradStart: (root.fillGradient && root.fillGradient.stops.length > 0)
                 ? root.fillGradient.stops[0].color : hudFace.baseFill
             readonly property color gradEnd: (root.fillGradient && root.fillGradient.stops.length > 0)

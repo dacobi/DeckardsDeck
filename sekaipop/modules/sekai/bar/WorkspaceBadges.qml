@@ -221,11 +221,13 @@ Item {
 
                     cornerRadius: mt.radiusBadge
                     ringWidth: 8
-                    ringColorTop: mt.edgy ? (wrap.isActive ? mt.accentYellow : mt.accentFrame) : mt.ringWhite
+                    ringColorTop: mt.edgy
+                        ? (wrap.isActive ? mt.accentCyan : Qt.tint(mt.line, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.28)))
+                        : mt.ringWhite
                     ringColorBottom: ringColorTop
                     fillColor: wrap.isActive
-                    ? root.activeColors[(wrap.number - 1) % root.activeColors.length]
-                    : (mt.edgy ? mt.hudSurface : mt.accentCyan)
+                        ? (mt.edgy ? mt.accentCyan : root.activeColors[(wrap.number - 1) % root.activeColors.length])
+                        : (mt.edgy ? mt.hudSurface : mt.accentCyan)
 
                     // Always the original 36px box — the "grows to
                     // 42px when selected" look comes entirely from

@@ -1036,7 +1036,7 @@ PanelWindow {
                         cornerRadius: 10
                         ringWidth: mt.borderWidth + mt.whiteLine
                         fillColor: mt.edgy ? mt.hudSurface : mt.chipFill
-                        ringColorTop: mt.edgy ? mt.accentCyan : mt.ringTop
+                        ringColorTop: mt.edgy ? mt.accentCyan : mt.ringWhite
                         ringColorBottom: mt.edgy ? mt.accentCyan : mt.ringBottom
                         rotation: 3 * mt.badgeTilt
                         transformOrigin: Item.Center

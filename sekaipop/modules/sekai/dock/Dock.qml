@@ -106,11 +106,13 @@ PanelWindow {
     readonly property real keyRing: dockWindow.capKeys ? mt.capDotRing : 7
     function ringTop(on) {
         return dockWindow.capKeys ? (on ? mt.capLit : mt.capRim)
-                                  : (on ? (mt.edgy ? mt.accentYellow : mt.accentMint) : (mt.edgy ? mt.hudSurface : mt.ringWhite))
+                                  : (on ? (mt.edgy ? mt.accentCyan : mt.accentMint)
+                                        : (mt.edgy ? Qt.tint(mt.line, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.22)) : mt.ringWhite))
     }
     function ringBottom(on) {
         return dockWindow.capKeys ? (on ? mt.capLit : mt.capRim)
-                                  : (on ? mt.accentCyan : (mt.edgy ? mt.hudSurface : mt.ringWhite))
+                                  : (on ? mt.accentCyan
+                                        : (mt.edgy ? Qt.tint(mt.line, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.22)) : mt.ringWhite))
     }
     readonly property bool perMonitor: modelData.perMonitor === true
     // +1 / -1: which way is "toward the middle of the screen" along the axis across the dock.
@@ -1837,7 +1839,9 @@ PanelWindow {
                 // border — so it takes borderWidth on top to land on the same band.
                 ringWidth: dockWindow.look === "capsule" ? mt.capRimWidth
                     : mt.borderWidth + mt.outerRingWidth
-                ringColorTop: mt.edgy ? mt.accentFrame : mt.surfaceRing
+                ringColorTop: mt.edgy
+                    ? Qt.tint(mt.line, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.28))
+                    : mt.surfaceRing
                 ringColorBottom: mt.edgy ? mt.accentCyan : mt.surfaceRing
                 fillColor: mt.edgy ? mt.hudSurface : mt.surface
 
@@ -2657,7 +2661,7 @@ PanelWindow {
                     ringWidth: dockWindow.keyRing
                     borderWidth: dockWindow.capKeys ? 0 : mt.borderWidth
                     flat: dockWindow.capKeys
-                    fillColor: dockWindow.capKeys ? mt.capBody : mt.surface
+                    fillColor: dockWindow.capKeys ? mt.capBody : (mt.edgy ? mt.chipFill : mt.surface)
                     // The ring is lit mint-to-cyan under the pointer and on the key that
                     // is held down; plain white otherwise.
                     readonly property bool on: slot.lit || slot.focused
@@ -2826,7 +2830,7 @@ PanelWindow {
                     ringWidth: dockWindow.keyRing
                     borderWidth: dockWindow.capKeys ? 0 : mt.borderWidth
                     flat: dockWindow.capKeys
-                    fillColor: dockWindow.capKeys ? mt.capBody : mt.surface
+                    fillColor: dockWindow.capKeys ? mt.capBody : (mt.edgy ? mt.chipFill : mt.surface)
                     ringColorTop: dockWindow.ringTop(on)
                     ringColorBottom: dockWindow.ringBottom(on)
                     pressed: slot.pressedNow
@@ -2858,7 +2862,7 @@ PanelWindow {
                     ringWidth: dockWindow.keyRing
                     borderWidth: dockWindow.capKeys ? 0 : mt.borderWidth
                     flat: dockWindow.capKeys
-                    fillColor: dockWindow.capKeys ? mt.capBody : mt.surface
+                    fillColor: dockWindow.capKeys ? mt.capBody : (mt.edgy ? mt.chipFill : mt.surface)
                     ringColorTop: dockWindow.ringTop(toolPill.on)
                     ringColorBottom: dockWindow.ringBottom(toolPill.on)
                     pressed: slot.pressedNow || dockWindow.toolOpen === toolPill.tool
