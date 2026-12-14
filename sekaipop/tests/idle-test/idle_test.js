@@ -133,7 +133,8 @@ try {
     ok(h.includes(`\nsource = ${c}/sekaipop/idle.conf\n`), "the source line is added")
     eq(read(c, "hypr/hypridle.conf.sekaipop-bak"), OLD, "the old file is kept as it was")
     eq(run(c, "status").out.split("\n")[0], "linked=yes", "linked afterwards")
-    ok(/pkill -x hypridle[\s\S]*setsid -f hypridle/.test(calls(c)), "hypridle is restarted, old one first")
+    ok(/pgrep -u \d+ -x hypridle/.test(calls(c)), "hypridle check is scoped to current user")
+    ok(/pkill -u \d+ -x hypridle[\s\S]*setsid -f hypridle/.test(calls(c)), "hypridle is restarted, old one first")
 
     fs.writeFileSync(path.join(c, "hypr", "hypridle.conf.sekaipop-bak"), "kept\n")
     run(c, "link")

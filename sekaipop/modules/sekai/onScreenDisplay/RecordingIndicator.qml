@@ -32,7 +32,9 @@ Variants {
     }
 
     property Process poll: Process {
-        command: ["pgrep", "-x", "-c", root.recorders.join("|")]
+        command: Quickshell.env("USER")
+            ? ["pgrep", "-u", Quickshell.env("USER"), "-x", "-c", root.recorders.join("|")]
+            : ["pgrep", "-x", "-c", root.recorders.join("|")]
         stdout: StdioCollector {
             onStreamFinished: root.external = parseInt(text) > 0
         }

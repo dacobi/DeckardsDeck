@@ -47,7 +47,7 @@ linked() {
     fi
 }
 
-running() { pgrep -x hypridle >/dev/null 2>&1; }
+running() { pgrep -u "$(id -u)" -x hypridle >/dev/null 2>&1; }
 
 can_hibernate() {
     command -v busctl >/dev/null 2>&1 || { echo unknown; return; }
@@ -106,7 +106,7 @@ restart() {
         systemctl --user restart hypridle.service
         return
     fi
-    pkill -x hypridle 2>/dev/null
+    pkill -u "$(id -u)" -x hypridle 2>/dev/null
     # The old one has to let go of org.freedesktop.ScreenSaver first, or the new one runs
     # without it and apps can no longer hold the screen on (video players, browsers).
     i=0

@@ -336,7 +336,7 @@ Singleton {
     Process {
         id: gammaSet
         command: ["sh", "-c",
-            "pidof hyprsunset >/dev/null || { setsid hyprsunset >/dev/null 2>&1 & sleep 0.6; }; hyprctl hyprsunset gamma "
+            "pgrep -u \"$(id -u)\" -x hyprsunset >/dev/null || { setsid hyprsunset >/dev/null 2>&1 & sleep 0.6; }; hyprctl hyprsunset gamma "
             + Math.round(root.gamma)]
     }
 

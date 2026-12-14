@@ -552,8 +552,11 @@ if [ "$DRY" = 0 ] && [ "$HYPR" = full ] && hypr_running; then
         hyprctl reload >/dev/null 2>&1
         if [ "$REPLACED" = 1 ] && shell_running; then
             restart_shell
-        elif ! pgrep -x qs >/dev/null && ! pgrep -x quickshell >/dev/null; then
+        elif ! pgrep -u "$(id -u)" -x qs >/dev/null && ! pgrep -u "$(id -u)" -x quickshell >/dev/null; then
             setsid -f qs -c sekaipop >/dev/null 2>&1 && ok "shell started"
+        fi
+        if have hypridle && ! pgrep -u "$(id -u)" -x hypridle >/dev/null 2>&1; then
+            setsid -f hypridle >/dev/null 2>&1 </dev/null
         fi
     fi
 elif [ "$DRY" = 0 ] && [ "$HYPR" = skip ] && [ "$REPLACED" = 1 ]; then

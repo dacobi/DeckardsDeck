@@ -240,7 +240,7 @@ os.replace(tmp_path, out_path)
 }
 
 start_easyeffects() {
-    if ! pgrep -x easyeffects >/dev/null 2>&1; then
+    if ! pgrep -u "$(id -u)" -x easyeffects >/dev/null 2>&1; then
         local ee_pid=""
         if command -v easyeffects >/dev/null 2>&1; then
             setsid easyeffects --hide-window --service-mode >/dev/null 2>&1 </dev/null &
@@ -253,7 +253,7 @@ start_easyeffects() {
         fi
         local i=0
         while [ "$i" -lt 25 ]; do
-            pgrep -x easyeffects >/dev/null 2>&1 && break
+            pgrep -u "$(id -u)" -x easyeffects >/dev/null 2>&1 && break
             if [ -n "$ee_pid" ] && ! kill -0 "$ee_pid" 2>/dev/null; then
                 break
             fi
@@ -326,14 +326,14 @@ quit_easyeffects_now() {
     if command -v easyeffects >/dev/null 2>&1; then
         easyeffects -q >/dev/null 2>&1 || true
     fi
-    if pgrep -x easyeffects >/dev/null 2>&1; then
+    if pgrep -u "$(id -u)" -x easyeffects >/dev/null 2>&1; then
         local i=0
         while [ "$i" -lt 10 ]; do
-            pgrep -x easyeffects >/dev/null 2>&1 || break
+            pgrep -u "$(id -u)" -x easyeffects >/dev/null 2>&1 || break
             sleep 0.1
             i=$((i + 1))
         done
-        pkill -x easyeffects >/dev/null 2>&1 || true
+        pkill -u "$(id -u)" -x easyeffects >/dev/null 2>&1 || true
     fi
 }
 
@@ -688,7 +688,7 @@ case "$cmd" in
                 rm -f "$IDLE_WATCH_PID_FILE"
                 exit 0
             fi
-            if ! pgrep -x easyeffects >/dev/null 2>&1; then
+            if ! pgrep -u "$(id -u)" -x easyeffects >/dev/null 2>&1; then
                 rm -f "$IDLE_WATCH_PID_FILE"
                 exit 0
             fi

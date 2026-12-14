@@ -248,7 +248,7 @@ Scope {
         "gg=$(timeout 2 hyprctl hyprsunset gamma 2>/dev/null | head -n1)",
         "gm=$( { timeout 2 hyprctl getoption animations:enabled; timeout 2 hyprctl getoption animations.enabled; } 2>/dev/null | sed -nE 's/^[[:space:]]*(int|bool|float): *//p' | head -n1 | cut -d' ' -f1)",
         "gmm=$([ -f \"${XDG_RUNTIME_DIR:-/tmp}/sekaipop-gamemode\" ] && echo 1 || echo 0)",
-        "ee=$(pgrep -x easyeffects >/dev/null 2>&1 && echo 1 || echo 0)",
+        "ee=$(pgrep -u \"$(id -u)\" -x easyeffects >/dev/null 2>&1 && echo 1 || echo 0)",
         "af=$( { timeout 2 hyprctl getoption decoration.screen_shader; timeout 2 hyprctl getoption decoration:screen_shader; } 2>/dev/null | sed -n 's/^[[:space:]]*str: //p' | head -n1)",
         "printf 'wifi=%s\\nssid=%s\\neth=%s\\nbt=%s\\nbtdev=%s\\nsinkmuted=%s\\nsrcmuted=%s\\nsinkvol=%s\\nsrcvol=%s\\nnl=%s\\ngg=%s\\ngm=%s\\ngmm=%s\\nee=%s\\naf=%s\\n' \"$w\" \"$s\" \"$e\" \"$b\" \"$d\" \"$sm\" \"$mm\" \"$sv\" \"$mv\" \"$nl\" \"$gg\" \"$gm\" \"$gmm\" \"$ee\" \"$af\""
     ].join("\n")
@@ -474,7 +474,7 @@ Scope {
     Process {
         id: gammaAction
         command: ["sh", "-c",
-            "pidof hyprsunset >/dev/null || { setsid hyprsunset >/dev/null 2>&1 & sleep 0.6; }; hyprctl hyprsunset gamma "
+            "pgrep -u \"$(id -u)\" -x hyprsunset >/dev/null || { setsid hyprsunset >/dev/null 2>&1 & sleep 0.6; }; hyprctl hyprsunset gamma "
             + Math.round(root.gamma)]
         onExited: root.refreshSoon()
     }
@@ -730,7 +730,7 @@ Scope {
     Process {
         id: nightLightAction
         command: ["sh", "-c", root.nightLightOn
-            ? "pidof hyprsunset >/dev/null || { setsid hyprsunset >/dev/null 2>&1 & sleep 0.6; }; hyprctl hyprsunset temperature " + root.nightLightTemperature
+            ? "pgrep -u \"$(id -u)\" -x hyprsunset >/dev/null || { setsid hyprsunset >/dev/null 2>&1 & sleep 0.6; }; hyprctl hyprsunset temperature " + root.nightLightTemperature
             : "hyprctl hyprsunset temperature " + root.nightLightMaxKelvin]
         onExited: root.refreshSoon()
     }
