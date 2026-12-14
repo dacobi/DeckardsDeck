@@ -170,40 +170,64 @@ test("equalizer.sh disabled guard prevents easyeffects calls; set_enabled true/f
         assert.ok(onLog.includes("easyeffects -l deckards-deck"), `expected preset load, got:\n${onLog}`);
         assert.ok(onLog.includes("easyeffects -b 2"), `expected bypass off (-b 2), got:\n${onLog}`);
 
-        // Disable EQ -> migrates playing sink-inputs off easyeffects_sink to the hardware sink EasyEffects was feeding, THEN calls easyeffects -q
+        // Case A: Disable EQ while music IS playing -> instant Global Bypass (-b 1), does NOT quit EasyEffects
         fs.writeFileSync(t.log, "");
         const eeSinks = [
             { index: 10, name: "easyeffects_sink", state: "RUNNING" },
-            { index: 20, name: "alsa_output.pci-0000_0b_00.4.iec958-stereo", state: "IDLE" },
             { index: 30, name: "alsa_output.pci-0000_09_00.1.hdmi-surround71", state: "RUNNING" },
         ];
-        const eeInputs = [
-            { index: 101, sink: 30, properties: { "application.name": "Easy Effects", "application.process.binary": "easyeffects" } },
-            { index: 202, sink: 10, properties: { "application.name": "Rhythmbox", "application.process.binary": "rhythmbox" } },
+        const eeInputsPlaying = [
+            { index: 101, sink: 30, corked: false, properties: { "application.name": "Easy Effects", "application.process.binary": "easyeffects" } },
+            { index: 202, sink: 10, corked: false, properties: { "application.name": "Rhythmbox", "application.process.binary": "rhythmbox" } },
+        ];
+        const eeInputsIdle = [
+            { index: 101, sink: 30, corked: false, properties: { "application.name": "Easy Effects", "application.process.binary": "easyeffects" } },
+            { index: 202, sink: 10, corked: true, properties: { "application.name": "Rhythmbox", "application.process.binary": "rhythmbox" } },
         ];
         fs.writeFileSync(path.join(t.root, "ee_sinks.json"), JSON.stringify(eeSinks));
-        fs.writeFileSync(path.join(t.root, "ee_inputs.json"), JSON.stringify(eeInputs));
+        fs.writeFileSync(path.join(t.root, "ee_inputs.json"), JSON.stringify(eeInputsPlaying));
         writeStub(t.bin, "pactl", `
 case "$*" in
-  "get-default-sink") echo "easyeffects_sink" ;;
   "-f json list sinks") cat "${t.root}/ee_sinks.json" ;;
   "-f json list sink-inputs") cat "${t.root}/ee_inputs.json" ;;
   *) echo "pactl $*" >> "$TEST_LOG" ;;
 esac
 `);
         execFileSync("bash", [EQ_SH, t.state, "set_enabled", "false"], {
-            env: { ...t.env, EE_EVACUATE_SETTLE: "0" },
+            env: { ...t.env, EE_NO_IDLE_WATCHER: "1" },
         });
         const enabledOff = execFileSync("bash", [EQ_SH, t.state, "get_enabled"], { env: t.env, encoding: "utf8" }).trim();
         assert.strictEqual(enabledOff, "false");
-        const offLog = fs.readFileSync(t.log, "utf8");
-        const setDefIdx = offLog.indexOf("pactl set-default-sink alsa_output.pci-0000_09_00.1.hdmi-surround71");
-        const moveIdx = offLog.indexOf("pactl move-sink-input 202 alsa_output.pci-0000_09_00.1.hdmi-surround71");
-        const quitIdx = offLog.indexOf("easyeffects -q");
-        assert.ok(setDefIdx >= 0, `expected default sink restored to LG TV hardware sink:\n${offLog}`);
-        assert.ok(moveIdx > setDefIdx, `expected Rhythmbox stream moved off easyeffects_sink:\n${offLog}`);
-        assert.ok(quitIdx > moveIdx, `expected easyeffects -q AFTER stream evacuation:\n${offLog}`);
-        assert.ok(!offLog.includes("move-sink-input 101"), `must not move EasyEffects own internal stream:\n${offLog}`);
+        const bypassLog = fs.readFileSync(t.log, "utf8");
+        assert.ok(bypassLog.includes("easyeffects -b 1"), `expected instant bypass (-b 1) while playing:\n${bypassLog}`);
+        assert.ok(!bypassLog.includes("easyeffects -q"), `must NOT quit EasyEffects while audio is playing:\n${bypassLog}`);
+
+        // Case B: Once playback stops while EQ is STILL Off, _watch_idle_quit cleanly quits EasyEffects
+        fs.writeFileSync(t.log, "");
+        fs.writeFileSync(path.join(t.root, "ee_inputs.json"), JSON.stringify(eeInputsIdle));
+        writeStub(t.bin, "pgrep", `exit 0`);
+        writeStub(t.bin, "pkill", `exit 0`);
+        execFileSync("bash", [EQ_SH, t.state, "_watch_idle_quit"], {
+            env: { ...t.env, EE_IDLE_POLL_SEC: "0", EE_IDLE_CONFIRM_SEC: "0" },
+        });
+        const idleQuitLog = fs.readFileSync(t.log, "utf8");
+        assert.ok(idleQuitLog.includes("easyeffects -q"), `expected deferred quit once playback stopped:\n${idleQuitLog}`);
+
+        // Case C: When EQ is ON and playback stops, _watch_idle_quit must NEVER quit EasyEffects
+        fs.writeFileSync(t.log, "");
+        execFileSync("bash", [EQ_SH, t.state, "set_enabled", "true"], { env: t.env });
+        fs.writeFileSync(t.log, "");
+        execFileSync("bash", [EQ_SH, t.state, "_watch_idle_quit"], {
+            env: { ...t.env, EE_IDLE_POLL_SEC: "0", EE_IDLE_CONFIRM_SEC: "0" },
+        });
+        assert.strictEqual(fs.readFileSync(t.log, "utf8").trim(), "", "EQ ON must never auto-quit when idle");
+
+        // Case D: Disable EQ while nothing is playing -> quits EasyEffects immediately
+        fs.writeFileSync(t.log, "");
+        execFileSync("bash", [EQ_SH, t.state, "set_enabled", "false"], { env: t.env });
+        const immediateQuitLog = fs.readFileSync(t.log, "utf8");
+        assert.ok(immediateQuitLog.includes("easyeffects -q"), `expected immediate quit when idle:\n${immediateQuitLog}`);
+        assert.ok(!immediateQuitLog.includes("easyeffects -b 1"), `no need for bypass when idle:\n${immediateQuitLog}`);
     } finally {
         t.cleanup();
     }

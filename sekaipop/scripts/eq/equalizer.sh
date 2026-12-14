@@ -103,6 +103,7 @@ fi
 
 CUSTOM_PRESETS_FILE="$STATE_DIR/custom_presets.json"
 ENABLED_FILE="$STATE_DIR/eq_enabled"
+IDLE_WATCH_PID_FILE="$STATE_DIR/idle_quit.pid"
 AUTO_FILE="$STATE_DIR/auto_eq_enabled"
 # Genre-aware auto-EQ: neither Spotify's nor a browser's MPRIS metadata
 # expose genre, so this looks it up by artist name via Last.fm's
@@ -266,15 +267,23 @@ start_easyeffects() {
     fi
 }
 
-# Before quitting EasyEffects, move any active playback streams (sink-inputs)
-# off easyeffects_sink back onto the real hardware sink EasyEffects was feeding,
-# so players like Rhythmbox, Firefox, or Spotify keep playing uninterrupted
-# instead of stopping/corking when easyeffects_sink disappears.
-evacuate_easyeffects_streams() {
-    command -v pactl >/dev/null 2>&1 || return 0
-    local moved
-    moved=$(python3 -c '
-import json, subprocess
+cancel_idle_quit() {
+    if [ -f "$IDLE_WATCH_PID_FILE" ]; then
+        local wpid
+        wpid=$(tr -d '[:space:]' < "$IDLE_WATCH_PID_FILE" 2>/dev/null || true)
+        rm -f "$IDLE_WATCH_PID_FILE"
+        if [ -n "$wpid" ] && [ "$wpid" != "$$" ]; then
+            kill "$wpid" >/dev/null 2>&1 || true
+        fi
+    fi
+}
+
+# Returns 0 (true) if any non-EasyEffects playback stream is currently active
+# (uncorked) while easyeffects_sink exists, 1 (false) when idle.
+has_active_ee_playback() {
+    command -v pactl >/dev/null 2>&1 || return 1
+    python3 -c '
+import json, subprocess, sys
 
 def pactl_json(*args):
     try:
@@ -284,81 +293,36 @@ def pactl_json(*args):
     except Exception:
         return []
 
-try:
-    def_sink = subprocess.check_output(["pactl", "get-default-sink"], text=True, stderr=subprocess.DEVNULL).strip()
-except Exception:
-    def_sink = ""
-
 sinks = pactl_json("list", "sinks")
-ee_sinks = {s.get("index"): str(s.get("name") or "") for s in sinks if isinstance(s, dict) and str(s.get("name") or "").startswith("easyeffects_")}
+ee_sinks = {
+    s.get("index"): str(s.get("state") or "").upper()
+    for s in sinks
+    if isinstance(s, dict) and str(s.get("name") or "").startswith("easyeffects_")
+}
 if not ee_sinks:
-    print("0")
-    raise SystemExit(0)
+    sys.exit(1)
 
-hw_sinks = [s for s in sinks if isinstance(s, dict) and s.get("name") and not str(s.get("name")).startswith("easyeffects_")]
-if not hw_sinks:
-    print("0")
-    raise SystemExit(0)
-
-hw_by_idx = {s.get("index"): str(s.get("name")) for s in hw_sinks}
-hw_names = {str(s.get("name")) for s in hw_sinks}
 inputs = pactl_json("list", "sink-inputs")
+ee_running = any(st == "RUNNING" for st in ee_sinks.values())
 
 def is_ee_stream(inp):
     props = inp.get("properties") if isinstance(inp.get("properties"), dict) else {}
     vals = " ".join(str(props.get(k) or "") for k in ("application.process.binary", "application.name", "node.name", "media.name")).lower()
     return "easyeffects" in vals or "easy effects" in vals or "ee_soe_" in vals
 
-# 1. Prefer current default sink if it is already a real hardware sink
-target = def_sink if def_sink in hw_names else ""
-# 2. Otherwise prefer the exact hardware sink EasyEffects itself is feeding
-if not target:
-    for inp in inputs:
-        if isinstance(inp, dict) and is_ee_stream(inp):
-            cand = hw_by_idx.get(inp.get("sink"), "")
-            if cand:
-                target = cand
-                break
-# 3. Fallback: first RUNNING hardware sink, then IDLE, then any hardware sink
-if not target:
-    for wanted in ("RUNNING", "IDLE", ""):
-        for s in hw_sinks:
-            if not wanted or str(s.get("state") or "").upper() == wanted:
-                target = str(s.get("name"))
-                break
-        if target:
-            break
-
-if not target:
-    print("0")
-    raise SystemExit(0)
-
-did_move = 0
-if def_sink in ee_sinks.values():
-    subprocess.run(["pactl", "set-default-sink", target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    did_move = 1
-
 for inp in inputs:
-    if not isinstance(inp, dict):
+    if not isinstance(inp, dict) or is_ee_stream(inp):
         continue
-    if is_ee_stream(inp):
+    if inp.get("corked"):
         continue
-    if inp.get("sink") in ee_sinks and inp.get("index") is not None:
-        subprocess.run(["pactl", "move-sink-input", str(inp["index"]), target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        did_move = 1
+    if inp.get("sink") in ee_sinks or ee_running:
+        sys.exit(0)
 
-print(str(did_move))
-' 2>/dev/null || echo "0")
-    if [ "$moved" = "1" ]; then
-        local settle="${EE_EVACUATE_SETTLE:-0.15}"
-        if [ "$settle" != "0" ]; then
-            sleep "$settle"
-        fi
-    fi
+sys.exit(1)
+' 2>/dev/null
 }
 
-stop_easyeffects() {
-    evacuate_easyeffects_streams
+quit_easyeffects_now() {
     if command -v easyeffects >/dev/null 2>&1; then
         easyeffects -q >/dev/null 2>&1 || true
     fi
@@ -371,6 +335,29 @@ stop_easyeffects() {
         done
         pkill -x easyeffects >/dev/null 2>&1 || true
     fi
+}
+
+spawn_idle_quit_watcher() {
+    cancel_idle_quit
+    [ "${EE_NO_IDLE_WATCHER:-0}" = "1" ] && return 0
+    setsid bash "$0" "$STATE_DIR" _watch_idle_quit >/dev/null 2>&1 </dev/null &
+    echo "$!" > "$IDLE_WATCH_PID_FILE"
+}
+
+stop_easyeffects() {
+    # If audio is actively playing through EasyEffects, switch immediately to
+    # Global Bypass (easyeffects -b 1) so EQ turns off with zero glitch and
+    # playback never stops; then quietly quit EasyEffects once playback goes
+    # idle (and ONLY if EQ is still Off). If nothing is playing, quit at once.
+    if has_active_ee_playback; then
+        if command -v easyeffects >/dev/null 2>&1; then
+            easyeffects -b 1 >/dev/null 2>&1 || true
+        fi
+        spawn_idle_quit_watcher
+        return 0
+    fi
+    cancel_idle_quit
+    quit_easyeffects_now
 }
 
 apply_custom_preset() {
@@ -677,6 +664,7 @@ case "$cmd" in
         ;;
     "set_enabled")
         if [ "$arg1" = "true" ] || [ "$arg1" = "1" ]; then
+            cancel_idle_quit
             echo 'true' > "$ENABLED_FILE"
             cur_active=$(tr -d '[:space:]' < "$ACTIVE_PRESET_FILE" 2>/dev/null || true)
             if [ -z "$cur_active" ] || [ ! -f "$PRESET_DIR/${cur_active}.json" ]; then
@@ -691,6 +679,29 @@ case "$cmd" in
             echo 'false' > "$ENABLED_FILE"
             stop_easyeffects
         fi
+        ;;
+    "_watch_idle_quit")
+        poll_sec="${EE_IDLE_POLL_SEC:-2}"
+        confirm_sec="${EE_IDLE_CONFIRM_SEC:-2}"
+        while true; do
+            if is_eq_enabled; then
+                rm -f "$IDLE_WATCH_PID_FILE"
+                exit 0
+            fi
+            if ! pgrep -x easyeffects >/dev/null 2>&1; then
+                rm -f "$IDLE_WATCH_PID_FILE"
+                exit 0
+            fi
+            if ! has_active_ee_playback; then
+                [ "$confirm_sec" != "0" ] && sleep "$confirm_sec"
+                if ! is_eq_enabled && ! has_active_ee_playback; then
+                    quit_easyeffects_now
+                    rm -f "$IDLE_WATCH_PID_FILE"
+                    exit 0
+                fi
+            fi
+            [ "$poll_sec" != "0" ] && sleep "$poll_sec"
+        done
         ;;
     "get") cat "$STATE_FILE" ;;
     "set_band")
