@@ -814,11 +814,12 @@ Scope {
     }
 
     // Apps with one of the extras' triggers already typed, so its card is up at once:
-    // calc, clip, color, emoji or web (`ipc call launcherphone mode emoji`). Any other
-    // name just opens Apps. With `toggle`, asking for the card that is already up puts
+    // calc, clip, color, emoji, web, run ("> ") or term ("$ ") (`ipc call launcherphone mode run`).
+    // Any other name just opens Apps. With `toggle`, asking for the card that is already up puts
     // the phone away again (a key that opens the emoji picker closes it as well).
     readonly property var appsModes: ({
-        calc: "calc ", clip: "clip ", color: "color ", emoji: "emoji ", web: "web "
+        calc: "calc ", clip: "clip ", color: "color ", emoji: "emoji ", web: "web ",
+        run: "> ", term: "$ "
     })
 
     function openAppsMode(screen, name, toggle) {
@@ -826,7 +827,9 @@ Scope {
         const seed = appsModes[key] || ""
         const here = open && !settingsShown && faceScreen === "apps" && (!screen || screen === targetScreen)
         if (here) {
-            if (toggle && seed !== "" && appsFace.query.toLowerCase().indexOf(key) === 0) {
+            const cur = appsFace.query.trim().toLowerCase()
+            const prefix = seed.trim().toLowerCase()
+            if (toggle && seed !== "" && (cur.indexOf(key) === 0 || cur.indexOf(prefix) === 0)) {
                 close()
                 return
             }
@@ -1241,7 +1244,7 @@ Scope {
                 root.close()
         }
 
-        // Apps with a card's trigger typed: calc, clip, color, emoji, web.
+        // Apps with a card's trigger typed: calc, clip, color, emoji, web, run, term.
         function mode(name: string): void {
             root.openAppsMode(root.focusedScreen(), name, false)
         }

@@ -174,6 +174,8 @@ var ACTIONS = [
     { id: "recordsound", group: "Utilities", name: "Record region (with sound)", call: "region recordSound", locked: true },
     { id: "clipboard", group: "Utilities", name: "Clipboard history", call: "launcherphone toggleMode clip" },
     { id: "emoji", group: "Utilities", name: "Emoji >> clipboard", call: "launcherphone toggleMode emoji" },
+    { id: "runcmd", group: "Utilities", name: "Run command", call: "launcherphone toggleMode run", bare: true },
+    { id: "runterm", group: "Utilities", name: "Run command in terminal", call: "launcherphone toggleMode term", bare: true },
     { id: "kbcycle", group: "Utilities", name: "Switch keyboard language", call: "kb cycle", bare: true },
     { id: "mute", group: "Media", name: "Toggle mute", call: "osd toggleMute", locked: true,
       cmd: QS + "osd toggleMute || wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" },
