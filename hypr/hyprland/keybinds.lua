@@ -195,9 +195,9 @@ hl.bind("SUPER + P", hl.dsp.window.pin(), { description = "Windows: Pin window" 
 --# Send to workspace (1..10). The shell's bar shows workspaces 1..N, so these are plain numbers.
 --# On a layout where number keys are not 1..0, add `SUPER + code:10`.. in custom/keybinds.lua (`wev` prints the codes).
 for i = 1, 10 do
-    hl.bind("SUPER + ALT + " .. (i % 10), function()
-        hl.dispatch(hl.dsp.window.move({ workspace = i, follow = false }))
-    end, { description = "Windows: Send to workspace # (1-10)" })
+    hl.bind("SUPER + ALT + " .. (i % 10),
+        hl.dsp.exec_cmd(ipcCall .. "workspaces moveWindow " .. i .. " || hyprctl dispatch movetoworkspacesilent " .. i),
+        { description = "Windows: Send to workspace # (1-10)" })
 end
 
 --# Send to workspace left/right
@@ -231,9 +231,9 @@ hl.bind("CTRL + SUPER + S", hl.dsp.workspace.toggle_special("special"),
 --##! Workspace
 --# Switching
 for i = 1, 10 do
-    hl.bind("SUPER + " .. (i % 10), function()
-        hl.dispatch(hl.dsp.focus({ workspace = i }))
-    end, { description = "Workspaces: Focus workspace # (1-10)" })
+    hl.bind("SUPER + " .. (i % 10),
+        hl.dsp.exec_cmd(ipcCall .. "workspaces focus " .. i .. " || hyprctl dispatch workspace " .. i),
+        { description = "Workspaces: Focus workspace # (1-10)" })
 end
 
 for i = 1, 2 do

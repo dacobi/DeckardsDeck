@@ -719,7 +719,7 @@ PanelWindow {
 
     // Ids of workspaces that currently have windows. Lets the badges show the
     // ones above the configured count only while they are in use.
-    readonly property var occupiedWorkspaces: NiriWorkspaces.running ? NiriWorkspaces.occupiedOn(screen?.name ?? "") : WorkspaceSyncService.occupiedWorkspaces()
+    readonly property var occupiedWorkspaces: NiriWorkspaces.running ? NiriWorkspaces.occupiedOn(screen?.name ?? "") : WorkspaceSyncService.occupiedWorkspacesFor(monitor)
 
     // Hyprland.usingLua is documented as a real property, but on some
     // Quickshell builds it comes back as plain `undefined` rather than

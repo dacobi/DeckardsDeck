@@ -198,13 +198,9 @@ SettingsPage {
             onMoved: v => SettingsService.set("bar.workspaceCount", Math.round(v))
         }
 
-        SettingToggle {
+        WorkspaceModeControl {
             visible: SettingsService.flag("bar.workspaces")
-            icon: "desktop_windows"
-            label: "Combine all screens into 1 workspace"
-            detail: SettingsService.flag("workspaces.combineScreens") ? "All screens switch 1–N together" : "Independent per screen"
-            checked: SettingsService.flag("workspaces.combineScreens")
-            onToggled: SettingsService.toggle("workspaces.combineScreens")
+            width: page.fullWidth
         }
     }
 

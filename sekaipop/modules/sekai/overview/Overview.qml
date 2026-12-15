@@ -223,7 +223,9 @@ Scope {
         const d = root.dataFor(t)
         if (!d || d.mapped === false || d.hidden === true)
             return false
-        const ws = d.workspace ? WorkspaceSyncService.logicalId(d.workspace.id) : -1
+        if (!d.workspace || !WorkspaceSyncService.belongsToScope(d.workspace.id, root.overviewMonitor))
+            return false
+        const ws = WorkspaceSyncService.logicalId(d.workspace.id)
         return ws >= 1 && ws <= root.workspaceCount
     }
 
@@ -281,7 +283,7 @@ Scope {
     // The workspace showing on this monitor right now.
     readonly property int activeWs: {
         const m = root.targetScreen ? Hyprland.monitorFor(root.targetScreen) : null
-        return (m && m.activeWorkspace) ? WorkspaceSyncService.logicalId(m.activeWorkspace.id) : 1
+        return m ? WorkspaceSyncService.activeWorkspaceFor(m) : 1
     }
 
     // ===== card geometry: one column of cards =====

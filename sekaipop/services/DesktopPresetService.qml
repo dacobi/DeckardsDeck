@@ -177,7 +177,8 @@ Singleton {
         "wallpaper.video",
         "wallpaper.mpvpaper",
         "wallpaper.videoPause",
-        "wallpaper.videoResume"
+        "wallpaper.videoResume",
+        "workspaces.excludedMonitors"
     ]
 
     readonly property var keepPrefix: [

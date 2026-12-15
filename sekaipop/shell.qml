@@ -38,7 +38,7 @@ ShellRoot {
     settings.watchFiles: !UpdateService.updating
 
     Component.onCompleted: {
-        void WorkspaceSyncService.combineScreens
+        void WorkspaceSyncService.mode
     }
 
     // The Wayland background itself — one per screen, owning

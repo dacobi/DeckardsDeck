@@ -352,12 +352,8 @@ SettingsPage {
             onPicked: id => HyprlandSettings.set("general.layout", "str", id)
         }
 
-        SettingToggle {
-            icon: "desktop_windows"
-            label: "Combine all screens into 1 workspace"
-            detail: SettingsService.flag("workspaces.combineScreens") ? "All screens switch 1–N together" : "Independent per screen"
-            checked: SettingsService.flag("workspaces.combineScreens")
-            onToggled: SettingsService.toggle("workspaces.combineScreens")
+        WorkspaceModeControl {
+            width: page.fullWidth
         }
 
         SettingToggle {
