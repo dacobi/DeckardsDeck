@@ -883,8 +883,51 @@ while True:
         printf 'DONE\n'
         ;;
 
+    cycle_output)
+        snap=$(bash "$0" snapshot 2>/dev/null)
+        [ -n "$snap" ] || exit 1
+        pick=$(printf '%s' "$snap" | python3 -c '
+import sys, json
+try:
+    data = json.loads(sys.stdin.read() or "{}")
+except Exception:
+    sys.exit(1)
+sinks = [s for s in (data.get("sinks") or []) if isinstance(s, dict)]
+choices = [
+    s for s in sinks
+    if s.get("available", True)
+    and "easyeffects" not in str(s.get("deviceId") or "").lower()
+    and "easyeffects" not in str(s.get("label") or "").lower()
+]
+if len(choices) < 2:
+    sys.exit(0)
+cur = -1
+for i, s in enumerate(choices):
+    if s.get("isDefault"):
+        cur = i
+        break
+nxt = choices[(cur + 1) % len(choices)]
+parts = [
+    str(nxt.get("cardId") or ""),
+    str(nxt.get("switchProfile") or ""),
+    str(nxt.get("portName") or ""),
+    str(nxt.get("deviceId") or ""),
+    str(nxt.get("label") or nxt.get("deviceId") or "Audio output")
+]
+print("\t".join(p.replace("\t", " ").replace("\n", " ") for p in parts))
+')
+        [ -n "$pick" ] || exit 0
+        IFS='	' read -r c_id c_prof c_port c_dev c_label <<EOF2
+$pick
+EOF2
+        bash "$0" activate_output "$c_id" "$c_prof" "$c_port" "$c_dev"
+        if command -v notify-send >/dev/null 2>&1; then
+            notify-send -a "Audio" -r 94821 -t 1800 "Audio output" "$c_label" >/dev/null 2>&1 || true
+        fi
+        ;;
+
     *)
-        echo "Usage: audio-control.sh <snapshot|activate_output|activate_input|set_default_sink|set_default_source|set_sink_volume|set_sink_mute|set_source_volume|set_source_mute|set_sink_port|set_source_port|set_card_profile|test_output|mic_meter|mic_loopback_test> [args...]" >&2
+        echo "Usage: audio-control.sh <snapshot|activate_output|activate_input|cycle_output|set_default_sink|set_default_source|set_sink_volume|set_sink_mute|set_source_volume|set_source_mute|set_sink_port|set_source_port|set_card_profile|test_output|mic_meter|mic_loopback_test> [args...]" >&2
         exit 1
         ;;
 esac

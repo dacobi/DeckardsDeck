@@ -889,5 +889,11 @@ Singleton {
         function step(delta: string): void {
             root.stepWorkspace(delta)
         }
+
+        function cycleMode(): void {
+            const order = ["default", "combined", "separate", "partial"]
+            const idx = order.indexOf(root.mode)
+            root.setMode(order[(idx + 1) % order.length])
+        }
     }
 }

@@ -180,14 +180,16 @@ Item {
                             font.weight: Font.ExtraBold
                         }
                         Text {
-                            visible: root.searching
+                            visible: root.searching || row.modelData.custom === true
                             width: parent.width
                             elide: Text.ElideRight
-                            text: row.modelData.group
+                            text: row.modelData.custom === true
+                                ? ((row.modelData.terminal ? "[terminal] " : "") + row.modelData.rawCmd)
+                                : row.modelData.group
                             color: root.mt.pInkSub
-                            font.family: root.mt.fontFamily
+                            font.family: row.modelData.custom === true ? "monospace" : root.mt.fontFamily
                             font.pixelSize: 12
-                            font.weight: Font.Bold
+                            font.weight: row.modelData.custom === true ? Font.Normal : Font.Bold
                         }
                     }
 
@@ -222,6 +224,14 @@ Item {
                         }
 
                         KeyRoundButton {
+                            visible: row.modelData.custom === true
+                            anchors.verticalCenter: parent.verticalCenter
+                            icon: "edit"
+                            tip: "Edit custom action"
+                            onClicked: root.panel.openEditCustom(row.modelData.id)
+                        }
+
+                        KeyRoundButton {
                             visible: row.changed
                             anchors.verticalCenter: parent.verticalCenter
                             icon: "restart_alt"
@@ -235,14 +245,29 @@ Item {
                 SekaiScrollBar {}
             }
 
-            Text {
+            Column {
                 visible: root.listModel.length === 0
                 anchors.centerIn: parent
-                text: "No action or key matches \u201c" + root.panel.query.trim() + "\u201d."
-                color: root.mt.pInkSub
-                font.family: root.mt.fontFamily
-                font.pixelSize: 17
-                font.weight: Font.Bold
+                spacing: 14
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: (!root.searching && root.panel.group === "Custom")
+                        ? "No custom shell actions yet."
+                        : "No action or key matches \u201c" + root.panel.query.trim() + "\u201d."
+                    color: root.mt.pInkSub
+                    font.family: root.mt.fontFamily
+                    font.pixelSize: 17
+                    font.weight: Font.Bold
+                }
+
+                SlabButton {
+                    visible: !root.searching && root.panel.group === "Custom"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    label: "+ Add custom shell action"
+                    fill: root.mt.accentCyan
+                    onClicked: root.panel.openNewCustom()
+                }
             }
         }
     }

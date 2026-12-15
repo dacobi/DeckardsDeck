@@ -5,8 +5,8 @@
 const fs = require("fs")
 const locate = require("../lib/locate.js")
 const src = fs.readFileSync(locate("modules/sekai/settings/KeyBinds.js"), "utf8").replace(".pragma library", "")
-const KB = new Function(src + `; return { rows, conflict, edit, reset, block, readState,
-    pauseCalls, resumeCalls, comboFromKeyEvent, needsModifier, keyFromText, showCombo, caps, matches, changedCount, ACTIONS,
+const KB = new Function(src + `; return { rows, conflict, edit, reset, resetBuiltins, saveCustom, deleteCustom, buildCustomCmd, block, readState,
+    pauseCalls, resumeCalls, comboFromKeyEvent, needsModifier, keyFromText, showCombo, caps, matches, changedCount, customCount, ACTIONS, GROUPS,
     SUPER, SHIFT, CTRL, ALT }`)()
 
 let fails = 0
@@ -194,6 +194,68 @@ eq(KB.caps({ mods: ALT, key: "Return" }), [{ k: "ALT", mod: true }, { k: "Enter"
 ok(KB.matches(row(rs, "clipboard"), "super v"), "find by keys")
 ok(KB.matches(row(rs, "clipboard"), "clip"), "find by name")
 ok(!KB.matches(row(rs, "clipboard"), "super x"), "every word must match")
+
+// ----- new built-in shell actions (all unbound by default) -----
+for (const id of ["launcherbar", "dock", "nightlight", "dnd", "workspacemode", "kbcycle", "eqtoggle", "nextsink", "screensaver", "switchuser"]) {
+    const r = row(rs, id)
+    ok(r && r.bare && r.none, "built-in action " + id + " exists and ships unbound")
+}
+ok(KB.GROUPS.includes("Custom"), "Custom group is in GROUPS")
+
+// ----- custom shell actions: command building, CRUD, binding, persistence, resetBuiltins -----
+eq(KB.buildCustomCmd("btop", false, "kitty"), "btop", "plain command stays direct")
+eq(KB.buildCustomCmd("~/bin/vpn.sh && notify-send 'ok'", false, "kitty"),
+    "sh -c '~/bin/vpn.sh && notify-send '\\''ok'\\'''", "shell syntax auto-wraps in sh -c with quote escaping")
+eq(KB.buildCustomCmd("btop", true, "kitty"), "kitty -e sh -c 'btop'", "terminal mode wraps with kitty -e")
+eq(KB.buildCustomCmd("htop", true, "foot"), "foot sh -c 'htop'", "terminal mode wraps with foot sh -c")
+
+const c1 = KB.saveCustom({}, "", { name: "Monitor", rawCmd: "btop", terminal: true, locked: false }, "kitty")
+ok(c1.id === "custom_1", "first custom action gets id custom_1")
+eq(KB.changedCount(c1.state), 0, "custom action does not inflate built-in changedCount")
+eq(KB.customCount(c1.state), 1, "customCount tracks custom actions")
+const cRows1 = KB.rows(confBinds, c1.state)
+const cRow1 = row(cRows1, c1.id)
+ok(cRow1 && cRow1.custom && cRow1.group === "Custom" && cRow1.name === "Monitor" && cRow1.none,
+    "custom action appears in rows under Custom group")
+
+// Bind key to custom action, verify Lua & conf blocks emit even with changedCount === 0
+const cBound = KB.edit(c1.state, cRows1, c1.id, { mods: SUPER | ALT, key: "B" }, null)
+const cLua = KB.block(cBound, "lua")
+ok(cLua.includes("SUPER + ALT + B") && cLua.includes("Custom: Monitor") && cLua.includes("kitty -e sh -c 'btop'"),
+    "custom action writes Lua bind even when zero built-in keys changed")
+const cConf = KB.block(cBound, "conf")
+ok(cConf.includes("bindd = SUPER ALT, B, Custom: Monitor, exec, kitty -e sh -c 'btop'"),
+    "custom action writes conf bind")
+eq(KB.readState(cLua), cBound, "custom action state round-trips through Lua block")
+
+// Editing a custom action preserves its bound keys
+const cEdited = KB.saveCustom(cBound, c1.id, { name: "SysMon", rawCmd: "nvtop", terminal: true, locked: true }, "kitty")
+eq(cEdited.state[c1.id].bind, [{ mods: SUPER | ALT, key: "B" }], "editing custom action keeps its shortcut")
+ok(KB.block(cEdited.state, "conf").includes("bindld = SUPER ALT, B, Custom: SysMon"), "locked flag updates on edit")
+
+// Clearing keys on a custom action keeps the custom action intact (unbound)
+const cRowsBound = KB.rows(confBinds, cEdited.state)
+const cCleared = KB.edit(cEdited.state, cRowsBound, c1.id, null, null)
+ok(cCleared[c1.id] && cCleared[c1.id].custom === true && cCleared[c1.id].bind.length === 0,
+    "clearing keys on a custom action leaves it intact and unbound")
+
+// Conflict detection finds custom actions
+eq(KB.conflict(confBinds, { mods: SUPER | ALT, key: "b" }, "eq", cRowsBound).id, c1.id,
+    "conflict detects custom action key")
+
+// resetBuiltins drops built-in changes while preserving custom actions
+const mixed = KB.edit(cEdited.state, cRowsBound, "eq", { mods: SUPER | ALT, key: "E" }, null)
+eq(KB.changedCount(mixed), 1, "mixed state has 1 built-in change")
+eq(KB.customCount(mixed), 1, "mixed state has 1 custom action")
+const afterReset = KB.resetBuiltins(mixed)
+eq(KB.changedCount(afterReset), 0, "resetBuiltins clears built-in changes")
+eq(KB.customCount(afterReset), 1, "resetBuiltins keeps custom actions")
+ok(afterReset[c1.id] && afterReset[c1.id].name === "SysMon", "custom action intact after resetBuiltins")
+
+// Deleting custom action removes it cleanly
+const afterDel = KB.deleteCustom(afterReset, c1.id)
+eq(afterDel, {}, "deleteCustom removes the custom action")
+eq(KB.block(afterDel, "lua"), "", "empty state after deleting last custom action writes no block")
 
 if (fails) { console.log(fails + " failed"); process.exit(1) }
 console.log("keys: all passed")

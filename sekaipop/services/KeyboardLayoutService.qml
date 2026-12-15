@@ -427,4 +427,12 @@ Singleton {
         interval: root.failures > 0 ? 2000 : 400
         onTriggered: root.refresh()
     }
+
+    IpcHandler {
+        target: "kb"
+
+        function cycle(): void {
+            root.cycle()
+        }
+    }
 }

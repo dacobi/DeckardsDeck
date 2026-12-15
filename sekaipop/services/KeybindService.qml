@@ -40,6 +40,7 @@ Singleton {
 
     readonly property var rows: KB.rows(root.binds, root.state)
     readonly property int changedCount: KB.changedCount(root.state)
+    readonly property int customCount: KB.customCount(root.state)
 
     // Shortcuts are paused for recording.
     property bool paused: false
@@ -145,8 +146,36 @@ Singleton {
         root.save(KB.reset(root.state, id))
     }
 
+    // Resets built-in keybinds back to defaults while preserving user Custom Actions.
     function resetAll() {
-        root.save({})
+        root.save(KB.resetBuiltins(root.state))
+    }
+
+    function saveCustom(id, name, rawCmd, terminal, locked) {
+        const term = String(SettingsService.get("updates.terminal") || "kitty")
+        const res = KB.saveCustom(root.state, id, {
+            name: name,
+            rawCmd: rawCmd,
+            terminal: terminal === true,
+            locked: locked === true
+        }, term)
+        if (res.id !== "")
+            root.save(res.state)
+        return res.id
+    }
+
+    function deleteCustom(id) {
+        if (!id)
+            return
+        root.save(KB.deleteCustom(root.state, id))
+    }
+
+    function testCommand(rawCmd, terminal) {
+        const term = String(SettingsService.get("updates.terminal") || "kitty")
+        const cmd = KB.buildCustomCmd(rawCmd, terminal === true, term)
+        if (cmd === "")
+            return
+        Quickshell.execDetached(["sh", "-c", cmd])
     }
 
     Process {

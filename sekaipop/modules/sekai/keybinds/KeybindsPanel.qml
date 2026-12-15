@@ -58,6 +58,16 @@ Scope {
     property string infoText: ""
     property bool confirmReset: false
 
+    // Custom shell action editor state
+    property bool customEditorOpen: false
+    property string customEditId: ""
+    property string customName: ""
+    property string customCmd: ""
+    property bool customTerminal: false
+    property bool customLocked: false
+    property string customError: ""
+    property bool confirmDeleteCustom: false
+
     readonly property var selRow: root.selectedId === "" ? null : KeybindService.row(root.selectedId)
     readonly property bool conflicting: root.wanted !== null && root.taken !== null
     // "Open apps" is a modifier tapped on its own (Super by default), not a combination.
@@ -84,6 +94,9 @@ Scope {
         root.query = ""
         root.infoText = ""
         root.confirmReset = false
+        root.customEditorOpen = false
+        root.customError = ""
+        root.confirmDeleteCustom = false
         root.layer = KB.SUPER
         KeybindService.refresh()
         root.open = true
@@ -229,6 +242,87 @@ Scope {
         searchField.text = ""
     }
 
+    function openNewCustom() {
+        root.cancelCapture()
+        root.confirmReset = false
+        root.confirmDeleteCustom = false
+        root.customError = ""
+        root.customEditId = ""
+        root.customName = ""
+        root.customCmd = ""
+        root.customTerminal = false
+        root.customLocked = false
+        root.customEditorOpen = true
+        Qt.callLater(() => customNameField.forceActiveFocus())
+    }
+
+    function openEditCustom(id) {
+        const r = KeybindService.row(id)
+        if (!r || r.custom !== true)
+            return
+        root.cancelCapture()
+        root.confirmReset = false
+        root.confirmDeleteCustom = false
+        root.customError = ""
+        root.customEditId = r.id
+        root.customName = r.name
+        root.customCmd = r.rawCmd !== undefined ? r.rawCmd : r.cmd
+        root.customTerminal = r.terminal === true
+        root.customLocked = r.locked === true
+        root.customEditorOpen = true
+        Qt.callLater(() => customNameField.forceActiveFocus())
+    }
+
+    function closeCustomEditor() {
+        root.customEditorOpen = false
+        root.customError = ""
+        root.confirmDeleteCustom = false
+        stage.forceActiveFocus()
+    }
+
+    function saveCustomEditor(bindNow) {
+        const name = root.customName.trim()
+        const cmd = root.customCmd.trim()
+        if (name === "") {
+            root.customError = "Give this action a short name."
+            customNameField.forceActiveFocus()
+            return
+        }
+        if (cmd === "") {
+            root.customError = "Enter a shell command or script to run."
+            customCmdField.forceActiveFocus()
+            return
+        }
+        const savedId = KeybindService.saveCustom(
+            root.customEditId, name, cmd, root.customTerminal, root.customLocked
+        )
+        root.customEditorOpen = false
+        root.customError = ""
+        root.confirmDeleteCustom = false
+        if (savedId !== "") {
+            root.select(savedId)
+            if (bindNow === true)
+                root.startCapture()
+        }
+    }
+
+    function deleteCustomNow() {
+        if (root.customEditId === "")
+            return
+        if (!root.confirmDeleteCustom) {
+            root.confirmDeleteCustom = true
+            confirmDeleteTimer.restart()
+            return
+        }
+        const victim = root.customEditId
+        root.confirmDeleteCustom = false
+        root.customEditorOpen = false
+        if (root.selectedId === victim)
+            root.selectedId = ""
+        KeybindService.deleteCustom(victim)
+        stage.forceActiveFocus()
+    }
+
     function resetAllNow() {
         if (!root.confirmReset) {
             root.confirmReset = true
@@ -240,10 +334,12 @@ Scope {
         KeybindService.resetAll()
     }
 
-    // Escape backs out one step: a recording or a question, the chosen action, the search,
+    // Escape backs out one step: custom editor, recording/conflict, chosen action, search,
     // then the panel.
     function backOut() {
-        if (root.capturing || root.conflicting)
+        if (root.customEditorOpen)
+            root.closeCustomEditor()
+        else if (root.capturing || root.conflicting)
             root.cancelCapture()
         else if (root.selectedId !== "")
             root.deselect()
@@ -289,6 +385,12 @@ Scope {
         id: confirmTimer
         interval: 3500
         onTriggered: root.confirmReset = false
+    }
+
+    Timer {
+        id: confirmDeleteTimer
+        interval: 3500
+        onTriggered: root.confirmDeleteCustom = false
     }
 
     // The shortcuts must never stay paused behind a closed panel.
@@ -382,6 +484,13 @@ Scope {
 
                 // Recording: every key reaches us (the shortcuts are paused).
                 Keys.onPressed: event => {
+                    if (root.customEditorOpen) {
+                        if (event.key === Qt.Key_Escape) {
+                            event.accepted = true
+                            root.closeCustomEditor()
+                        }
+                        return
+                    }
                     console.log("[keybinds] key pressed", event.key, "capturing:", root.capturing)
                     if (!root.capturing) {
                         if (event.key === Qt.Key_Escape) {
@@ -446,7 +555,9 @@ Scope {
                     anchors.fill: parent
                     onClicked: {
                         console.log("[keybinds] click outside the slab")
-                        if (root.capturing || root.conflicting)
+                        if (root.customEditorOpen)
+                            root.closeCustomEditor()
+                        else if (root.capturing || root.conflicting)
                             root.cancelCapture()
                         else
                             root.close()
@@ -524,6 +635,7 @@ Scope {
                     }
 
                     SegmentSwitch {
+                        id: viewSwitch
                         anchors.right: closeBtn.left
                         anchors.rightMargin: 18
                         anchors.verticalCenter: closeBtn.verticalCenter
@@ -532,6 +644,16 @@ Scope {
                         options: [{ id: "board", label: "Board" }, { id: "list", label: "List" }]
                         current: root.view
                         onPicked: id => root.view = id
+                    }
+
+                    SlabButton {
+                        visible: KeybindService.available
+                        anchors.right: viewSwitch.left
+                        anchors.rightMargin: 14
+                        anchors.verticalCenter: closeBtn.verticalCenter
+                        label: "+ Custom action"
+                        fill: root.customEditorOpen ? root.mt.accentMint : root.mt.accentCyan
+                        onClicked: root.openNewCustom()
                     }
 
                     // ===== the slab =====
@@ -671,13 +793,19 @@ Scope {
                                         }
                                         SlabButton {
                                             anchors.verticalCenter: parent.verticalCenter
+                                            visible: root.selRow !== null && root.selRow.custom === true
+                                            label: "Edit"
+                                            onClicked: root.openEditCustom(root.selectedId)
+                                        }
+                                        SlabButton {
+                                            anchors.verticalCenter: parent.verticalCenter
                                             visible: root.selRow !== null && root.selRow.combos.length > 0
                                             label: "Clear"
                                             onClicked: KeybindService.setKeys(root.selectedId, null, null)
                                         }
                                         SlabButton {
                                             anchors.verticalCenter: parent.verticalCenter
-                                            visible: root.selRow !== null && root.selRow.changed
+                                            visible: root.selRow !== null && root.selRow.changed && root.selRow.custom !== true
                                             label: "Reset"
                                             onClicked: KeybindService.reset(root.selectedId)
                                         }
@@ -804,7 +932,7 @@ Scope {
                                     anchors.right: parent.right
                                     anchors.top: parent.top
                                     height: implicitHeight
-                                    visible: KeybindService.available && root.view === "board"
+                                    visible: KeybindService.available && root.view === "board" && !root.customEditorOpen
                                     panel: root
                                 }
 
@@ -813,8 +941,249 @@ Scope {
                                     anchors.right: parent.right
                                     anchors.top: parent.top
                                     height: implicitHeight
-                                    visible: KeybindService.available && root.view === "list"
+                                    visible: KeybindService.available && root.view === "list" && !root.customEditorOpen
                                     panel: root
+                                }
+
+                                // Custom shell action editor card
+                                Item {
+                                    id: customEditor
+                                    visible: KeybindService.available && root.customEditorOpen
+                                    width: Math.min(parent.width, 860)
+                                    height: 446
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    y: 14
+
+                                    Rectangle {
+                                        y: root.mt.shadowOffset
+                                        width: parent.width
+                                        height: parent.height
+                                        radius: 30
+                                        color: root.mt.pLineShadow
+                                    }
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: 30
+                                        color: root.mt.pSurface
+                                        border.width: 4
+                                        border.color: root.mt.pLine
+
+                                        Column {
+                                            anchors.fill: parent
+                                            anchors.margins: 28
+                                            spacing: 16
+
+                                            Row {
+                                                width: parent.width
+                                                spacing: 12
+
+                                                Text {
+                                                    text: root.customEditId === "" ? "NEW CUSTOM SHELL ACTION" : "EDIT CUSTOM SHELL ACTION"
+                                                    color: root.mt.pInk
+                                                    font.family: root.mt.fontFamily
+                                                    font.pixelSize: 22
+                                                    font.weight: Font.Black
+                                                    font.letterSpacing: 0.8
+                                                }
+                                            }
+
+                                            Column {
+                                                width: parent.width
+                                                spacing: 6
+
+                                                Text {
+                                                    text: "ACTION NAME"
+                                                    color: root.mt.pInkSub
+                                                    font.family: root.mt.fontFamily
+                                                    font.pixelSize: 12
+                                                    font.weight: Font.Black
+                                                    font.letterSpacing: 1.2
+                                                }
+
+                                                Rectangle {
+                                                    width: parent.width
+                                                    height: 48
+                                                    radius: 16
+                                                    color: Qt.darker(root.mt.colBorder, 1.5)
+                                                    border.width: customNameField.activeFocus ? 3 : 2
+                                                    border.color: customNameField.activeFocus ? root.mt.accentCyan : root.mt.colBorder
+
+                                                    TextInput {
+                                                        id: customNameField
+                                                        anchors.fill: parent
+                                                        anchors.leftMargin: 16
+                                                        anchors.rightMargin: 16
+                                                        verticalAlignment: TextInput.AlignVCenter
+                                                        text: root.customName
+                                                        color: "#ffffff"
+                                                        selectionColor: root.mt.accentMint
+                                                        selectedTextColor: root.mt.colBorder
+                                                        font.family: root.mt.fontFamily
+                                                        font.pixelSize: 18
+                                                        font.weight: Font.Bold
+                                                        clip: true
+                                                        onTextEdited: {
+                                                            root.customName = text
+                                                            root.customError = ""
+                                                        }
+                                                        Keys.onEscapePressed: event => {
+                                                            event.accepted = true
+                                                            root.closeCustomEditor()
+                                                        }
+                                                        Keys.onReturnPressed: customCmdField.forceActiveFocus()
+                                                        Keys.onTabPressed: event => {
+                                                            event.accepted = true
+                                                            customCmdField.forceActiveFocus()
+                                                        }
+
+                                                        Text {
+                                                            visible: customNameField.text === ""
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            text: "e.g. System Monitor, Toggle VPN, Mount NAS"
+                                                            color: "#b9b8d8"
+                                                            font: customNameField.font
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            Column {
+                                                width: parent.width
+                                                spacing: 6
+
+                                                Text {
+                                                    text: "SHELL COMMAND"
+                                                    color: root.mt.pInkSub
+                                                    font.family: root.mt.fontFamily
+                                                    font.pixelSize: 12
+                                                    font.weight: Font.Black
+                                                    font.letterSpacing: 1.2
+                                                }
+
+                                                Rectangle {
+                                                    width: parent.width
+                                                    height: 48
+                                                    radius: 16
+                                                    color: Qt.darker(root.mt.colBorder, 1.5)
+                                                    border.width: customCmdField.activeFocus ? 3 : 2
+                                                    border.color: customCmdField.activeFocus ? root.mt.accentCyan : root.mt.colBorder
+
+                                                    TextInput {
+                                                        id: customCmdField
+                                                        anchors.fill: parent
+                                                        anchors.leftMargin: 16
+                                                        anchors.rightMargin: 16
+                                                        verticalAlignment: TextInput.AlignVCenter
+                                                        text: root.customCmd
+                                                        color: "#ffffff"
+                                                        selectionColor: root.mt.accentMint
+                                                        selectedTextColor: root.mt.colBorder
+                                                        font.family: "monospace"
+                                                        font.pixelSize: 16
+                                                        clip: true
+                                                        onTextEdited: {
+                                                            root.customCmd = text
+                                                            root.customError = ""
+                                                        }
+                                                        Keys.onEscapePressed: event => {
+                                                            event.accepted = true
+                                                            root.closeCustomEditor()
+                                                        }
+                                                        Keys.onReturnPressed: root.saveCustomEditor(root.customEditId === "")
+
+                                                        Text {
+                                                            visible: customCmdField.text === ""
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            text: "e.g. btop, ~/scripts/vpn.sh, qs -c sekaipop ipc call ..."
+                                                            color: "#b9b8d8"
+                                                            font: customCmdField.font
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            Row {
+                                                width: parent.width
+                                                spacing: 14
+
+                                                SlabButton {
+                                                    label: root.customTerminal ? "Run in terminal: ON" : "Run in terminal: OFF"
+                                                    fill: root.customTerminal ? root.mt.accentCyan : root.mt.pSurface
+                                                    onClicked: root.customTerminal = !root.customTerminal
+                                                }
+
+                                                SlabButton {
+                                                    label: root.customLocked ? "Works when locked: ON" : "Works when locked: OFF"
+                                                    fill: root.customLocked ? root.mt.accentCyan : root.mt.pSurface
+                                                    onClicked: root.customLocked = !root.customLocked
+                                                }
+                                            }
+
+                                            Text {
+                                                width: parent.width
+                                                elide: Text.ElideRight
+                                                text: root.customError !== ""
+                                                    ? root.customError
+                                                    : (root.customCmd.trim() !== ""
+                                                        ? "Runs: " + KB.buildCustomCmd(root.customCmd, root.customTerminal, String(SettingsService.get("updates.terminal") || "kitty"))
+                                                        : "Pipes, ~, scripts, and hyprctl dispatch commands are all supported.")
+                                                color: root.customError !== "" ? root.mt.accentPink : root.mt.pInkSub
+                                                font.family: root.customError !== "" ? root.mt.fontFamily : "monospace"
+                                                font.pixelSize: 13
+                                                font.weight: root.customError !== "" ? Font.Bold : Font.Normal
+                                            }
+
+                                            Item {
+                                                width: parent.width
+                                                height: 44
+
+                                                Row {
+                                                    anchors.left: parent.left
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    spacing: 12
+
+                                                    SlabButton {
+                                                        visible: root.customCmd.trim() !== ""
+                                                        label: "Test run"
+                                                        onClicked: KeybindService.testCommand(root.customCmd, root.customTerminal)
+                                                    }
+
+                                                    SlabButton {
+                                                        visible: root.customEditId !== ""
+                                                        label: root.confirmDeleteCustom ? "Delete? Click again" : "Delete"
+                                                        fill: root.confirmDeleteCustom ? root.mt.accentPink : root.mt.pSurface
+                                                        onClicked: root.deleteCustomNow()
+                                                    }
+                                                }
+
+                                                Row {
+                                                    anchors.right: parent.right
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    spacing: 12
+
+                                                    SlabButton {
+                                                        label: "Cancel"
+                                                        onClicked: root.closeCustomEditor()
+                                                    }
+
+                                                    SlabButton {
+                                                        visible: root.customEditId !== ""
+                                                        label: "Save"
+                                                        fill: root.mt.accentCyan
+                                                        onClicked: root.saveCustomEditor(false)
+                                                    }
+
+                                                    SlabButton {
+                                                        visible: root.customEditId === ""
+                                                        label: "Save & bind keys"
+                                                        fill: root.mt.accentCyan
+                                                        onClicked: root.saveCustomEditor(true)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
 
                                 Column {
@@ -885,7 +1254,7 @@ Scope {
                         spacing: 26
 
                         Repeater {
-                            model: ["Shell", "Utilities", "Media", "Session", "Windows", "Workspaces", "Apps"]
+                            model: ["Shell", "Utilities", "Media", "Session", "Custom", "Windows", "Workspaces", "Apps"]
 
                             delegate: Row {
                                 required property string modelData

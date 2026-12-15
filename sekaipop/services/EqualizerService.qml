@@ -741,6 +741,10 @@ Singleton {
             root.setEnabled(on)
         }
 
+        function toggle(): void {
+            root.setEnabled(!root.enabled)
+        }
+
         function preset(name: string): void {
             root.applyAny(name)
         }

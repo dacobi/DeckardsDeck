@@ -159,7 +159,12 @@ var ACTIONS = [
     { id: "discord", group: "Shell", name: "Discord mute", call: "discord mute", bare: true },
     { id: "presets", group: "Shell", name: "Desktop presets", call: "presets toggle", bare: true },
     { id: "bar", group: "Shell", name: "Toggle bar", call: "bar toggle", bare: true },
+    { id: "launcherbar", group: "Shell", name: "Toggle launcher bar", call: "launcherbar toggle", bare: true },
+    { id: "dock", group: "Shell", name: "Toggle dock", call: "dock toggle", bare: true },
     { id: "keepawake", group: "Shell", name: "Toggle Keep Awake", call: "quickpanel keepAwake", bare: true },
+    { id: "nightlight", group: "Shell", name: "Toggle Night Light", call: "quickpanel nightLight", bare: true },
+    { id: "dnd", group: "Shell", name: "Toggle Do Not Disturb", call: "quickpanel dnd", bare: true },
+    { id: "workspacemode", group: "Shell", name: "Cycle workspace mode", call: "workspaces cycleMode", bare: true },
     { id: "snip", group: "Utilities", name: "Screen snip", call: "region screenshot",
       cmd: QS + "region screenshot || grim -g \"$(slurp)\" - | wl-copy" },
     { id: "snipfile", group: "Utilities", name: "Screen snip >> file", call: "region save" },
@@ -169,18 +174,63 @@ var ACTIONS = [
     { id: "recordsound", group: "Utilities", name: "Record region (with sound)", call: "region recordSound", locked: true },
     { id: "clipboard", group: "Utilities", name: "Clipboard history", call: "launcherphone toggleMode clip" },
     { id: "emoji", group: "Utilities", name: "Emoji >> clipboard", call: "launcherphone toggleMode emoji" },
+    { id: "kbcycle", group: "Utilities", name: "Switch keyboard language", call: "kb cycle", bare: true },
     { id: "mute", group: "Media", name: "Toggle mute", call: "osd toggleMute", locked: true,
       cmd: QS + "osd toggleMute || wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" },
     { id: "mic", group: "Media", name: "Toggle mic", call: "osd toggleMicMute", locked: true,
       cmd: QS + "osd toggleMicMute || wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle" },
+    { id: "eqtoggle", group: "Media", name: "Toggle equalizer on/off", call: "eq toggle", bare: true },
+    { id: "nextsink", group: "Media", name: "Cycle audio output", call: "audio nextOutput", bare: true },
     { id: "lock", group: "Session", name: "Lock screen", call: "lock lock",
-      cmd: QS + "lock lock || loginctl lock-session" }
+      cmd: QS + "lock lock || loginctl lock-session" },
+    { id: "screensaver", group: "Session", name: "Start Matrix screensaver", call: "screensaver start", bare: true },
+    { id: "switchuser", group: "Session", name: "Switch user (GDM)", call: "lock switchUser", bare: true }
 ]
-var GROUPS = ["Shell", "Utilities", "Media", "Session"]
+var GROUPS = ["Shell", "Utilities", "Media", "Session", "Custom"]
 
-function action(id) {
+function isCustomEntry(e) {
+    return e !== null && e !== undefined && typeof e === "object" && e.custom === true
+}
+
+function shellQuote(s) {
+    return "'" + String(s || "").replace(/'/g, "'\\''") + "'"
+}
+
+// Turns a user-typed command into the exec string Hyprland runs. Wraps commands
+// containing shell syntax (pipes, &&, ~, $VAR, globs, etc.) in `sh -c '...'`,
+// and optionally runs inside the configured terminal.
+function buildCustomCmd(rawCmd, terminal, terminalApp) {
+    var raw = String(rawCmd || "").trim()
+    if (raw === "") return ""
+    if (terminal === true) {
+        var term = String(terminalApp || "kitty").trim() || "kitty"
+        return (term === "foot" ? "foot sh -c " : term + " -e sh -c ") + shellQuote(raw)
+    }
+    if (/[|&;<>`$~*?()\\]/.test(raw))
+        return "sh -c " + shellQuote(raw)
+    return raw
+}
+
+function customActionOf(id, entry) {
+    var raw = entry.rawCmd !== undefined ? String(entry.rawCmd) : String(entry.cmd || "")
+    return {
+        id: id,
+        group: "Custom",
+        name: String(entry.name || "Custom action"),
+        custom: true,
+        bare: true,
+        rawCmd: raw,
+        terminal: entry.terminal === true,
+        cmd: String(entry.cmd || raw),
+        locked: entry.locked === true
+    }
+}
+
+function action(id, state) {
     for (var i = 0; i < ACTIONS.length; i++)
         if (ACTIONS[i].id === id) return ACTIONS[i]
+    if (state && isCustomEntry(state[id]))
+        return customActionOf(id, state[id])
     return null
 }
 
@@ -245,10 +295,27 @@ function rows(binds, state) {
         var saved = st[a.id]
         out.push({
             id: a.id, group: a.group, name: a.name, more: a.more === true, bare: a.bare === true, tap: a.tap === true,
+            custom: false, rawCmd: "", terminal: false,
             combos: combos, cmd: cmd, locked: a.locked === true,
             changed: saved !== undefined,
             before: saved !== undefined ? saved.unbind.filter(function (u) { return !u.took }) : combos,
             none: combos.length === 0
+        })
+    }
+    var stateIds = Object.keys(st)
+    for (var s = 0; s < stateIds.length; s++) {
+        var cid = stateIds[s]
+        var ce = st[cid]
+        if (!isCustomEntry(ce)) continue
+        var ca = customActionOf(cid, ce)
+        var cCombos = Array.isArray(ce.bind) ? ce.bind.map(function (c) {
+            return { mods: (c.mods || 0) & ~IGNORED, key: String(c.key || "") }
+        }).filter(function (c) { return c.key !== "" }) : []
+        out.push({
+            id: ca.id, group: "Custom", name: ca.name, more: false, bare: true, tap: false,
+            custom: true, rawCmd: ca.rawCmd, terminal: ca.terminal,
+            combos: cCombos, cmd: ca.cmd, locked: ca.locked,
+            changed: false, before: [], none: cCombos.length === 0
         })
     }
     return out
@@ -275,6 +342,10 @@ function conflict(binds, combo, selfId, rowList) {
         if (self && runs(b, self)) continue
         var known = false
         for (var a = 0; a < ACTIONS.length; a++) if (runs(b, ACTIONS[a])) known = true
+        for (var r = 0; r < list.length; r++) {
+            if (list[r].custom && list[r].combos.some(function (x) { return sameKeys(x, c) }))
+                known = true
+        }
         if (known) continue
         var name = sentence(b.description)
         if (name === "") name = b.has_description ? String(b.description)
@@ -299,12 +370,14 @@ function addUnbind(list, combo, took) {
 // over (null otherwise). Returns the new state.
 function edit(state, rowList, id, combo, taken) {
     var st = clone(state)
-    var a = action(id)
+    var a = action(id, st)
     var row = null
     for (var i = 0; i < rowList.length; i++) if (rowList[i].id === id) row = rowList[i]
     if (!a || !row) return st
 
     var entry = st[id] || { unbind: [], bind: [], cmd: "", locked: a.locked === true }
+    if (!Array.isArray(entry.unbind)) entry.unbind = []
+    if (!Array.isArray(entry.bind)) entry.bind = []
     if (st[id] === undefined)
         for (var j = 0; j < row.combos.length; j++) addUnbind(entry.unbind, row.combos[j], false)
     if (a.global !== undefined) entry.global = a.global
@@ -321,6 +394,12 @@ function edit(state, rowList, id, combo, taken) {
     }
     entry.bind = combo ? [{ mods: combo.mods, key: combo.key }] : []
 
+    // Custom actions stay in state even when unbound (deleted only via deleteCustom).
+    if (a.custom === true) {
+        st[id] = entry
+        return st
+    }
+
     // Back where the user's config had it: nothing left to save.
     if (entry.unbind.length === entry.bind.length && entry.unbind.every(function (u) {
             return !u.took && entry.bind.some(function (b) { return b.mods === u.mods && b.key === u.key })
@@ -331,14 +410,78 @@ function edit(state, rowList, id, combo, taken) {
     return st
 }
 
+function saveCustom(state, id, spec, terminalApp) {
+    var st = clone(state)
+    var name = String(spec && spec.name !== undefined ? spec.name : "").trim()
+    var rawCmd = String(spec && spec.rawCmd !== undefined ? spec.rawCmd : "").trim()
+    if (name === "" || rawCmd === "")
+        return { state: st, id: "" }
+    var terminal = spec.terminal === true
+    var locked = spec.locked === true
+    var cmd = buildCustomCmd(rawCmd, terminal, terminalApp)
+
+    var targetId = String(id || "")
+    if (targetId === "" || !isCustomEntry(st[targetId])) {
+        var n = 1
+        while (st["custom_" + n] !== undefined) n++
+        targetId = "custom_" + n
+    }
+    var prev = isCustomEntry(st[targetId]) ? st[targetId] : null
+    st[targetId] = {
+        custom: true,
+        name: name,
+        rawCmd: rawCmd,
+        terminal: terminal,
+        cmd: cmd,
+        locked: locked,
+        unbind: prev && Array.isArray(prev.unbind) ? prev.unbind : [],
+        bind: prev && Array.isArray(prev.bind) ? prev.bind : []
+    }
+    return { state: st, id: targetId }
+}
+
+function deleteCustom(state, id) {
+    var st = clone(state)
+    if (isCustomEntry(st[id]))
+        delete st[id]
+    return st
+}
+
 function reset(state, id) {
     var st = clone(state)
     delete st[id]
     return st
 }
 
+// Resets all built-in action overrides while preserving user Custom Actions.
+function resetBuiltins(state) {
+    var st = clone(state)
+    var ids = Object.keys(st)
+    for (var i = 0; i < ids.length; i++) {
+        if (!isCustomEntry(st[ids[i]]))
+            delete st[ids[i]]
+    }
+    return st
+}
+
 function changedCount(state) {
-    return Object.keys(state || {}).length
+    var st = state || {}
+    var n = 0
+    var ids = Object.keys(st)
+    for (var i = 0; i < ids.length; i++) {
+        if (!isCustomEntry(st[ids[i]])) n++
+    }
+    return n
+}
+
+function customCount(state) {
+    var st = state || {}
+    var n = 0
+    var ids = Object.keys(st)
+    for (var i = 0; i < ids.length; i++) {
+        if (isCustomEntry(st[ids[i]])) n++
+    }
+    return n
 }
 
 // ===== writing =====
@@ -396,7 +539,7 @@ function savedOps(state) {
             ops.push({ op: "unbind", combo: state[ids[i]].unbind[j] })
     for (var k = 0; k < ids.length; k++) {
         var e = state[ids[k]]
-        var a = action(ids[k])
+        var a = action(ids[k], state)
         if (!a) continue
         for (var m = 0; m < e.bind.length; m++)
             ops.push({ op: "bind", combo: e.bind[m], desc: description(a), cmd: e.cmd, locked: e.locked, global: e.global })
@@ -406,7 +549,7 @@ function savedOps(state) {
 
 // mode: "lua" or "conf". An empty state writes no block at all.
 function block(state, mode) {
-    if (changedCount(state) === 0) return ""
+    if (Object.keys(state || {}).length === 0) return ""
     var c = mode === "lua" ? "-- " : "# "
     var line = mode === "lua" ? luaLine : confLine
     var out = [c + BEGIN + "  (the keybinds panel writes this part; change keys there)",

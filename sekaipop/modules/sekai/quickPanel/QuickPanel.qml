@@ -1160,8 +1160,16 @@ Scope {
         function close(): void {
             root.close()
         }
-      function keepAwake(): void {
+        function keepAwake(): void {
             root.source.toggleKeepAwake()
+        }
+
+        function nightLight(): void {
+            root.source.toggleNightLight()
+        }
+
+        function dnd(): void {
+            root.source.toggleNotifications()
         }
     }
 

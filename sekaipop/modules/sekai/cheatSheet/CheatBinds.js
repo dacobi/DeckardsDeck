@@ -49,6 +49,7 @@ var CATS = [
     { id: "screen",     title: "Screen",     kind: "sticky",   icon: "desktop_windows" },
     { id: "media",      title: "Media",      kind: "polaroid", icon: "music_note" },
     { id: "apps",       title: "Apps",       kind: "pink",     icon: "apps" },
+    { id: "custom",     title: "Custom",     kind: "mint",     icon: "terminal" },
     { id: "other",      title: "Other",      kind: "mint",     icon: "more_horiz" }
 ];
 

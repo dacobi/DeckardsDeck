@@ -505,4 +505,18 @@ Singleton {
             root.micTestSourceId = ""
         }
     }
+
+    function cycleOutput() {
+        Quickshell.execDetached(["bash", root.script, "cycle_output"])
+        if (root.anyActive)
+            refreshSoon.restart()
+    }
+
+    IpcHandler {
+        target: "audio"
+
+        function nextOutput(): void {
+            root.cycleOutput()
+        }
+    }
 }

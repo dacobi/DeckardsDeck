@@ -65,14 +65,18 @@ var SHORT = {
     cheatsheet: "Cheat", keyboard: "Kbd", eq: "EQ", gamemode: "Game", desktopedit: "Desktop",
     focus: "Focus", wallpaperpicker: "Wall", theme: "Theme", darkmode: "Dark", restart: "Restart",
     welcome: "Tour", wallpaperrandom: "Random", clock: "Clock", visualizer: "Viz",
-    weathercard: "Weather", discord: "Discord", presets: "Presets", snip: "Snip", snipfile: "To file",
+    weathercard: "Weather", discord: "Discord", presets: "Presets", bar: "Bar",
+    launcherbar: "Launch", dock: "Dock", keepawake: "Awake", nightlight: "Night", dnd: "DND",
+    workspacemode: "WS Mode", snip: "Snip", snipfile: "To file",
     ocr: "OCR", lens: "Lens", record: "Rec", recordsound: "Rec +", clipboard: "Clip", emoji: "Emoji",
-    mute: "Mute", mic: "Mic", lock: "Lock", keybinds: "Keys"
+    kbcycle: "Lang", mute: "Mute", mic: "Mic", eqtoggle: "EQ On", nextsink: "Audio",
+    lock: "Lock", screensaver: "Matrix", switchuser: "User", keybinds: "Keys"
 }
 
 // The five workspace colours of the shell, then neutral for anything else.
 var COLORS = {
     Shell: "#FF9ECB", Utilities: "#FFB27A", Media: "#9FE3FF", Session: "#FF9A9A",
+    Custom: "#98F5C8",
     Windows: "#FFE066", Workspaces: "#B39DDB", Apps: "#A5E6A5", Screen: "#D6EC9A"
 }
 var OTHER = "#DADCEB"

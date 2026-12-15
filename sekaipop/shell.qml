@@ -40,6 +40,7 @@ ShellRoot {
     Component.onCompleted: {
         void WorkspaceSyncService.mode
         void DisplayService.mainName
+        void AudioService.defaultSink
     }
 
     // The Wayland background itself — one per screen, owning
@@ -808,6 +809,10 @@ ShellRoot {
     //                                   | files        (open / close the Files folder stack)
     IpcHandler {
         target: "dock"
+
+        function toggle(): void {
+            SettingsService.toggle("dock.visible")
+        }
 
         // Pull the dock up for a moment (it hides again on its own).
         function peek(): void {
