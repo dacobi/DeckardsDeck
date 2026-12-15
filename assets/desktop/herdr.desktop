@@ -5,7 +5,7 @@ Name=herdr
 GenericName=AI Agent Workspace Manager
 Comment=Terminal workspace manager for AI coding agents
 TryExec=herdr
-Exec=kitty --app-id=herdr herdr
+Exec=env -u HERDR_ENV -u HERDR_PANE_ID -u HERDR_TAB_ID -u HERDR_WORKSPACE_ID -u HERDR_SOCKET_PATH -u HERDR_BIN_PATH -u HERDR_STARTUP_CWD -u TERM_PROGRAM -u TERM_PROGRAM_VERSION kitty --app-id=herdr herdr
 Icon=herdr
 Terminal=false
 Categories=System;TerminalEmulator;

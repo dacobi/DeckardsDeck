@@ -1,0 +1,6 @@
+#!/bin/sh
+# Launch herdr inside a dedicated Kitty window with Wayland app_id "herdr",
+# clearing any inherited herdr variables so nested-session checks never abort
+# the launch (used by hyprflow restore via [apps.herdr] binary = "herdr-gui").
+unset HERDR_ENV HERDR_PANE_ID HERDR_TAB_ID HERDR_WORKSPACE_ID HERDR_SOCKET_PATH HERDR_BIN_PATH HERDR_STARTUP_CWD TERM_PROGRAM TERM_PROGRAM_VERSION
+exec kitty --app-id=herdr herdr "$@"

@@ -30,4 +30,9 @@ while running && [ "$i" -lt 50 ]; do
 done
 running && { echo "the old shell didn't stop" >&2; exit 1; }
 
+# Drop terminal multiplexer / host-terminal session variables so restarting the
+# shell from inside herdr, tmux, or screen never leaks them into apps launched
+# from the dock or launcher (e.g. triggering herdr's nested-session guard).
+unset HERDR_ENV HERDR_PANE_ID HERDR_TAB_ID HERDR_WORKSPACE_ID HERDR_SOCKET_PATH HERDR_BIN_PATH HERDR_STARTUP_CWD TERM_PROGRAM TERM_PROGRAM_VERSION TMUX TMUX_PANE STY
+
 exec qs -p "$dir" -n -d >/dev/null 2>&1

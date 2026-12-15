@@ -22,6 +22,12 @@ shift
 HYPRCTL="${HYPRCTL_BIN:-hyprctl}"
 NOTIFY="${NOTIFY_BIN:-notify-send}"
 
+# Ensure ~/.local/bin is on PATH so hyprflow finds user-local wrappers like herdr-gui.
+case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) PATH="$HOME/.local/bin:$PATH"; export PATH ;;
+esac
+
 notify() {
     local icon=$1 title=$2 body=${3:-}
     if command -v "$NOTIFY" >/dev/null 2>&1; then

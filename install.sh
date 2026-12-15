@@ -294,13 +294,30 @@ else
     fi
 
     if [ "$want_herdr_desktop" = 1 ] && [ -f "$HERDR_ASSETS/herdr.desktop" ]; then
+        HF_CFG="$CFG/hyprflow/config.toml"
         if [ "$DRY" = 1 ]; then
             info "would install herdr.desktop -> $USER_DATA_DIR/applications/herdr.desktop"
+            info "would install herdr-gui -> $HOME/.local/bin/herdr-gui"
+            info "would ensure [apps.herdr] binary = \"herdr-gui\" in $HF_CFG"
             info "would install herdr icons -> $USER_DATA_DIR/icons/hicolor/{scalable,256x256}/apps/"
         else
             install -Dm644 "$HERDR_ASSETS/herdr.desktop" "$USER_DATA_DIR/applications/herdr.desktop" \
                 && ok "installed $USER_DATA_DIR/applications/herdr.desktop" \
                 || warn "could not install herdr.desktop"
+            if [ -f "$HERDR_ASSETS/herdr-gui" ]; then
+                install -Dm755 "$HERDR_ASSETS/herdr-gui" "$HOME/.local/bin/herdr-gui" \
+                    && ok "installed $HOME/.local/bin/herdr-gui" \
+                    || warn "could not install herdr-gui"
+            fi
+            if ! grep -qsE '^[[:space:]]*\[apps\.herdr\]' "$HF_CFG" 2>/dev/null; then
+                mkdir -p "$(dirname "$HF_CFG")"
+                if [ -s "$HF_CFG" ]; then
+                    printf '\n[apps.herdr]\nbinary = "herdr-gui"\n' >> "$HF_CFG"
+                else
+                    printf '[apps.herdr]\nbinary = "herdr-gui"\n' > "$HF_CFG"
+                fi
+                ok "configured [apps.herdr] -> herdr-gui in $HF_CFG"
+            fi
             if [ -f "$HERDR_ASSETS/icons/herdr.svg" ]; then
                 install -Dm644 "$HERDR_ASSETS/icons/herdr.svg" "$USER_DATA_DIR/icons/hicolor/scalable/apps/herdr.svg" || true
             fi
@@ -640,7 +657,10 @@ if [ "$DRY" = 0 ] && [ "$HYPR" = full ] && hypr_running; then
         if [ "$REPLACED" = 1 ] && shell_running; then
             restart_shell
         elif ! pgrep -u "$(id -u)" -x qs >/dev/null && ! pgrep -u "$(id -u)" -x quickshell >/dev/null; then
-            setsid -f qs -c sekaipop >/dev/null 2>&1 && ok "shell started"
+            (
+                unset HERDR_ENV HERDR_PANE_ID HERDR_TAB_ID HERDR_WORKSPACE_ID HERDR_SOCKET_PATH HERDR_BIN_PATH HERDR_STARTUP_CWD TERM_PROGRAM TERM_PROGRAM_VERSION TMUX TMUX_PANE STY
+                setsid -f qs -c sekaipop >/dev/null 2>&1
+            ) && ok "shell started"
         fi
         if have hypridle && ! pgrep -u "$(id -u)" -x hypridle >/dev/null 2>&1; then
             setsid -f hypridle >/dev/null 2>&1 </dev/null
