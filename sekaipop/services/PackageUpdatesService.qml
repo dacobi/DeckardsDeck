@@ -162,12 +162,16 @@ Singleton {
         + "echo; printf 'Press Enter to close '; read _"
 
     function terminalCommand() {
-        const t = SettingsService.get("updates.terminal")
+        const t = DefaultAppsService.effectiveTerminal || SettingsService.get("updates.terminal") || "kitty"
         if (t === "foot")
             return ["foot", "sh", "-c", root.updateScript]
-        if (t === "alacritty")
-            return ["alacritty", "-e", "sh", "-c", root.updateScript]
-        return ["kitty", "sh", "-c", root.updateScript]
+        if (t === "wezterm")
+            return ["wezterm", "start", "--", "sh", "-c", root.updateScript]
+        if (t === "gnome-terminal")
+            return ["gnome-terminal", "--", "sh", "-c", root.updateScript]
+        if (t === "kitty")
+            return ["kitty", "sh", "-c", root.updateScript]
+        return [t, "-e", "sh", "-c", root.updateScript]
     }
 
     readonly property bool upgrading: upgrader.running

@@ -42,6 +42,7 @@ load("hyprland.lib")
 -- Variables first: env, execs and keybinds all read them.
 load("hyprland.variables")
 load("custom.variables", true)
+load("sekaipop_apps", true)
 
 -- Environment --
 load("hyprland.env")

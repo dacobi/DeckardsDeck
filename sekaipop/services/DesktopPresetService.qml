@@ -183,6 +183,7 @@ Singleton {
     ]
 
     readonly property var keepPrefix: [
+        "apps.",
         "kb.",
         "updates.",
         "idle.",

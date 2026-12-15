@@ -90,7 +90,7 @@ Scope {
         if (entry.kind === "shell") {
             if (entry.command === "")
                 return
-            root.spawn(entry.terminal ? X.terminalArgv(entry.command) : X.backgroundArgv(entry.command), 0.2)
+            root.spawn(entry.terminal ? X.terminalArgv(entry.command, DefaultAppsService.terminal) : X.backgroundArgv(entry.command), 0.2)
             return
         }
         const a = entry.def

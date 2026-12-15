@@ -277,9 +277,10 @@ function backgroundArgv(cmd) {
         "sh", cmd];
 }
 
-function terminalArgv(cmd) {
+function terminalArgv(cmd, preferredTerm) {
+    var pref = String(preferredTerm || "").trim();
     return ["sh", "-c",
-        "t=\"${TERMINAL:-}\"; if [ -z \"$t\" ]; then for c in kitty foot alacritty wezterm ghostty konsole gnome-terminal xterm; do "
+        "t=\"${2:-${TERMINAL:-}}\"; if [ -z \"$t\" ]; then for c in kitty foot alacritty wezterm ghostty konsole gnome-terminal xterm; do "
         + "command -v \"$c\" >/dev/null 2>&1 && t=$c && break; done; fi; "
         + "run='eval \"$1\"; printf \"\\n[exit %s] press Enter to close \" \"$?\"; read _'; "
         + "case \"$t\" in "
@@ -288,7 +289,7 @@ function terminalArgv(cmd) {
         + "gnome-terminal) exec gnome-terminal -- sh -c \"$run\" sh \"$1\";; "
         + "\"\") notify-send -a \"Deckard's Deck\" -i material:terminal 'No terminal found' 'Set $TERMINAL or install kitty / foot / alacritty'; exit 1;; "
         + "*) exec \"$t\" -e sh -c \"$run\" sh \"$1\";; esac",
-        "sh", cmd];
+        "sh", cmd, pref];
 }
 
 // ===== small shared helpers =====

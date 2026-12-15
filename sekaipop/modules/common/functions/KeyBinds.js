@@ -204,7 +204,10 @@ function buildCustomCmd(rawCmd, terminal, terminalApp) {
     if (raw === "") return ""
     if (terminal === true) {
         var term = String(terminalApp || "kitty").trim() || "kitty"
-        return (term === "foot" ? "foot sh -c " : term + " -e sh -c ") + shellQuote(raw)
+        if (term === "foot") return "foot sh -c " + shellQuote(raw)
+        if (term === "wezterm") return "wezterm start -- sh -c " + shellQuote(raw)
+        if (term === "gnome-terminal") return "gnome-terminal -- sh -c " + shellQuote(raw)
+        return term + " -e sh -c " + shellQuote(raw)
     }
     if (/[|&;<>`$~*?()\\]/.test(raw))
         return "sh -c " + shellQuote(raw)

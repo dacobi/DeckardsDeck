@@ -103,6 +103,12 @@ Singleton {
         "panel.typeToSearch": true,
         // Which window opens when you pick the avatar or banner: auto (kdialog, else zenity, else yad) | kdialog | zenity (the desktop portal's dialog) | yad.
         "files.chooser": "auto",
+        // Default applications ("" = Automatic: first installed / system XDG default).
+        "apps.terminal": "",
+        "apps.browser": "",
+        "apps.fileManager": "",
+        "apps.codeEditor": "",
+        "apps.textEditor": "",
         "launcher.webSuggestions": true,
         "launcher.clipboard": true,
         // The Apps screen's order with nothing typed: "az" (A to Z) | "used" (most opened

@@ -41,6 +41,7 @@ ShellRoot {
         void WorkspaceSyncService.mode
         void DisplayService.mainName
         void AudioService.defaultSink
+        void DefaultAppsService.loaded
     }
 
     // The Wayland background itself — one per screen, owning

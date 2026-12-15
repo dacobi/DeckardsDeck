@@ -1126,7 +1126,7 @@ Scope {
                                                 text: root.customError !== ""
                                                     ? root.customError
                                                     : (root.customCmd.trim() !== ""
-                                                        ? "Runs: " + KB.buildCustomCmd(root.customCmd, root.customTerminal, String(SettingsService.get("updates.terminal") || "kitty"))
+                                                        ? "Runs: " + KB.buildCustomCmd(root.customCmd, root.customTerminal, DefaultAppsService.effectiveTerminal)
                                                         : "Pipes, ~, scripts, and hyprctl dispatch commands are all supported.")
                                                 color: root.customError !== "" ? root.mt.accentPink : root.mt.pInkSub
                                                 font.family: root.customError !== "" ? root.mt.fontFamily : "monospace"

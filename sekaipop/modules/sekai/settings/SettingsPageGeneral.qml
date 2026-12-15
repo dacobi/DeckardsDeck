@@ -9,6 +9,11 @@ import qs.modules.common
 SettingsPage {
     id: page
 
+    onVisibleChanged: {
+        if (visible)
+            DefaultAppsService.refresh()
+    }
+
     readonly property string lockTextureName: {
         const p = WallpaperService.lockTexturePathFor(page.host ? page.host.screenName : "")
         if (!p)
@@ -84,6 +89,58 @@ SettingsPage {
             detail: page.host && page.host.notificationSource
                 ? (page.host.notificationSource.count === 0 ? "Nothing waiting" : page.host.notificationSource.count + " waiting") : ""
             onActivated: if (page.host && page.host.notificationSource) page.host.notificationSource.clearAll()
+        }
+    }
+
+    SectionCard {
+        title: "Default apps"
+        icon: "apps"
+
+        SettingChoice {
+            label: "Terminal"
+            sublabel: "Super+Enter, Updates badge, $ cmd & terminal custom actions"
+            current: DefaultAppsService.terminal
+            options: DefaultAppsService.optionsFor("terminal")
+            onPicked: id => DefaultAppsService.setApp("terminal", id)
+        }
+
+        SettingChoice {
+            label: "Web browser"
+            sublabel: "Super+W & system web links (xdg-settings)"
+            current: DefaultAppsService.browser
+            options: DefaultAppsService.optionsFor("browser")
+            onPicked: id => DefaultAppsService.setApp("browser", id)
+        }
+
+        SettingChoice {
+            label: "File manager"
+            sublabel: "Super+E & folder links (xdg-mime)"
+            current: DefaultAppsService.fileManager
+            options: DefaultAppsService.optionsFor("fileManager")
+            onPicked: id => DefaultAppsService.setApp("fileManager", id)
+        }
+
+        SettingChoice {
+            label: "Code editor"
+            sublabel: "Super+C"
+            current: DefaultAppsService.codeEditor
+            options: DefaultAppsService.optionsFor("codeEditor")
+            onPicked: id => DefaultAppsService.setApp("codeEditor", id)
+        }
+
+        SettingChoice {
+            label: "Text editor"
+            sublabel: "Super+X"
+            current: DefaultAppsService.textEditor
+            options: DefaultAppsService.optionsFor("textEditor")
+            onPicked: id => DefaultAppsService.setApp("textEditor", id)
+        }
+
+        SettingAction {
+            icon: "refresh"
+            label: "Rescan installed apps"
+            detail: "Checks PATH for newly installed apps"
+            onActivated: DefaultAppsService.refresh()
         }
     }
 

@@ -152,7 +152,7 @@ Singleton {
     }
 
     function saveCustom(id, name, rawCmd, terminal, locked) {
-        const term = String(SettingsService.get("updates.terminal") || "kitty")
+        const term = DefaultAppsService.effectiveTerminal || String(SettingsService.get("updates.terminal") || "kitty")
         const res = KB.saveCustom(root.state, id, {
             name: name,
             rawCmd: rawCmd,
@@ -171,7 +171,7 @@ Singleton {
     }
 
     function testCommand(rawCmd, terminal) {
-        const term = String(SettingsService.get("updates.terminal") || "kitty")
+        const term = DefaultAppsService.effectiveTerminal || String(SettingsService.get("updates.terminal") || "kitty")
         const cmd = KB.buildCustomCmd(rawCmd, terminal === true, term)
         if (cmd === "")
             return
