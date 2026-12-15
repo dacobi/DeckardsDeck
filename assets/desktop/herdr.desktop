@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=herdr
+GenericName=AI Agent Workspace Manager
+Comment=Terminal workspace manager for AI coding agents
+TryExec=herdr
+Exec=kitty --app-id=herdr herdr
+Icon=herdr
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=terminal;workspace;ai;agent;coding;console;
+StartupNotify=true
+StartupWMClass=herdr

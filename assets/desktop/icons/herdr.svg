@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#141b2d"/>
+      <stop offset="100%" stop-color="#090d16"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#00e5ff"/>
+      <stop offset="55%" stop-color="#00ff9d"/>
+      <stop offset="100%" stop-color="#c0268a"/>
+    </linearGradient>
+    <linearGradient id="promptGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#00ff9d"/>
+      <stop offset="100%" stop-color="#00e5ff"/>
+    </linearGradient>
+    <linearGradient id="agentPink" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ff4db8"/>
+      <stop offset="100%" stop-color="#c0268a"/>
+    </linearGradient>
+    <linearGradient id="paneBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1b253b"/>
+      <stop offset="100%" stop-color="#101624"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer rounded squircle -->
+  <rect x="14" y="14" width="228" height="228" rx="46" fill="url(#bg)" stroke="url(#rim)" stroke-width="8"/>
+
+  <!-- Top window bar dots -->
+  <circle cx="52" cy="46" r="6" fill="#ff4db8"/>
+  <circle cx="72" cy="46" r="6" fill="#ffd166"/>
+  <circle cx="92" cy="46" r="6" fill="#00ff9d"/>
+  <!-- Top status pill -->
+  <rect x="164" y="40" width="46" height="12" rx="6" fill="#00e5ff" opacity="0.35"/>
+  <circle cx="173" cy="46" r="3.5" fill="#00e5ff"/>
+
+  <!-- Left main terminal pane -->
+  <rect x="36" y="70" width="106" height="148" rx="16" fill="url(#paneBg)" stroke="#00e5ff" stroke-opacity="0.45" stroke-width="3"/>
+  <!-- Bold >_ prompt inside left pane -->
+  <path d="M58 114 L84 134 L58 154" fill="none" stroke="url(#promptGrad)" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="92" y="148" width="30" height="10" rx="5" fill="#00ff9d"/>
+  <!-- Subtle output lines -->
+  <rect x="56" y="178" width="54" height="7" rx="3.5" fill="#00e5ff" opacity="0.45"/>
+  <rect x="56" y="193" width="38" height="7" rx="3.5" fill="#00ff9d" opacity="0.35"/>
+
+  <!-- Right top agent pane (cyan) -->
+  <rect x="154" y="70" width="66" height="68" rx="14" fill="url(#paneBg)" stroke="#00ff9d" stroke-opacity="0.55" stroke-width="3"/>
+  <circle cx="174" cy="94" r="7" fill="#00ff9d"/>
+  <rect x="188" y="90" width="20" height="8" rx="4" fill="#00e5ff" opacity="0.75"/>
+  <rect x="168" y="112" width="38" height="7" rx="3.5" fill="#00ff9d" opacity="0.45"/>
+
+  <!-- Right bottom agent pane (magenta) -->
+  <rect x="154" y="150" width="66" height="68" rx="14" fill="url(#paneBg)" stroke="#ff4db8" stroke-opacity="0.6" stroke-width="3"/>
+  <circle cx="174" cy="174" r="7" fill="url(#agentPink)"/>
+  <rect x="188" y="170" width="20" height="8" rx="4" fill="#ff4db8" opacity="0.75"/>
+  <rect x="168" y="192" width="38" height="7" rx="3.5" fill="#ff4db8" opacity="0.45"/>
+
+  <!-- Subtle connector spine showing herdr orchestrating the panes -->
+  <line x1="142" y1="104" x2="154" y2="104" stroke="#00ff9d" stroke-width="4" stroke-linecap="round"/>
+  <line x1="142" y1="184" x2="154" y2="184" stroke="#ff4db8" stroke-width="4" stroke-linecap="round"/>
+</svg>

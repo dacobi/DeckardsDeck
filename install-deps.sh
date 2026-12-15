@@ -144,7 +144,7 @@ FEATURES=(
   dconf glib2 adw-gtk-theme xorg-xrdb
   libcanberra sound-theme-freedesktop pacman-contrib
 )
-OPTIONAL=( python-aubio songrec mpvpaper nwg-displays hypridle nodejs pnpm cloudflare-warp-bin )
+OPTIONAL=( python-aubio songrec mpvpaper nwg-displays hypridle nodejs pnpm cloudflare-warp-bin "herdr|herdr-bin" )
 
 WANT=("${CORE[@]}")
 if [ "$CORE_ONLY" = 0 ]; then

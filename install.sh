@@ -26,6 +26,9 @@
 #                       disable = remove 90-deckardsdeck-nvidia.conf (re-enable atomic KMS)
 #   --no-deps           do not install packages / services (only copy files)
 #   --skip-hyprflow     do not download/update the forked hyprflow binary
+#   --herdr MODE        auto    = prompt to install herdr-bin (or install desktop entry if already present)
+#                       install = install herdr-bin (AUR) + per-user herdr.desktop & icon
+#                       skip    = skip herdr and its desktop entry
 #   --with-tests        also copy the developer tests folder
 #   --restore           put back the Hyprland config that was backed up by the last run
 #   -h, --help
@@ -35,7 +38,7 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 
-REPLACED=0; DRY=0; YES=0; RICE=""; HYPR=auto; KITTY=auto; NV_NO_ATOMIC=auto; NODEPS=0; SKIP_HYPRFLOW=0; WITH_TESTS=0; RESTORE=0; RESTORE_KITTY=0; DEPS_ARGS=()
+REPLACED=0; DRY=0; YES=0; RICE=""; HYPR=auto; KITTY=auto; NV_NO_ATOMIC=auto; NODEPS=0; SKIP_HYPRFLOW=0; HERDR=auto; WITH_TESTS=0; RESTORE=0; RESTORE_KITTY=0; DEPS_ARGS=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY=1 ;;
@@ -47,9 +50,10 @@ while [ $# -gt 0 ]; do
         --nvidia-no-atomic) shift; NV_NO_ATOMIC=${1:-}; case "$NV_NO_ATOMIC" in keep|enable|disable) ;; *) echo "--nvidia-no-atomic needs keep|enable|disable" >&2; exit 2 ;; esac ;;
         --no-deps) NODEPS=1 ;;
         --skip-hyprflow) SKIP_HYPRFLOW=1 ;;
+        --herdr) shift; HERDR=${1:-}; case "$HERDR" in auto|install|skip) ;; *) echo "--herdr needs auto|install|skip" >&2; exit 2 ;; esac ;;
         --with-tests) WITH_TESTS=1 ;;
         --restore) RESTORE=1 ;;
-        -h|--help) sed -n '2,33p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
         --) shift; DEPS_ARGS=("$@"); break ;;
         *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
     esac
@@ -242,6 +246,70 @@ else
     [ "$DRY" = 1 ] && HF_FLAGS+=(--dry-run)
     if ! bash "$HYPRFLOW_INSTALLER" "${HF_FLAGS[@]}"; then
         warn "could not install forked hyprflow from GitHub Releases (re-run later with: bash \"$HYPRFLOW_INSTALLER\")"
+    fi
+fi
+
+# ------------------------------------------------------------------ optional herdr
+step "AI agent workspace manager (herdr, optional)"
+HERDR_ASSETS="$HERE/assets/desktop"
+USER_DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
+if [ "$HERDR" = skip ]; then
+    info "skipped (--herdr skip)"
+else
+    want_herdr_pkg=0
+    want_herdr_desktop=0
+    if have herdr; then
+        ok "herdr is already installed ($(command -v herdr))"
+        want_herdr_desktop=1
+    elif [ "$HERDR" = install ]; then
+        want_herdr_pkg=1
+        want_herdr_desktop=1
+    elif [ "$NODEPS" = 0 ] && [ "$YES" = 0 ] && [ "$DRY" = 0 ] && [ -t 0 ]; then
+        info "herdr supervises multiple AI coding agents in one terminal (AUR: herdr-bin)."
+        read -r -p "  ${PK}?${Z} Install herdr-bin and its desktop entry? ${D}[y/N]${Z} " herdr_ans
+        case "$herdr_ans" in
+            y|Y|yes|YES) want_herdr_pkg=1; want_herdr_desktop=1 ;;
+            *) info "skipped herdr (opt in anytime with: ./install.sh --herdr install)" ;;
+        esac
+    else
+        info "herdr not installed (opt in anytime with: ./install.sh --herdr install)"
+    fi
+
+    if [ "$want_herdr_pkg" = 1 ]; then
+        if [ "$NODEPS" = 1 ]; then
+            warn "skipped herdr-bin package install (--no-deps)"
+        else
+            aur_helper=""
+            have yay && aur_helper=yay
+            [ -z "$aur_helper" ] && have paru && aur_helper=paru
+            if [ -n "$aur_helper" ]; then
+                HF_AUR=(-S --needed); [ "$YES" = 1 ] && HF_AUR+=(--noconfirm)
+                if ! run "$aur_helper" "${HF_AUR[@]}" herdr-bin; then
+                    warn "could not install herdr-bin via $aur_helper"
+                fi
+            else
+                warn "no AUR helper (yay/paru) found; install herdr-bin manually from the AUR"
+            fi
+        fi
+    fi
+
+    if [ "$want_herdr_desktop" = 1 ] && [ -f "$HERDR_ASSETS/herdr.desktop" ]; then
+        if [ "$DRY" = 1 ]; then
+            info "would install herdr.desktop -> $USER_DATA_DIR/applications/herdr.desktop"
+            info "would install herdr icons -> $USER_DATA_DIR/icons/hicolor/{scalable,256x256}/apps/"
+        else
+            install -Dm644 "$HERDR_ASSETS/herdr.desktop" "$USER_DATA_DIR/applications/herdr.desktop" \
+                && ok "installed $USER_DATA_DIR/applications/herdr.desktop" \
+                || warn "could not install herdr.desktop"
+            if [ -f "$HERDR_ASSETS/icons/herdr.svg" ]; then
+                install -Dm644 "$HERDR_ASSETS/icons/herdr.svg" "$USER_DATA_DIR/icons/hicolor/scalable/apps/herdr.svg" || true
+            fi
+            if [ -f "$HERDR_ASSETS/icons/herdr.png" ]; then
+                install -Dm644 "$HERDR_ASSETS/icons/herdr.png" "$USER_DATA_DIR/icons/hicolor/256x256/apps/herdr.png" || true
+            fi
+            have gtk-update-icon-cache && gtk-update-icon-cache -f -t "$USER_DATA_DIR/icons/hicolor" >/dev/null 2>&1 || true
+            have update-desktop-database && update-desktop-database "$USER_DATA_DIR/applications" >/dev/null 2>&1 || true
+        fi
     fi
 fi
 

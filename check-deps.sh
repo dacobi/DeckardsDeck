@@ -343,6 +343,7 @@ else
     record 2 "hyprflow (forked session manager)" 0 "hyprflow" manual "installed by install.sh from github.com/dacobi/hyprflow releases"
 fi
 cmd 3 checkupdates pacman-contrib pac "official update count (Arch only)"
+cmd 3 herdr herdr-bin aur "AI coding agent terminal workspace manager"
 any 3 "AUR helper for the update count (install yay or paru from the AUR)" "" manual yay paru
 cmd 3 nwg-displays nwg-displays pac "extra in Settings > Hyprland > Displays"
 cmd 3 hyprpm hyprland pac "only for the scroll-overview plugin"
