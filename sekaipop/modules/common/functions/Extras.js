@@ -244,7 +244,11 @@ var ACTIONS = [
       argv: ["sh", "-c", "if nmcli radio wifi | grep -q enabled; then nmcli radio wifi off; else nmcli radio wifi on; fi"] },
     { id: "bluetooth", title: "Bluetooth on / off",   sub: "Toggle the Bluetooth adapter",      glyph: "bluetooth",          keys: "bluetooth bt",
       argv: ["sh", "-c", "if bluetoothctl show | grep -q 'Powered: yes'; then bluetoothctl power off; else bluetoothctl power on; fi"] },
-    { id: "clipwipe",  title: "Clear clipboard history", sub: "Delete everything cliphist saved", glyph: "delete_sweep",      keys: "clipboard clear wipe history cliphist", argv: ["cliphist", "wipe"], confirm: true }
+    { id: "clipwipe",  title: "Clear clipboard history", sub: "Delete everything cliphist saved", glyph: "delete_sweep",      keys: "clipboard clear wipe history cliphist", argv: ["cliphist", "wipe"], confirm: true },
+    { id: "savews",         title: "Save workspace",       sub: "Snapshot current workspace with hyprflow",          glyph: "bookmark_add",            keys: "save workspace hyprflow snapshot",              ipc: ["workspaces", "saveWorkspace"] },
+    { id: "restorews",      title: "Restore workspace",    sub: "Restore saved workspace layout with hyprflow",      glyph: "history",                 keys: "restore workspace hyprflow reopen",             ipc: ["workspaces", "restoreWorkspace"] },
+    { id: "savesession",    title: "Save full session",    sub: "Save all workspaces with hyprflow",                 glyph: "save",                    keys: "save session all workspaces hyprflow",          ipc: ["workspaces", "saveSession"] },
+    { id: "restoresession", title: "Restore full session", sub: "Restore all saved workspaces with hyprflow",        glyph: "settings_backup_restore", keys: "restore session all workspaces hyprflow",       ipc: ["workspaces", "restoreSession"] }
 ];
 
 // Actions matching the box, best first. Needs two letters so a lone "l"

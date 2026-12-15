@@ -184,7 +184,11 @@ var ACTIONS = [
     { id: "lock", group: "Session", name: "Lock screen", call: "lock lock",
       cmd: QS + "lock lock || loginctl lock-session" },
     { id: "screensaver", group: "Session", name: "Start Matrix screensaver", call: "screensaver start", bare: true },
-    { id: "switchuser", group: "Session", name: "Switch user (GDM)", call: "lock switchUser", bare: true }
+    { id: "switchuser", group: "Session", name: "Switch user (GDM)", call: "lock switchUser", bare: true },
+    { id: "savews", group: "Session", name: "Save workspace", call: "workspaces saveWorkspace", bare: true },
+    { id: "restorews", group: "Session", name: "Restore workspace", call: "workspaces restoreWorkspace", bare: true },
+    { id: "savesession", group: "Session", name: "Save full session", call: "workspaces saveSession", bare: true },
+    { id: "restoresession", group: "Session", name: "Restore full session", call: "workspaces restoreSession", bare: true }
 ]
 var GROUPS = ["Shell", "Utilities", "Media", "Session", "Custom"]
 

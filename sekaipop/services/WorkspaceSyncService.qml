@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 import qs.services
+import qs.modules.common
 
 // Manages multi-monitor workspace behavior across four modes:
 //   - "default"  : Hyprland's standard shared workspace pool (1..N).
@@ -52,6 +53,7 @@ Singleton {
     }
 
     readonly property bool usingLua: Hyprland.usingLua !== false
+    readonly property string sessionScript: Directories.script("hyprland/workspace-session.sh")
 
     property bool _syncing: false
     property string _lastMode: "default"
@@ -729,6 +731,72 @@ Singleton {
         root.requestWorkspace(null, mon, next)
     }
 
+    // Resolves the physical workspace IDs and friendly label for hyprflow
+    // save/restore according to the active workspace mode:
+    //   - combined / partial (on combined monitor): all combined monitor slices i*10+k
+    //   - separate / partial (on excluded monitor) / default: empty ids list so
+    //     workspace-session.sh reads the exact active workspace from `hyprctl activeworkspace -j`
+    function workspaceSessionTarget() {
+        const mon = Hyprland.focusedMonitor
+        const monName = mon?.name || root.lastFocusedMonitorName || ""
+        const mons = root.sortedMonitors()
+
+        if ((root.mode === "combined" || (root.mode === "partial" && root.isMonitorCombined(mon || monName)))
+                && mons.length > 1) {
+            const k = root.activeWorkspaceFor(mon)
+            const ids = []
+            for (let i = 0; i < mons.length; i++) {
+                if (root.isMonitorCombined(mons[i]))
+                    ids.push(String(i * 10 + k))
+            }
+            if (ids.length > 0)
+                return { label: "Workspace " + k + " (combined)", ids: ids }
+        }
+
+        if (root.usesSlices && monName !== "") {
+            const logical = root.activeWorkspaceFor(mon)
+            return { label: "Workspace " + logical + " (" + monName + ")", ids: [] }
+        }
+
+        return { label: "", ids: [] }
+    }
+
+    function runWorkspaceSession(subcmd) {
+        if (NiriWorkspaces.running)
+            return
+        const target = root.workspaceSessionTarget()
+        const argv = ["bash", root.sessionScript, subcmd]
+        if (target.label !== "") {
+            argv.push("--label")
+            argv.push(target.label)
+        }
+        for (let i = 0; i < target.ids.length; i++)
+            argv.push(target.ids[i])
+        Quickshell.execDetached(argv)
+    }
+
+    function saveWorkspace() {
+        root.runWorkspaceSession("save-workspace")
+    }
+
+    function restoreWorkspace() {
+        root.runWorkspaceSession("restore-workspace")
+    }
+
+    function saveSession(name) {
+        if (NiriWorkspaces.running)
+            return
+        const s = String(name || "latest").trim() || "latest"
+        Quickshell.execDetached(["bash", root.sessionScript, "save-session", s])
+    }
+
+    function restoreSession(name) {
+        if (NiriWorkspaces.running)
+            return
+        const s = String(name || "latest").trim() || "latest"
+        Quickshell.execDetached(["bash", root.sessionScript, "restore-session", s])
+    }
+
     Component.onCompleted: {
         if (SettingsService.loaded) {
             root._lastMode = root.mode
@@ -894,6 +962,22 @@ Singleton {
             const order = ["default", "combined", "separate", "partial"]
             const idx = order.indexOf(root.mode)
             root.setMode(order[(idx + 1) % order.length])
+        }
+
+        function saveWorkspace(): void {
+            root.saveWorkspace()
+        }
+
+        function restoreWorkspace(): void {
+            root.restoreWorkspace()
+        }
+
+        function saveSession(): void {
+            root.saveSession("latest")
+        }
+
+        function restoreSession(): void {
+            root.restoreSession("latest")
         }
     }
 }

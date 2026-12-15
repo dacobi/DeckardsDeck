@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+# Saves and restores Hyprland workspaces and full sessions via forked hyprflow.
+# Prefers ~/.local/bin/hyprflow (installed by install-hyprflow.sh) over $PATH.
+#
+# Usage:
+#   workspace-session.sh save-workspace    [--label <text>] [ws_id ...]
+#   workspace-session.sh restore-workspace [--label <text>] [ws_id ...]
+#   workspace-session.sh save-session      [name]
+#   workspace-session.sh restore-session   [name]
+#
+# Environment overrides (used by automated tests):
+#   HYPRFLOW_BIN   explicit path to hyprflow binary
+#   HYPRCTL_BIN    explicit path to hyprctl binary
+#   NOTIFY_BIN     explicit path to notify-send binary
+
+set -u
+
+ACTION="${1:-}"
+[ -n "$ACTION" ] || { echo "usage: $0 save-workspace|restore-workspace|save-session|restore-session [...]" >&2; exit 2; }
+shift
+
+HYPRCTL="${HYPRCTL_BIN:-hyprctl}"
+NOTIFY="${NOTIFY_BIN:-notify-send}"
+
+notify() {
+    local icon=$1 title=$2 body=${3:-}
+    if command -v "$NOTIFY" >/dev/null 2>&1; then
+        "$NOTIFY" -a "Deckard's Deck" -r 94831 -t 2800 -i "$icon" "$title" "$body" >/dev/null 2>&1 || true
+    fi
+}
+
+find_hyprflow() {
+    if [ -n "${HYPRFLOW_BIN:-}" ] && [ -x "$HYPRFLOW_BIN" ]; then
+        printf '%s' "$HYPRFLOW_BIN"
+        return 0
+    fi
+    if [ -x "$HOME/.local/bin/hyprflow" ]; then
+        printf '%s' "$HOME/.local/bin/hyprflow"
+        return 0
+    fi
+    command -v hyprflow 2>/dev/null || return 1
+}
+
+active_workspace_id() {
+    local json id=""
+    json=$("$HYPRCTL" activeworkspace -j 2>/dev/null || true)
+    [ -n "$json" ] || return 1
+    if command -v jq >/dev/null 2>&1; then
+        id=$(printf '%s' "$json" | jq -r '.id // empty' 2>/dev/null || true)
+    elif command -v python3 >/dev/null 2>&1; then
+        id=$(printf '%s' "$json" | python3 -c 'import sys, json; d = json.load(sys.stdin); print(d.get("id", ""))' 2>/dev/null || true)
+    fi
+    case "$id" in
+        ''|*[!0-9-]*) return 1 ;;
+    esac
+    printf '%s' "$id"
+}
+
+HYPRFLOW=$(find_hyprflow || true)
+if [ -z "$HYPRFLOW" ]; then
+    msg="hyprflow not found in ~/.local/bin or PATH. Run install-hyprflow.sh to install it."
+    notify "material:error" "hyprflow not installed" "$msg"
+    echo "$msg" >&2
+    exit 1
+fi
+
+require_fork_workspace() {
+    if ! "$HYPRFLOW" save --help 2>&1 | grep -q -- '--workspace'; then
+        local msg="Found $HYPRFLOW, but it does not support --workspace. Re-run install-hyprflow.sh to install the Deckard's Deck fork."
+        notify "material:error" "Forked hyprflow required" "$msg"
+        echo "$msg" >&2
+        exit 1
+    fi
+}
+
+parse_ws_args() {
+    LABEL=""
+    WS_IDS=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --label)
+                shift
+                LABEL="${1:-}"
+                ;;
+            *)
+                case "$1" in
+                    ''|*[!0-9-]*) ;;
+                    *) WS_IDS+=("$1") ;;
+                esac
+                ;;
+        esac
+        shift
+    done
+    if [ "${#WS_IDS[@]}" -eq 0 ]; then
+        local cur
+        if ! cur=$(active_workspace_id); then
+            notify "material:error" "Workspace action failed" "Could not read active workspace ID from hyprctl."
+            echo "could not read active workspace ID from hyprctl" >&2
+            exit 1
+        fi
+        WS_IDS=("$cur")
+    fi
+    if [ -z "$LABEL" ]; then
+        if [ "${#WS_IDS[@]}" -eq 1 ]; then
+            LABEL="Workspace ${WS_IDS[0]}"
+        else
+            LABEL="Workspaces ${WS_IDS[*]}"
+        fi
+    fi
+}
+
+case "$ACTION" in
+    save-workspace)
+        require_fork_workspace
+        parse_ws_args "$@"
+        saved=()
+        failed=0
+        last_err=""
+        for id in "${WS_IDS[@]}"; do
+            sname="ws-${id}"
+            if out=$("$HYPRFLOW" save -w "$id" --force "$sname" 2>&1); then
+                saved+=("$sname")
+            else
+                failed=$((failed + 1))
+                last_err="$out"
+            fi
+        done
+        if [ "$failed" -eq 0 ]; then
+            if [ "${#saved[@]}" -eq 1 ]; then
+                notify "material:bookmark_added" "$LABEL saved" "Snapshot stored as ${saved[0]}"
+            else
+                notify "material:bookmark_added" "$LABEL saved" "Saved ${#saved[@]} monitor slices (${saved[*]})"
+            fi
+            exit 0
+        fi
+        notify "material:error" "Failed to save $LABEL" "$(printf '%s' "$last_err" | head -c 240)"
+        echo "$last_err" >&2
+        exit 1
+        ;;
+
+    restore-workspace)
+        require_fork_workspace
+        parse_ws_args "$@"
+        restored=()
+        missing=0
+        failed=0
+        last_err=""
+        for id in "${WS_IDS[@]}"; do
+            sname="ws-${id}"
+            if out=$("$HYPRFLOW" restore "$sname" 2>&1); then
+                restored+=("$sname")
+            else
+                case "$out" in
+                    *"not found"*|*"No such"*|*"does not exist"*)
+                        missing=$((missing + 1))
+                        ;;
+                    *)
+                        failed=$((failed + 1))
+                        last_err="$out"
+                        ;;
+                esac
+            fi
+        done
+        if [ "${#restored[@]}" -gt 0 ] && [ "$failed" -eq 0 ]; then
+            if [ "${#restored[@]}" -eq 1 ]; then
+                notify "material:history" "$LABEL restored" "Restored ${restored[0]}"
+            else
+                notify "material:history" "$LABEL restored" "Restored ${#restored[@]} monitor slices (${restored[*]})"
+            fi
+            exit 0
+        elif [ "$failed" -eq 0 ] && [ "$missing" -gt 0 ]; then
+            notify "material:info" "No saved snapshot for $LABEL" "Save it first with Save workspace."
+            echo "no saved snapshot for $LABEL" >&2
+            exit 1
+        fi
+        notify "material:error" "Failed to restore $LABEL" "$(printf '%s' "$last_err" | head -c 240)"
+        echo "$last_err" >&2
+        exit 1
+        ;;
+
+    save-session)
+        name="${1:-latest}"
+        if out=$("$HYPRFLOW" save --force "$name" 2>&1); then
+            notify "material:save" "Full session saved" "Saved all workspaces as '$name'"
+            exit 0
+        fi
+        notify "material:error" "Failed to save session" "$(printf '%s' "$out" | head -c 240)"
+        echo "$out" >&2
+        exit 1
+        ;;
+
+    restore-session)
+        name="${1:-latest}"
+        if out=$("$HYPRFLOW" restore "$name" 2>&1); then
+            notify "material:settings_backup_restore" "Full session restored" "Restored session '$name'"
+            exit 0
+        fi
+        case "$out" in
+            *"not found"*|*"No such"*|*"does not exist"*)
+                notify "material:info" "No saved session '$name'" "Save a full session first."
+                ;;
+            *)
+                notify "material:error" "Failed to restore session" "$(printf '%s' "$out" | head -c 240)"
+                ;;
+        esac
+        echo "$out" >&2
+        exit 1
+        ;;
+
+    *)
+        echo "unknown action: $ACTION (expected save-workspace|restore-workspace|save-session|restore-session)" >&2
+        exit 2
+        ;;
+esac

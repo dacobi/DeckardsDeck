@@ -70,7 +70,9 @@ var SHORT = {
     workspacemode: "WS Mode", snip: "Snip", snipfile: "To file",
     ocr: "OCR", lens: "Lens", record: "Rec", recordsound: "Rec +", clipboard: "Clip", emoji: "Emoji",
     kbcycle: "Lang", mute: "Mute", mic: "Mic", eqtoggle: "EQ On", nextsink: "Audio",
-    lock: "Lock", screensaver: "Matrix", switchuser: "User", keybinds: "Keys"
+    lock: "Lock", screensaver: "Matrix", switchuser: "User",
+    savews: "Save WS", restorews: "Rest WS", savesession: "Save All", restoresession: "Rest All",
+    keybinds: "Keys"
 }
 
 // The five workspace colours of the shell, then neutral for anything else.
