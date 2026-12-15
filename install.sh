@@ -25,6 +25,7 @@
 #                       enable  = write ~/.config/environment.d/90-deckardsdeck-nvidia.conf (AQ_NO_ATOMIC=1)
 #                       disable = remove 90-deckardsdeck-nvidia.conf (re-enable atomic KMS)
 #   --no-deps           do not install packages / services (only copy files)
+#   --skip-hyprflow     do not download/update the forked hyprflow binary
 #   --with-tests        also copy the developer tests folder
 #   --restore           put back the Hyprland config that was backed up by the last run
 #   -h, --help
@@ -34,7 +35,7 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 
-REPLACED=0; DRY=0; YES=0; RICE=""; HYPR=auto; KITTY=auto; NV_NO_ATOMIC=auto; NODEPS=0; WITH_TESTS=0; RESTORE=0; RESTORE_KITTY=0; DEPS_ARGS=()
+REPLACED=0; DRY=0; YES=0; RICE=""; HYPR=auto; KITTY=auto; NV_NO_ATOMIC=auto; NODEPS=0; SKIP_HYPRFLOW=0; WITH_TESTS=0; RESTORE=0; RESTORE_KITTY=0; DEPS_ARGS=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY=1 ;;
@@ -45,9 +46,10 @@ while [ $# -gt 0 ]; do
         --restore-kitty) RESTORE_KITTY=1 ;;
         --nvidia-no-atomic) shift; NV_NO_ATOMIC=${1:-}; case "$NV_NO_ATOMIC" in keep|enable|disable) ;; *) echo "--nvidia-no-atomic needs keep|enable|disable" >&2; exit 2 ;; esac ;;
         --no-deps) NODEPS=1 ;;
+        --skip-hyprflow) SKIP_HYPRFLOW=1 ;;
         --with-tests) WITH_TESTS=1 ;;
         --restore) RESTORE=1 ;;
-        -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,33p' "$0"; exit 0 ;;
         --) shift; DEPS_ARGS=("$@"); break ;;
         *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
     esac
@@ -224,6 +226,23 @@ if [ "$NODEPS" = 0 ]; then
     fi
 else
     step "1. Dependencies"; info "skipped (--no-deps)"
+fi
+
+# ------------------------------------------------------------------ forked hyprflow
+step "Session manager (hyprflow)"
+HYPRFLOW_INSTALLER="$HERE/sekaipop/scripts/system/install-hyprflow.sh"
+if [ "$NODEPS" = 1 ]; then
+    info "skipped (--no-deps)"
+elif [ "$SKIP_HYPRFLOW" = 1 ]; then
+    info "skipped (--skip-hyprflow)"
+elif [ ! -f "$HYPRFLOW_INSTALLER" ]; then
+    warn "install-hyprflow.sh is missing; skipped forked hyprflow install"
+else
+    HF_FLAGS=()
+    [ "$DRY" = 1 ] && HF_FLAGS+=(--dry-run)
+    if ! bash "$HYPRFLOW_INSTALLER" "${HF_FLAGS[@]}"; then
+        warn "could not install forked hyprflow from GitHub Releases (re-run later with: bash \"$HYPRFLOW_INSTALLER\")"
+    fi
 fi
 
 # ------------------------------------------------------------------ 2. the rice

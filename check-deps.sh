@@ -332,6 +332,16 @@ cmd 3 mpvpaper mpvpaper aur "video wallpaper via mpv (built-in player is the fal
 # --------------------------------------------------------------------------
 section "Updates badge, displays, extras"
 # --------------------------------------------------------------------------
+HF_BIN=""
+[ -x "$HOME/.local/bin/hyprflow" ] && HF_BIN="$HOME/.local/bin/hyprflow"
+[ -z "$HF_BIN" ] && HF_BIN=$(command -v hyprflow 2>/dev/null || true)
+if [ -n "$HF_BIN" ] && "$HF_BIN" save --help 2>&1 | grep -q -- '--workspace'; then
+    record 2 "hyprflow (forked session manager: $HF_BIN)" 1 "" manual
+elif [ -n "$HF_BIN" ]; then
+    record 2 "hyprflow (found $HF_BIN, missing --workspace fork support)" 0 "hyprflow" manual "install forked release: bash sekaipop/scripts/system/install-hyprflow.sh"
+else
+    record 2 "hyprflow (forked session manager)" 0 "hyprflow" manual "installed by install.sh from github.com/dacobi/hyprflow releases"
+fi
 cmd 3 checkupdates pacman-contrib pac "official update count (Arch only)"
 any 3 "AUR helper for the update count (install yay or paru from the AUR)" "" manual yay paru
 cmd 3 nwg-displays nwg-displays pac "extra in Settings > Hyprland > Displays"

@@ -1,5 +1,15 @@
 local home_dir = os.getenv("HOME")
 
+-- User-local binaries (~/.local/bin) first so forked tools like hyprflow
+-- take precedence over system /usr/bin installs.
+if home_dir and home_dir ~= "" then
+    local local_bin = home_dir .. "/.local/bin"
+    local current_path = os.getenv("PATH") or "/usr/local/bin:/usr/bin"
+    if current_path:sub(1, #local_bin + 1) ~= local_bin .. ":" and current_path ~= local_bin then
+        hl.env("PATH", local_bin .. ":" .. current_path)
+    end
+end
+
 -- Wayland
 hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto")
 
