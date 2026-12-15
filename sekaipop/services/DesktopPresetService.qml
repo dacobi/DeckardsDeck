@@ -178,6 +178,7 @@ Singleton {
         "wallpaper.mpvpaper",
         "wallpaper.videoPause",
         "wallpaper.videoResume",
+        "displays.main",
         "workspaces.excludedMonitors"
     ]
 

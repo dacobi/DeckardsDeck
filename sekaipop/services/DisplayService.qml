@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import qs.modules.common
 import "../modules/common/functions/DisplayMath.js" as DM
 
@@ -44,6 +45,49 @@ Singleton {
     readonly property var enabledNames: root.draft.filter(d => d.on).map(d => d.name)
 
     readonly property string script: Directories.script("hyprland/displays.sh")
+    readonly property bool usingLua: Hyprland.usingLua !== false
+    property bool _startupPrimaryDone: false
+
+    function savedMain() {
+        if (typeof SettingsService === "undefined")
+            return ""
+        return String(SettingsService.get("displays.main") || "").trim()
+    }
+
+    function applyPrimary(name, focusMonitor) {
+        const target = String(name || "").trim()
+        if (target === "")
+            return
+        if (typeof primaryRunner !== "undefined")
+            primaryRunner.exec(["sh", root.script, "primary", target])
+        if (focusMonitor === true && typeof Hyprland !== "undefined") {
+            const mons = Hyprland.monitors?.values ? Array.from(Hyprland.monitors.values) : []
+            if (mons.some(m => m && m.name === target)) {
+                Hyprland.dispatch(root.usingLua
+                    ? "hl.dsp.focus({ monitor = \"" + target + "\" })"
+                    : "focusmonitor " + target)
+            }
+        }
+    }
+
+    function applyStartupPrimary() {
+        if (typeof SettingsService === "undefined" || !SettingsService.loaded || root._startupPrimaryDone)
+            return
+        const saved = root.savedMain()
+        if (saved === "") {
+            root._startupPrimaryDone = true
+            return
+        }
+        const mons = Hyprland.monitors?.values ? Array.from(Hyprland.monitors.values) : []
+        if (mons.length === 0)
+            return
+        root._startupPrimaryDone = true
+        if (mons.some(m => m && m.name === saved)) {
+            if (root.mainName === "")
+                root.mainName = saved
+            root.applyPrimary(saved, true)
+        }
+    }
 
     // ===== reading =====
     function refresh() {
@@ -86,7 +130,10 @@ Singleton {
     // While the card is on screen something keeps it fresh (see SettingsPageHyprland).
     function resetDraft() {
         const L = root.live
-        const main = L.find(m => m.on && m.x === 0 && m.y === 0) || L.find(m => m.on)
+        const saved = root.savedMain()
+        const main = (saved !== "" ? L.find(m => m.on && m.name === saved) : null)
+            || L.find(m => m.on && m.x === 0 && m.y === 0)
+            || L.find(m => m.on)
         const msz = main ? DM.logicalSize(main.w, main.h, main.scale, main.transform) : { w: 0, h: 0 }
         // An off screen has no place yet: it goes to the right of the screens that are on.
         let edge = 0
@@ -204,10 +251,15 @@ Singleton {
     }
 
     function setMain(name) {
-        if (root.mainName === name)
+        if (!name || root.mainName === name)
+            return
+        const target = root.item(name)
+        if (target && !target.on)
             return
         root.mainName = name
-        root.dirty = true
+        if (typeof SettingsService !== "undefined")
+            SettingsService.set("displays.main", name)
+        root.applyPrimary(name, false)
         root.settle()
     }
 
@@ -354,6 +406,8 @@ Singleton {
         root.confirming = false
         root.dirty = false
         runner.exec(["sh", root.script, "save"].concat(root.draftSpecs()))
+        if (root.mainName !== "")
+            root.applyPrimary(root.mainName, false)
         readAgain.restart()
     }
 
@@ -377,6 +431,30 @@ Singleton {
 
     Process {
         id: runner
+    }
+
+    Process {
+        id: primaryRunner
+    }
+
+    Component.onCompleted: root.applyStartupPrimary()
+
+    Connections {
+        target: SettingsService
+        function onLoadedChanged() {
+            if (!SettingsService.loaded)
+                return
+            root.applyStartupPrimary()
+            if (root.live.length > 0 && !root.dirty && !root.confirming)
+                root.resetDraft()
+        }
+    }
+
+    Connections {
+        target: Hyprland.monitors
+        function onValuesChanged() {
+            root.applyStartupPrimary()
+        }
     }
 
     Timer {

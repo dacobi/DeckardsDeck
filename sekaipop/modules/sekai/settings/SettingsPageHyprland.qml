@@ -662,7 +662,7 @@ SettingsPage {
         SettingChoice {
             visible: DisplayService.enabledCount > 1
             label: "Main screen"
-            sublabel: "The Placed keys measure from it"
+            sublabel: "Primary monitor (XWayland, login focus, Dock/Launcher default & Placed anchor) · applies immediately"
             current: DisplayService.mainName
             options: DisplayService.enabledNames.map(n => ({ id: n, label: n, icon: "monitor" }))
             onPicked: id => DisplayService.setMain(id)

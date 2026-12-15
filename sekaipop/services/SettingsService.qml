@@ -172,6 +172,7 @@ Singleton {
         "region.previewSeconds": 6,     // how long the preview card stays (not while the pointer is on it)
         // ===== Bar and tray =====
         "bar.workspaceCount": 5,        // how many workspace badges the bar shows, 1-10
+        "displays.main": "",            // primary monitor output name (e.g. "DP-3"): XWayland primary, login focus, Dock/Launcher default & Displays anchor
         "workspaces.combineScreens": false, // legacy boolean (kept synced with workspaces.mode === "combined")
         "workspaces.mode": "",          // "" = legacy fallback | "default" (shared pool) | "combined" | "separate" | "partial"
         "workspaces.excludedMonitors": "", // comma-separated monitor names excluded from combined group in "partial" mode

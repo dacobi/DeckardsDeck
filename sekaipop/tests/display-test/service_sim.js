@@ -21,17 +21,24 @@ function grab(name) {
 }
 
 const calls = []
+const primaryCalls = []
+const settingsStore = { "displays.main": "" }
+const SettingsService = {
+    get(k) { return settingsStore[k] ?? "" },
+    set(k, v) { settingsStore[k] = v }
+}
 const root = { live: [], draft: [], mainName: "", names: [], dirty: false, confirming: false, previous: [], secondsLeft: 0, confirmSeconds: 15,
     get enabledCount() { return this.draft.filter(d => d.on).length } }
 const runner = { exec: c => calls.push(c) }
+const primaryRunner = { exec: c => primaryCalls.push(c) }
 const countdown = { restart() {}, stop() {} }
 const readAgain = { restart() {} }
 root.script = "displays.sh"
-const names = ["resetDraft", "item", "edit", "sizeOf", "rects", "settle", "resized", "setOn", "setMain", "setResolution", "setMode", "setScale", "setTransform", "setPosition", "setPlace", "alignOf", "setAlign", "unlinkedNames", "draftSpecs", "liveSpecs", "apply", "keep", "revert", "discard"]
+const names = ["savedMain", "applyPrimary", "resetDraft", "item", "edit", "sizeOf", "rects", "settle", "resized", "setOn", "setMain", "setResolution", "setMode", "setScale", "setTransform", "setPosition", "setPlace", "alignOf", "setAlign", "unlinkedNames", "draftSpecs", "liveSpecs", "apply", "keep", "revert", "discard"]
 const body = names.map(grab).join("\n")
 // the methods are written as "name(args) {...}", so an object literal takes them as they are
-const methods = new Function("root", "DM", "runner", "countdown", "readAgain",
-    "return {\n" + names.map(n => grab(n)).join(",\n") + "\n}")(root, DM, runner, countdown, readAgain)
+const methods = new Function("root", "DM", "runner", "primaryRunner", "SettingsService", "countdown", "readAgain",
+    "return {\n" + names.map(n => grab(n)).join(",\n") + "\n}")(root, DM, runner, primaryRunner, SettingsService, countdown, readAgain)
 Object.assign(root, methods)
 
 let fails = 0
@@ -109,6 +116,7 @@ eq(root.dirty, false, "clean again")
 
 // ===== free placement =====
 // Fresh state: monitor (1920x1080, main) and the laptop panel on at 1.25 (1536x864), docked right.
+settingsStore["displays.main"] = ""
 root.confirming = false
 root.dirty = false
 root.live = [
@@ -193,6 +201,33 @@ root.setAlign("B", "center")
 eq(root.alignOf(root.item("B")), "center", "portrait screen centered vertically next to main")
 eq([root.item("A").x, root.item("A").y], [0, 420], "main screen shifted down to 420 so portrait top is 0")
 eq([root.item("B").x, root.item("B").y], [1920, 0], "portrait screen at 1920, 0")
+
+// ===== persistent main screen (survives resetDraft / poll / keep even when not at 0,0) =====
+settingsStore["displays.main"] = ""
+primaryCalls.length = 0
+root.confirming = false
+root.dirty = false
+root.live = [
+    { name: "HDMI-A-1", desc: "LG TV", on: true, w: 3840, h: 2160, hz: 120, x: 0, y: 0, scale: 1.5, transform: 0, modes: modesHdmi },
+    { name: "DP-3", desc: "OLED Ultrawide", on: true, w: 3440, h: 1440, hz: 165, x: 2560, y: 0, scale: 1, transform: 0, modes: modesHdmi }
+]
+root.resetDraft()
+eq(root.mainName, "HDMI-A-1", "unset displays.main defaults to screen at 0,0")
+root.setMain("DP-3")
+eq(root.mainName, "DP-3", "setMain selects DP-3")
+eq(root.dirty, false, "setMain saves immediately without needing Apply/Keep")
+eq(settingsStore["displays.main"], "DP-3", "setMain persists displays.main")
+eq(primaryCalls[primaryCalls.length - 1], ["sh", "displays.sh", "primary", "DP-3"], "setMain applies XWayland primary")
+// Simulate 3s refresh poll or post-Keep readAgain calling resetDraft()
+root.resetDraft()
+eq(root.mainName, "DP-3", "resetDraft preserves saved DP-3 even though HDMI-A-1 is at 0,0")
+// If DP-3 is unplugged/off, falls back cleanly without erasing saved preference; restores when back
+root.live[1].on = false
+root.resetDraft()
+eq(root.mainName, "HDMI-A-1", "falls back when saved main is off")
+root.live[1].on = true
+root.resetDraft()
+eq(root.mainName, "DP-3", "restores saved DP-3 when it comes back on")
 
 console.log(fails === 0 ? "service simulation: all passed" : fails + " failed")
 process.exit(fails ? 1 : 0)

@@ -39,6 +39,7 @@ ShellRoot {
 
     Component.onCompleted: {
         void WorkspaceSyncService.mode
+        void DisplayService.mainName
     }
 
     // The Wayland background itself — one per screen, owning
@@ -647,8 +648,8 @@ ShellRoot {
             const saved = SettingsService.get("dock.position")
             const pos = (saved === "left" || saved === "right" || saved === "top") ? saved : "bottom"
             // With one dock, dock.screen (a monitor name, e.g. "HDMI-A-1") picks its monitor;
-            // empty or not connected = the first one.
-            const wantName = SettingsService.get("dock.screen")
+            // empty or not connected = Main screen (displays.main), else the first one.
+            const wantName = SettingsService.get("dock.screen") || SettingsService.get("displays.main")
             let only = 0
             for (let j = 0; j < Quickshell.screens.length; j++) {
                 if (Quickshell.screens[j].name === wantName) {

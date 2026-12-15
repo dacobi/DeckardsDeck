@@ -41,6 +41,9 @@ Singleton {
     readonly property string fallbackName: {
         if (root.plugged(root.defaultScreen))
             return root.defaultScreen
+        const primary = String(SettingsService.get("displays.main") || "").trim()
+        if (root.plugged(primary))
+            return primary
         return Quickshell.screens.length > 0 ? Quickshell.screens[0].name : ""
     }
 

@@ -647,7 +647,10 @@ Singleton {
             return
         }
         root._startupAttempts++
-        const focusName = Hyprland.focusedMonitor?.name || root.lastFocusedMonitorName || ""
+        const preferredMain = String(SettingsService.get("displays.main") || "").trim()
+        const focusName = (preferredMain !== "" && mons.some(m => m && m.name === preferredMain))
+            ? preferredMain
+            : (Hyprland.focusedMonitor?.name || root.lastFocusedMonitorName || "")
         root.syncAllToLogical(1, focusName, true)
         root.scheduleStartupVerify()
     }

@@ -2,8 +2,9 @@
 
 # Screens for the Displays card (services/DisplayService.qml).
 #
-#   displays.sh apply <spec>...     change the screens now (nothing is saved)
-#   displays.sh save  <spec>...     write ~/.config/hypr/monitors.lua
+#   displays.sh apply   <spec>...   change the screens now (nothing is saved)
+#   displays.sh save    <spec>...   write ~/.config/hypr/monitors.lua
+#   displays.sh primary <name>      set XWayland primary monitor via xrandr (best effort)
 #
 # <spec> is  name|on|mode|x|y|scale[|transform]   (mode like 1920x1080@144.00, or "preferred")
 #         or name|off            (or name|off|x|y: where to park it, see below)
@@ -143,8 +144,15 @@ EOF2
         chmod 644 "$tmp"
         mv -f "$tmp" "$file" || { rm -f "$tmp"; exit 1; }
         ;;
+    primary)
+        name="$2"
+        valid_name "$name" || { echo "bad output name: $name" >&2; exit 2; }
+        if command -v xrandr >/dev/null 2>&1; then
+            xrandr --output "$name" --primary >/dev/null 2>&1 || true
+        fi
+        ;;
     *)
-        echo "usage: $0 apply <spec>... | save <spec>..." >&2
+        echo "usage: $0 apply <spec>... | save <spec>... | primary <name>" >&2
         exit 2
         ;;
 esac
