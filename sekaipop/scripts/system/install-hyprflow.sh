@@ -3,7 +3,7 @@
 # ~/.local/bin/hyprflow, verifying SHA256SUMS and skipping when already up to date.
 #
 # Usage:
-#   install-hyprflow.sh [--dry-run] [--force]
+#   install-hyprflow.sh [--dry-run] [--force] [--check]
 #
 # Environment overrides (useful for forks and automated tests):
 #   HYPRFLOW_REPO          GitHub owner/repo (default: dacobi/hyprflow)
@@ -16,10 +16,12 @@ set -u
 
 DRY=0
 FORCE=0
+CHECK=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY=1 ;;
         --force)   FORCE=1 ;;
+        --check)   CHECK=1 ;;
         -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
@@ -93,6 +95,10 @@ if [ "$DRY" = 1 ]; then
 fi
 
 if ! have curl; then
+    if [ "$CHECK" = 1 ]; then
+        printf 'repo=%s\nstatus=error\nreason=curl is not installed\n' "$REPO"
+        exit 0
+    fi
     err "curl is required to download hyprflow"
     exit 1
 fi
@@ -110,6 +116,36 @@ fi
 
 INSTALLED_TAG=""
 [ -f "$TAG_FILE" ] && INSTALLED_TAG=$(tr -d ' \t\r\n' < "$TAG_FILE" 2>/dev/null || true)
+
+if [ "$CHECK" = 1 ]; then
+    inst_yes="no"
+    fork_yes="no"
+    inst_ver=""
+    if [ -x "$DEST" ]; then
+        inst_yes="yes"
+        inst_ver=$("$DEST" --version 2>/dev/null | head -n1 | awk '{print $NF}')
+        if is_fork_binary "$DEST"; then
+            fork_yes="yes"
+        fi
+    fi
+    printf 'repo=%s\n' "$REPO"
+    printf 'installed=%s\n' "$inst_yes"
+    printf 'fork=%s\n' "$fork_yes"
+    printf 'version=%s\n' "$inst_ver"
+    printf 'tag=%s\n' "$INSTALLED_TAG"
+    printf 'latest=%s\n' "$LATEST_TAG"
+    if [ -z "$LATEST_TAG" ]; then
+        printf 'status=error\n'
+        printf 'reason=couldn'\''t reach github.com/%s\n' "$REPO"
+    elif [ "$inst_yes" != "yes" ]; then
+        printf 'status=missing\n'
+    elif [ "$fork_yes" != "yes" ] || [ "$INSTALLED_TAG" != "$LATEST_TAG" ]; then
+        printf 'status=behind\n'
+    else
+        printf 'status=current\n'
+    fi
+    exit 0
+fi
 
 if [ "$FORCE" = 0 ] && [ -n "$LATEST_TAG" ] && [ "$INSTALLED_TAG" = "$LATEST_TAG" ] && is_fork_binary "$DEST"; then
     ver=$("$DEST" --version 2>/dev/null | head -n1 || echo "$LATEST_TAG")

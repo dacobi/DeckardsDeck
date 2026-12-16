@@ -117,6 +117,7 @@ apply_managed() {
 
     rm -rf "$old"
     if mv "$real" "$old" && mv "$stage" "$real"; then
+        [ -f "$real/scripts/system/install-hyprflow.sh" ] && bash "$real/scripts/system/install-hyprflow.sh" >/dev/null 2>&1 || true
         echo "updated to $(short "$commit")"
         return 0
     fi
@@ -182,6 +183,14 @@ case "$cmd" in
             head -n 1 "$f" 2>/dev/null
         fi
         ;;
+    seen-hyprflow)
+        f="${XDG_CACHE_HOME:-$HOME/.cache}/sekaipop/hyprflow-update-seen"
+        if [ -n "$2" ]; then
+            mkdir -p "$(dirname "$f")" && printf '%s\n' "$2" > "$f"
+        else
+            head -n 1 "$f" 2>/dev/null
+        fi
+        ;;
     log)
         is_git && has_up || exit 0
         git -C "$root" log --pretty=format:'%h|%s|%cr' -n 30 'HEAD..@{u}' 2>/dev/null
@@ -190,6 +199,9 @@ case "$cmd" in
         if is_git; then
             has_up || { echo "this clone has no upstream branch"; exit 1; }
             out=$(git -C "$root" pull --ff-only 2>&1); rc=$?
+            if [ "$rc" -eq 0 ] && [ -f "$here/scripts/system/install-hyprflow.sh" ]; then
+                bash "$here/scripts/system/install-hyprflow.sh" >/dev/null 2>&1 || true
+            fi
             printf '%s\n' "$out" | tail -n 1
             exit "$rc"
         elif is_managed; then

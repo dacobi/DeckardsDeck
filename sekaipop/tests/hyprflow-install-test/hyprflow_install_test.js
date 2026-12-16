@@ -63,6 +63,11 @@ try {
     ok(dryRes.status === 0, "--dry-run exits 0");
     ok(!fs.existsSync(path.join(binDir, "hyprflow")), "--dry-run creates no binary");
 
+    // 1b. --check reports missing when hyprflow is not yet installed
+    const chkMissing = runInstaller(["--check"], { HYPRFLOW_BASE_URL: "file://" + rel1, HYPRFLOW_TAG_OVERRIDE: "v0.2.1-deck1" });
+    ok(chkMissing.status === 0 && chkMissing.stdout.includes("status=missing") && chkMissing.stdout.includes("latest=v0.2.1-deck1"),
+        "--check reports status=missing before install");
+
     // 2. Fresh install downloads, verifies SHA256SUMS, installs executable, records tag
     const r1 = runInstaller([], { HYPRFLOW_BASE_URL: "file://" + rel1, HYPRFLOW_TAG_OVERRIDE: "v0.2.1-deck1" });
     ok(r1.status === 0, "fresh install exits 0: " + r1.stderr);
@@ -75,6 +80,14 @@ try {
     // 3. Re-running on same tag skips download cleanly
     const rSame = runInstaller([], { HYPRFLOW_BASE_URL: "file://" + rel1, HYPRFLOW_TAG_OVERRIDE: "v0.2.1-deck1" });
     ok(rSame.status === 0 && rSame.stdout.includes("already up to date"), "same tag skips download idempotently");
+
+    // 3b. --check reports current on same tag and behind on newer tag
+    const chkCur = runInstaller(["--check"], { HYPRFLOW_BASE_URL: "file://" + rel1, HYPRFLOW_TAG_OVERRIDE: "v0.2.1-deck1" });
+    ok(chkCur.status === 0 && chkCur.stdout.includes("status=current") && chkCur.stdout.includes("tag=v0.2.1-deck1"),
+        "--check reports status=current when installed tag matches latest");
+    const chkBeh = runInstaller(["--check"], { HYPRFLOW_BASE_URL: "file://" + rel2, HYPRFLOW_TAG_OVERRIDE: "v0.2.2-deck1" });
+    ok(chkBeh.status === 0 && chkBeh.stdout.includes("status=behind") && chkBeh.stdout.includes("latest=v0.2.2-deck1"),
+        "--check reports status=behind when a newer release exists");
 
     // 4. Newer tag updates binary automatically
     const r2 = runInstaller([], { HYPRFLOW_BASE_URL: "file://" + rel2, HYPRFLOW_TAG_OVERRIDE: "v0.2.2-deck1" });
@@ -111,5 +124,19 @@ ok(checkDeps.includes("hyprflow") && checkDeps.includes("--workspace"),
     "check-deps.sh verifies forked hyprflow --workspace support");
 ok(docMd.includes("x86_64-unknown-linux-musl") && docMd.includes("SHA256SUMS"),
     "docs/hyprflow-release.md documents musl release workflow and SHA256SUMS");
+
+const updateSvc = fs.readFileSync(path.join(top, "services/UpdateService.qml"), "utf8");
+const aboutPage = fs.readFileSync(path.join(top, "modules/sekai/settings/SettingsPageAbout.qml"), "utf8");
+const settingsFace = fs.readFileSync(path.join(top, "modules/sekai/settings/SettingsFace.qml"), "utf8");
+const updateCheckSh = fs.readFileSync(path.join(top, "scripts/system/update-check.sh"), "utf8");
+
+ok(updateSvc.includes("checkHyprflow") && updateSvc.includes("updateHyprflow") && updateSvc.includes("anyUpdateAvailable"),
+    "UpdateService checks and updates dacobi/hyprflow alongside shell updates");
+ok(aboutPage.includes('title: "hyprflow"') && aboutPage.includes("UpdateService.checkHyprflow(true)") && aboutPage.includes("UpdateService.updateHyprflow()"),
+    "SettingsPageAbout exposes dedicated hyprflow update card with Check and Update actions");
+ok(settingsFace.includes("UpdateService.hyprflowNeedsUpdate"),
+    "SettingsFace badges About tab when either shell or hyprflow has an update");
+ok(updateCheckSh.includes("install-hyprflow.sh") && updateCheckSh.includes("seen-hyprflow"),
+    "update-check.sh updates hyprflow on apply and persists seen-hyprflow state");
 
 console.log("hyprflow-install: " + n + " checks passed");

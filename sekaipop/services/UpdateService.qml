@@ -68,7 +68,27 @@ Singleton {
     // into a button's subtitle (issue #21).
     property string updateError: ""
 
+    // ===== Forked dacobi/hyprflow release status =====
+    property string hyprflowRepo: "dacobi/hyprflow"
+    property string hyprflowStatus: "idle"   // idle | checking | current | behind | missing | error
+    property string hyprflowVersion: ""
+    property string hyprflowTag: ""
+    property string hyprflowLatest: ""
+    property string hyprflowReason: ""
+    property bool hyprflowInstalled: false
+    property bool hyprflowFork: false
+    property double hyprflowCheckedAt: 0
+    property string hyprflowSeen: ""
+    property bool hyprflowByUser: false
+    property bool hyprflowUpdating: false
+    property string hyprflowUpdateMessage: ""
+    property string hyprflowUpdateError: ""
+
+    readonly property bool hyprflowNeedsUpdate: root.hyprflowStatus === "behind" || root.hyprflowStatus === "missing"
+    readonly property bool anyUpdateAvailable: (root.status === "behind" && !root.unknown) || root.hyprflowNeedsUpdate
+
     readonly property string script: Directories.script("system/update-check.sh")
+    readonly property string hyprflowScript: Directories.script("system/install-hyprflow.sh")
 
     function parseKv(text) {
         const out = {}
@@ -82,6 +102,7 @@ Singleton {
 
     // `byUser` is true for a look somebody asked for (the page, the button).
     function check(byUser) {
+        root.checkHyprflow(byUser)
         if (checker.running) {
             if (byUser === true)
                 root.byUser = true
@@ -94,6 +115,45 @@ Singleton {
             root.status = "checking"
         root.reason = ""
         checker.running = true
+    }
+
+    function checkHyprflow(byUser) {
+        if (hyprflowChecker.running) {
+            if (byUser === true)
+                root.hyprflowByUser = true
+            return
+        }
+        root.hyprflowByUser = byUser === true
+        if (byUser === true || root.hyprflowStatus === "idle" || root.hyprflowStatus === "error")
+            root.hyprflowStatus = "checking"
+        root.hyprflowReason = ""
+        hyprflowChecker.running = true
+    }
+
+    function announceHyprflow() {
+        if (!root.hyprflowNeedsUpdate || root.hyprflowLatest === "" || root.hyprflowLatest === root.hyprflowSeen)
+            return
+        if (!root.hyprflowByUser && root.watching && GameModeService.enabled)
+            return
+        root.hyprflowSeen = root.hyprflowLatest
+        hyprflowSeenWriter.exec(["sh", root.script, "seen-hyprflow", root.hyprflowLatest])
+        if (!root.watching || root.hyprflowByUser)
+            return
+        const what = root.hyprflowStatus === "missing"
+            ? "hyprflow " + root.hyprflowLatest + " is ready to install."
+            : "hyprflow " + root.hyprflowLatest + " is available on " + root.hyprflowRepo + "."
+        const title = root.edgy ? "SYSTEM // HYPRFLOW UPDATE" : "hyprflow update available"
+        Quickshell.execDetached(["notify-send", "-a", "Deckard's Deck", "-i", "material:system_update",
+            title, what + " Open Settings \u2192 About / Update to install it."])
+    }
+
+    function updateHyprflow() {
+        if (hyprflowUpdater.running)
+            return
+        root.hyprflowUpdating = true
+        root.hyprflowUpdateMessage = ""
+        root.hyprflowUpdateError = ""
+        hyprflowUpdater.running = true
     }
 
     // One notification per newer version (whether found by timer or manual check).
@@ -180,6 +240,72 @@ Singleton {
 
     Process {
         id: seenWriter
+    }
+
+    Process {
+        running: true
+        command: ["sh", root.script, "seen-hyprflow"]
+        stdout: StdioCollector {
+            onStreamFinished: root.hyprflowSeen = text.trim()
+        }
+    }
+
+    Process {
+        id: hyprflowSeenWriter
+    }
+
+    Process {
+        id: hyprflowChecker
+        command: ["bash", root.hyprflowScript, "--check"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const kv = root.parseKv(text)
+                if (kv.repo)
+                    root.hyprflowRepo = kv.repo
+                root.hyprflowInstalled = kv.installed === "yes"
+                root.hyprflowFork = kv.fork === "yes"
+                root.hyprflowVersion = kv.version || ""
+                root.hyprflowTag = kv.tag || ""
+                root.hyprflowLatest = kv.latest || ""
+                root.hyprflowReason = kv.reason || ""
+                root.hyprflowStatus = kv.status || "error"
+                root.hyprflowCheckedAt = Date.now()
+                root.announceHyprflow()
+            }
+        }
+        onExited: code => {
+            if (code !== 0 && root.hyprflowStatus === "checking") {
+                root.hyprflowStatus = "error"
+                root.hyprflowReason = "couldn't check hyprflow release"
+            }
+        }
+    }
+
+    Process {
+        id: hyprflowUpdater
+        command: ["env", "NO_COLOR=1", "bash", root.hyprflowScript, "--force"]
+        property string lastErr: ""
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = text.trim().split("\n").map(s => s.trim()).filter(s => s !== "")
+                root.hyprflowUpdateMessage = lines.length > 0 ? lines[lines.length - 1].replace(/^[•✔!✘]\s*/, "") : ""
+            }
+        }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                const lines = text.trim().split("\n").map(s => s.trim()).filter(s => s !== "")
+                hyprflowUpdater.lastErr = lines.length > 0 ? lines[lines.length - 1].replace(/^[•✔!✘]\s*/, "") : ""
+            }
+        }
+        onExited: code => {
+            root.hyprflowUpdating = false
+            if (code === 0) {
+                root.hyprflowUpdateError = ""
+                root.checkHyprflow(true)
+            } else {
+                root.hyprflowUpdateError = hyprflowUpdater.lastErr || root.hyprflowUpdateMessage || "couldn't update hyprflow"
+            }
+        }
     }
 
     // A first look a little after the start (the network is often not up yet in the

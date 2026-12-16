@@ -69,6 +69,48 @@ SettingsPage {
         }
     }
 
+    readonly property string hyprflowStatusTitle: {
+        switch (UpdateService.hyprflowStatus) {
+        case "checking": return "Checking…"
+        case "current": return "You're up to date"
+        case "behind": return "An update is available"
+        case "missing": return "Not installed"
+        case "error": return "Couldn't check"
+        default: return "Not checked yet"
+        }
+    }
+
+    readonly property string hyprflowStatusDetail: {
+        if (UpdateService.hyprflowUpdateError !== "")
+            return "The update didn't apply: " + UpdateService.hyprflowUpdateError + "."
+        switch (UpdateService.hyprflowStatus) {
+        case "checking": return "Checking " + UpdateService.hyprflowRepo + " releases…"
+        case "current":
+            return "Release " + (UpdateService.hyprflowTag || UpdateService.hyprflowLatest || "—")
+                + (UpdateService.hyprflowVersion !== "" ? " (hyprflow " + UpdateService.hyprflowVersion + ")" : "")
+        case "behind":
+            if (!UpdateService.hyprflowFork)
+                return "Installed hyprflow is outdated or not the Deckard's Deck fork. Update to install " + UpdateService.hyprflowLatest + "."
+            return "Release " + UpdateService.hyprflowLatest + " is out on " + UpdateService.hyprflowRepo
+                + (UpdateService.hyprflowTag !== "" ? " (installed " + UpdateService.hyprflowTag + ")" : "") + "."
+        case "missing":
+            return "Install " + (UpdateService.hyprflowLatest !== "" ? UpdateService.hyprflowLatest : "the latest release")
+                + " from " + UpdateService.hyprflowRepo + " for workspace save & restore."
+        case "error": return UpdateService.hyprflowReason
+        default: return ""
+        }
+    }
+
+    readonly property string hyprflowStatusIcon: {
+        switch (UpdateService.hyprflowStatus) {
+        case "current": return "check_circle"
+        case "behind": return "new_releases"
+        case "missing": return "download"
+        case "error": return "error"
+        default: return "update"
+        }
+    }
+
     SectionCard {
         id: heroCard
         title: "This shell"
@@ -318,6 +360,96 @@ SettingsPage {
                     }
                 }
             }
+        }
+    }
+
+    SectionCard {
+        title: "hyprflow"
+
+        Row {
+            width: page.fullWidth
+            spacing: 18
+
+            MaterialIcon {
+                anchors.verticalCenter: parent.verticalCenter
+                size: 44
+                name: page.hyprflowStatusIcon
+                weight: mt.settingsIconWeight
+                color: UpdateService.hyprflowNeedsUpdate ? ScrapbookTheme.accentPink : mt.pInk
+            }
+
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - 44 - 18
+
+                Text {
+                    width: parent.width
+                    elide: Text.ElideRight
+                    text: page.hyprflowStatusTitle
+                    color: mt.pInk
+                    font.family: mt.fontFamily
+                    font.pixelSize: 24
+                    font.weight: Font.ExtraBold
+                    font.styleName: mt.fontStyleBold
+                }
+
+                Text {
+                    width: parent.width
+                    visible: text !== ""
+                    wrapMode: Text.WordWrap
+                    text: page.hyprflowStatusDetail
+                    color: mt.pInkSub
+                    font.family: mt.fontFamily
+                    font.pixelSize: 17
+                }
+            }
+        }
+
+        Row {
+            width: page.fullWidth
+            spacing: 10
+
+            SettingChip {
+                label: UpdateService.hyprflowRepo
+                icon: "deployed_code"
+                enabled: false
+            }
+
+            SettingChip {
+                visible: UpdateService.hyprflowVersion !== ""
+                label: "v" + UpdateService.hyprflowVersion
+                icon: "sell"
+                selected: UpdateService.hyprflowStatus === "current"
+                enabled: false
+            }
+
+            SettingChip {
+                visible: UpdateService.hyprflowTag !== ""
+                label: UpdateService.hyprflowTag
+                icon: "bookmark"
+                enabled: false
+            }
+        }
+
+        SettingAction {
+            icon: "update"
+            label: "Check for updates"
+            detail: UpdateService.hyprflowStatus === "checking" ? "Checking…"
+                : (UpdateService.hyprflowCheckedAt > 0 ? "Checked " + Qt.formatTime(new Date(UpdateService.hyprflowCheckedAt), "hh:mm") : "")
+            busy: UpdateService.hyprflowStatus === "checking"
+            onActivated: UpdateService.checkHyprflow(true)
+        }
+
+        SettingAction {
+            visible: UpdateService.hyprflowNeedsUpdate
+            icon: "download"
+            label: UpdateService.hyprflowStatus === "missing" ? "Install hyprflow" : "Update hyprflow"
+            detail: UpdateService.hyprflowUpdating ? "Downloading & verifying…"
+                : (UpdateService.hyprflowUpdateError !== "" ? "Didn't apply, try again"
+                : UpdateService.hyprflowUpdateMessage !== "" ? UpdateService.hyprflowUpdateMessage
+                    : ("Download " + (UpdateService.hyprflowLatest !== "" ? UpdateService.hyprflowLatest : "latest") + " from GitHub"))
+            busy: UpdateService.hyprflowUpdating
+            onActivated: UpdateService.updateHyprflow()
         }
     }
 
