@@ -30,6 +30,14 @@ var MIN_HIDE_DELAY_MS = 400
 var MAX_HIDE_DELAY_MS = 10000
 var DEFAULT_HIDE_DELAY_MS = 2000
 
+var MIN_IDLE_FADE_DELAY_MS = 0
+var MAX_IDLE_FADE_DELAY_MS = 30000
+var DEFAULT_IDLE_FADE_DELAY_MS = 3000
+
+var MIN_IDLE_FADE_TRANSPARENCY = 0
+var MAX_IDLE_FADE_TRANSPARENCY = 100
+var DEFAULT_IDLE_FADE_TRANSPARENCY = 65
+
 var DEFAULT_BREAK_LOOSE_PX = 42
 var DEFAULT_TRIANGLE_HIT_RATIO = 0.44
 
@@ -80,6 +88,32 @@ function isAnchorAtEnd(position, orientation, growReverse) {
     return growReverse === true
 }
 
+// Computes per-edge tiled-window outer visual insets in design pixels from
+// Hyprland's monitor reserved array `[left, top, right, bottom]` (in physical px),
+// Hyprland's `general:gaps_out` (in physical px), and the monitor's `uiScale`.
+// When `reserved` is unavailable, falls back to `fallbackBarPos` + `fallbackBarReserved`
+// (already in design px).
+function windowEdgeInsets(reserved, gapsOutPx, uiScale, fallbackBarPos, fallbackBarReserved) {
+    var sc = Math.max(0.25, num(uiScale, 1))
+    var gap = Math.max(0, num(gapsOutPx, 14)) / sc
+    if (reserved && reserved.length >= 4) {
+        return {
+            left: Math.max(0, num(reserved[0], 0)) / sc + gap,
+            top: Math.max(0, num(reserved[1], 0)) / sc + gap,
+            right: Math.max(0, num(reserved[2], 0)) / sc + gap,
+            bottom: Math.max(0, num(reserved[3], 0)) / sc + gap
+        }
+    }
+    var bp = pick(POSITIONS, fallbackBarPos, "top")
+    var br = Math.max(0, num(fallbackBarReserved, 0))
+    return {
+        left: (bp === "left" ? br : 0) + gap,
+        top: (bp === "top" ? br : 0) + gap,
+        right: (bp === "right" ? br : 0) + gap,
+        bottom: (bp === "bottom" ? br : 0) + gap
+    }
+}
+
 // Computes automatic edge, orientation, growth direction, and exact corner offset
 // for a Clip placed in `corner` given the shell Bar's edge `barPosition`.
 //
@@ -90,7 +124,10 @@ function isAnchorAtEnd(position, orientation, growReverse) {
 //   - Bar on left/right -> icons grow horizontally:
 //       top-left / bottom-left   -> top / bottom edge, horizontal RIGHT (growReverse = false)
 //       top-right / bottom-right -> top / bottom edge, horizontal LEFT (growReverse = true)
-function autoPlacementForCorner(corner, barPosition, screenW, screenH, barClearance, cornerMargin) {
+//
+// `edgeInsets` (optional `{ left, top, right, bottom }`) overrides `barClearance` + `cornerMargin`
+// so corner placement aligns directly with Hyprland tiled window edges.
+function autoPlacementForCorner(corner, barPosition, screenW, screenH, barClearance, cornerMargin, edgeInsets) {
     var c = pick(CORNERS, corner, "top-right")
     var bar = pick(POSITIONS, barPosition, "top")
     var sw = Math.max(1, num(screenW, 1920))
@@ -98,14 +135,20 @@ function autoPlacementForCorner(corner, barPosition, screenW, screenH, barCleara
     var bc = Math.max(0, num(barClearance, 0))
     var m = Math.max(0, num(cornerMargin, 8))
 
+    var hasInsets = edgeInsets && typeof edgeInsets === "object"
+    var inLeft = hasInsets ? Math.max(0, num(edgeInsets.left, m)) : ((bar === "left" ? bc : 0) + m)
+    var inTop = hasInsets ? Math.max(0, num(edgeInsets.top, m)) : ((bar === "top" ? bc : 0) + m)
+    var inRight = hasInsets ? Math.max(0, num(edgeInsets.right, m)) : ((bar === "right" ? bc : 0) + m)
+    var inBottom = hasInsets ? Math.max(0, num(edgeInsets.bottom, m)) : ((bar === "bottom" ? bc : 0) + m)
+
     var isLeft = (c === "top-left" || c === "bottom-left")
     var isTop = (c === "top-left" || c === "top-right")
 
     if (bar === "top" || bar === "bottom") {
         var posV = isLeft ? "left" : "right"
         var growRevV = !isTop
-        var topStart = (bar === "top" ? bc : 0) + m
-        var botEnd = Math.max(topStart, sh - (bar === "bottom" ? bc : 0) - m)
+        var topStart = inTop
+        var botEnd = Math.max(topStart, sh - inBottom)
         return {
             corner: c,
             position: posV,
@@ -117,8 +160,8 @@ function autoPlacementForCorner(corner, barPosition, screenW, screenH, barCleara
 
     var posH = isTop ? "top" : "bottom"
     var growRevH = !isLeft
-    var leftStart = (bar === "left" ? bc : 0) + m
-    var rightEnd = Math.max(leftStart, sw - (bar === "right" ? bc : 0) - m)
+    var leftStart = inLeft
+    var rightEnd = Math.max(leftStart, sw - inRight)
     return {
         corner: c,
         position: posH,
@@ -190,8 +233,8 @@ function detectCornerSnap(centerX, centerY, screenW, screenH, snapRadius) {
 
 // Exact normalized hit-test inside the square Clip Anchor (nx, ny in [0..1]).
 // Returns:
-//   "next"   -> top-right triangular button
-//   "prev"   -> bottom-left triangular button
+//   "next"   -> top-left triangular button
+//   "prev"   -> bottom-right triangular button
 //   "center" -> anchor body (click-to-toggle open/close)
 function anchorHitZone(nx, ny, hitRatio) {
     var s = clamp(num(hitRatio, DEFAULT_TRIANGLE_HIT_RATIO), 0.2, 0.48)
@@ -199,11 +242,11 @@ function anchorHitZone(nx, ny, hitRatio) {
     var y = num(ny, 0.5)
     if (x < 0 || x > 1 || y < 0 || y > 1)
         return "center"
-    // Top-right corner triangle: (1-s, 0) -- (1, 0) -- (1, s)
-    if (x >= (1 - s) && y <= s && ((1 - x) + y) <= s)
+    // Top-left corner triangle: (0, 0) -- (s, 0) -- (0, s)
+    if (x <= s && y <= s && (x + y) <= s)
         return "next"
-    // Bottom-left corner triangle: (0, 1-s) -- (0, 1) -- (s, 1)
-    if (x <= s && y >= (1 - s) && (x + (1 - y)) <= s)
+    // Bottom-right corner triangle: (1-s, 1) -- (1, 1) -- (1, 1-s)
+    if (x >= (1 - s) && y >= (1 - s) && ((1 - x) + (1 - y)) <= s)
         return "prev"
     return "center"
 }
@@ -226,6 +269,9 @@ function defaults(screenName, defaultCorner, barPosition, globalOpts) {
         hideMode: pick(HIDE_MODES, g.hideMode, "off"),
         hideHoverDelayMs: Math.round(clamp(num(g.hideHoverDelayMs, DEFAULT_HIDE_HOVER_MS), MIN_HIDE_HOVER_MS, MAX_HIDE_HOVER_MS)),
         hideDelayMs: Math.round(clamp(num(g.hideDelayMs, DEFAULT_HIDE_DELAY_MS), MIN_HIDE_DELAY_MS, MAX_HIDE_DELAY_MS)),
+        idleFade: g.idleFade === true,
+        idleFadeDelayMs: Math.round(clamp(num(g.idleFadeDelayMs, DEFAULT_IDLE_FADE_DELAY_MS), MIN_IDLE_FADE_DELAY_MS, MAX_IDLE_FADE_DELAY_MS)),
+        idleFadeTransparency: Math.round(clamp(num(g.idleFadeTransparency, DEFAULT_IDLE_FADE_TRANSPARENCY), MIN_IDLE_FADE_TRANSPARENCY, MAX_IDLE_FADE_TRANSPARENCY)),
         alwaysOnTop: g.alwaysOnTop !== undefined ? (g.alwaysOnTop === true) : true,
         reserveSpace: g.reserveSpace === true,
         autoShrink: g.autoShrink === true,
@@ -268,6 +314,9 @@ function normalize(raw, screenName, defaultCorner, barPosition, globalOpts) {
         hideMode: hideMode,
         hideHoverDelayMs: Math.round(clamp(num(raw.hideHoverDelayMs, d.hideHoverDelayMs), MIN_HIDE_HOVER_MS, MAX_HIDE_HOVER_MS)),
         hideDelayMs: Math.round(clamp(num(raw.hideDelayMs, d.hideDelayMs), MIN_HIDE_DELAY_MS, MAX_HIDE_DELAY_MS)),
+        idleFade: raw.idleFade !== undefined ? raw.idleFade === true : d.idleFade,
+        idleFadeDelayMs: Math.round(clamp(num(raw.idleFadeDelayMs, d.idleFadeDelayMs), MIN_IDLE_FADE_DELAY_MS, MAX_IDLE_FADE_DELAY_MS)),
+        idleFadeTransparency: Math.round(clamp(num(raw.idleFadeTransparency, d.idleFadeTransparency), MIN_IDLE_FADE_TRANSPARENCY, MAX_IDLE_FADE_TRANSPARENCY)),
         alwaysOnTop: alwaysOnTop,
         reserveSpace: reserve,
         autoShrink: raw.autoShrink !== undefined ? raw.autoShrink === true : d.autoShrink,

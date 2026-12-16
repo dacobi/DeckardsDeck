@@ -55,6 +55,26 @@ for (const tc of barCases) {
     eq(p.edgeOffset, tc.off, `bar=${tc.bar} corner=${tc.corner} -> edgeOffset`);
 }
 
+// ===== 1b. Window-edge inset calculation & aligned auto-placement =====
+const winIn = CM.windowEdgeInsets([0, 44, 0, 0], 14, 1, "top", 63);
+eq(winIn.left, 14, "windowEdgeInsets left = reserved(0) + gaps_out(14)");
+eq(winIn.top, 58, "windowEdgeInsets top = reserved(44) + gaps_out(14)");
+eq(winIn.right, 14, "windowEdgeInsets right = reserved(0) + gaps_out(14)");
+eq(winIn.bottom, 14, "windowEdgeInsets bottom = reserved(0) + gaps_out(14)");
+
+const winInScaled = CM.windowEdgeInsets([0, 88, 0, 0], 28, 2, "top", 63);
+eq(winInScaled.top, 58, "windowEdgeInsets scales physical px to design px");
+eq(winInScaled.left, 14, "windowEdgeInsets scales gaps_out to design px");
+
+const winInFallback = CM.windowEdgeInsets(null, 14, 1, "bottom", 63);
+eq(winInFallback.bottom, 77, "windowEdgeInsets falls back to Bar reserved when monitor reserved unavailable");
+eq(winInFallback.top, 14, "windowEdgeInsets fallback non-bar edge uses gaps_out");
+
+const alignedTL = CM.autoPlacementForCorner("top-left", "top", 2560, 1440, 63, 8, winIn);
+eq(alignedTL.edgeOffset, 58, "top-left with winInsets aligns to reserved.top + gaps_out (58)");
+const alignedBL = CM.autoPlacementForCorner("bottom-left", "top", 2560, 1440, 63, 8, winIn);
+eq(alignedBL.edgeOffset, 1426, "bottom-left with winInsets aligns to screenH - gaps_out (1426)");
+
 // ===== 2. Anchor placement & far-edge pinning =====
 eq(CM.isAnchorAtEnd("left", "vertical", false), false, "left+vertical down: anchor at top");
 eq(CM.isAnchorAtEnd("left", "vertical", true), true, "left+vertical up: anchor at bottom");
@@ -79,12 +99,12 @@ eq(CM.detectCornerSnap(1870, 1030, 1920, 1080), "bottom-right", "near bottom-rig
 eq(CM.detectCornerSnap(960, 540, 1920, 1080), "", "screen center returns empty (spring back)");
 eq(CM.detectCornerSnap(960, 40, 1920, 1080), "", "top-edge middle returns empty (spring back)");
 
-// ===== 5. Square anchor triangle hit zones =====
-eq(CM.anchorHitZone(0.95, 0.05), "next", "top-right corner hits next triangle");
-eq(CM.anchorHitZone(0.05, 0.95), "prev", "bottom-left corner hits prev triangle");
+// ===== 5. Square anchor mirrored triangle hit zones =====
+eq(CM.anchorHitZone(0.05, 0.05), "next", "top-left corner hits next triangle");
+eq(CM.anchorHitZone(0.95, 0.95), "prev", "bottom-right corner hits prev triangle");
 eq(CM.anchorHitZone(0.50, 0.50), "center", "center hits toggle zone");
-eq(CM.anchorHitZone(0.05, 0.05), "center", "top-left decorative corner hits center");
-eq(CM.anchorHitZone(0.95, 0.95), "center", "bottom-right decorative corner hits center");
+eq(CM.anchorHitZone(0.95, 0.05), "center", "top-right cut corner hits center");
+eq(CM.anchorHitZone(0.05, 0.95), "center", "bottom-left cut corner hits center");
 
 // ===== 6. State normalization =====
 const normAuto = CM.normalize({ corner: "bottom-left", customPlaced: false, position: "top" }, "DP-3", "top-right", "top");
@@ -95,7 +115,7 @@ eq(normAuto.orientation, "vertical", "auto-placed record recomputes orientation 
 eq(normAuto.growReverse, true, "auto-placed bottom-left grows up when bar is top");
 eq(normAuto.edgeOffset, -1, "auto-placed record keeps edgeOffset=-1 for dynamic corner pinning");
 
-const normCustom = CM.normalize({ corner: "bottom-left", customPlaced: true, position: "top", orientation: "horizontal", edgeOffset: 320, hideHoverDelayMs: 5000, hideDelayMs: 100 }, "DP-3", "top-right", "top");
+const normCustom = CM.normalize({ corner: "bottom-left", customPlaced: true, position: "top", orientation: "horizontal", edgeOffset: 320, hideHoverDelayMs: 5000, hideDelayMs: 100, idleFade: true, idleFadeDelayMs: 99999, idleFadeTransparency: 150 }, "DP-3", "top-right", "top");
 eq(normCustom.customPlaced, true, "custom-placed record stays custom");
 eq(normCustom.position, "top", "custom-placed record preserves custom edge");
 eq(normCustom.orientation, "horizontal", "custom-placed record preserves custom orientation");
@@ -104,6 +124,12 @@ eq(normCustom.hideHoverDelayMs, CM.MAX_HIDE_HOVER_MS, "hideHoverDelayMs clamped 
 eq(normCustom.hideDelayMs, CM.MIN_HIDE_DELAY_MS, "hideDelayMs clamped to MIN_HIDE_DELAY_MS");
 eq(normAuto.hideHoverDelayMs, 0, "hideHoverDelayMs defaults to 0ms");
 eq(normAuto.hideDelayMs, CM.DEFAULT_HIDE_DELAY_MS, "hideDelayMs defaults to 2000ms");
+eq(normAuto.idleFade, false, "idleFade defaults to false");
+eq(normAuto.idleFadeDelayMs, CM.DEFAULT_IDLE_FADE_DELAY_MS, "idleFadeDelayMs defaults to 3000ms");
+eq(normAuto.idleFadeTransparency, CM.DEFAULT_IDLE_FADE_TRANSPARENCY, "idleFadeTransparency defaults to 65%");
+eq(normCustom.idleFade, true, "idleFade preserves true");
+eq(normCustom.idleFadeDelayMs, CM.MAX_IDLE_FADE_DELAY_MS, "idleFadeDelayMs clamped to MAX_IDLE_FADE_DELAY_MS");
+eq(normCustom.idleFadeTransparency, CM.MAX_IDLE_FADE_TRANSPARENCY, "idleFadeTransparency clamped to MAX_IDLE_FADE_TRANSPARENCY");
 
 // ===== 7. Wiring & integration assertions =====
 const svcSrc = read("services/ClipService.qml");
@@ -123,7 +149,10 @@ ok(/hidesDockAutoSlots/.test(svcSrc), "ClipService exposes hidesDockAutoSlots");
 ok(/syncBarPosition/.test(svcSrc), "ClipService updates auto-placed Clips on Bar position change");
 ok(/anchorLength:\s*clipWin\.pillThickness/.test(clipSrc), "WorkspaceClip uses a complete square anchor");
 ok(/anchorHitZone/.test(clipSrc), "WorkspaceClip uses exact triangle hit testing");
-ok(/cyanCol/.test(clipSrc) && /clickFlashTimer/.test(clipSrc), "WorkspaceClip highlights triangles cyan on hover and fully cyan on click");
+ok(/windowEdgeInsets/.test(clipSrc) && /general\.gaps_out/.test(clipSrc), "WorkspaceClip aligns Main Clip square to Hyprland tiled window edges");
+ok(/anchorFrameShape/.test(clipSrc) && /Shape\.CurveRenderer/.test(clipSrc) && /anchorCut/.test(clipSrc), "WorkspaceClip renders cyberpunk 45-degree cut corners via CurveRenderer");
+ok(/cyanCol/.test(clipSrc) && /magCol/.test(clipSrc) && /magHot/.test(clipSrc) && /clickFlashTimer/.test(clipSrc), "WorkspaceClip styles Next/Prev triangles with cyan outline, dim->bright magenta hover, and cyan click flash");
+ok(/idleFadeTimer/.test(clipSrc) && /idleFadeTransparency/.test(clipSrc) && /duration:\s*clipWin\.idleFaded\s*\?\s*420\s*:\s*0/.test(clipSrc), "WorkspaceClip supports Never-hide idle fade with instant unfade on hover");
 ok(/edgeRevealTimer/.test(clipSrc) && /hideDelayMs/.test(clipSrc) && /hideHoverDelayMs/.test(clipSrc), "WorkspaceClip uses configurable Smart Hide hover-appear and hide delays");
 ok(/stepWorkspaceFor\(clipWin\.screen,\s*clipWin\.hyprMonitor,\s*1,\s*true\)/.test(clipSrc), "WorkspaceClip disables cursor warp when stepping workspaces");
 ok(/saveWorkspaceFor/.test(clipSrc) && /restoreWorkspaceFor/.test(clipSrc), "WorkspaceClip wires Save/Restore Workspace");
@@ -132,6 +161,7 @@ ok(!/dragRemoveReady/.test(clipSrc) && !/actionSlot/.test(clipSrc), "WorkspaceCl
 ok(/WlrLayershell\.layer:\s*WlrLayer\.Top/.test(clipSrc), "WorkspaceClip stays on Top layer across all hiding modes");
 ok(/Save Workspace/.test(menuSrc) && /Restore Workspace/.test(menuSrc), "ClipAnchorMenu exposes Save & Restore Workspace");
 ok(/Never hide/.test(menuSrc) && !/Always on top/.test(menuSrc), "ClipAnchorMenu labels off mode as Never hide and removes redundant Always on top toggle");
+ok(/Fade when idle/.test(menuSrc) && /Fade delay/.test(menuSrc) && /Final transparency/.test(menuSrc) && /SliderRow/.test(menuSrc), "ClipAnchorMenu exposes Never-hide Fade toggle, Fade delay, and Transparency slider");
 ok(/Auto recreate on first create/.test(menuSrc) && /Hover appear/.test(menuSrc) && /Hide delay/.test(menuSrc), "ClipAnchorMenu exposes auto-recreate and Smart Hide timing controls");
 ok(/EditClipBoard/.test(traySrc) && /label:\s*"CLIP"/.test(traySrc), "EditTray adds dedicated CLIP tab");
 ok(/CornerPickKey/.test(boardSrc) && /workspaces\.autoRecreate/.test(boardSrc), "EditClipBoard provides visual corner picker and auto-recreate toggle");
@@ -139,7 +169,7 @@ ok(/property bool removable:\s*true/.test(chromeSrc) && /property bool snapToGri
 ok(/id\.indexOf\("clip:"\) === 0/.test(editSrc), "EditMode recognizes clip:<screen> targets");
 ok(/ClipService\.hidesDockAutoSlots/.test(dockSrc), "Dock suppresses unpinned autoSlots when Clip owns open apps");
 ok(/function stepWorkspaceFor\(/.test(wsSrc) && /function saveWorkspaceFor\(/.test(wsSrc) && /function restoreWorkspaceFor\(/.test(wsSrc) && /function dispatchBatch\(/.test(wsSrc) && /cursor:no_warps/.test(wsSrc), "WorkspaceSyncService exposes monitor-targeted step/save/restore and atomic no-warp dispatch");
-ok(/title:\s*"Workspace Clip"/.test(pageSrc) && /Hover appear delay/.test(pageSrc) && /Delay before hide/.test(pageSrc) && /workspaces\.autoRecreate/.test(pageSrc), "SettingsPageDesktop exposes Workspace Clip, Smart Hide timing & auto-recreate");
+ok(/title:\s*"Workspace Clip"/.test(pageSrc) && /Hover appear delay/.test(pageSrc) && /Delay before hide/.test(pageSrc) && /Fade when idle/.test(pageSrc) && /Fade delay/.test(pageSrc) && /Final transparency/.test(pageSrc) && /workspaces\.autoRecreate/.test(pageSrc), "SettingsPageDesktop exposes Workspace Clip, Smart Hide timing, Never-hide idle fade & auto-recreate");
 ok(/import qs\.modules\.sekai\.clip/.test(shellSrc) && /WorkspaceClip\s*\{\}/.test(shellSrc) && /target:\s*"clip"/.test(shellSrc), "shell.qml wires WorkspaceClip per monitor and clip IPC");
 
 console.log(`clip_unit: ${n} checks passed`);

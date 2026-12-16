@@ -1175,6 +1175,54 @@ SettingsPage {
         }
 
         SettingToggle {
+            visible: SettingsService.get("clip.hideMode") === "off"
+            icon: "opacity"
+            label: "Fade when idle"
+            detail: "Smoothly fade Clip transparency after inactivity; hovering unfades instantly"
+            checked: SettingsService.flag("clip.idleFade")
+            onToggled: {
+                const next = !SettingsService.flag("clip.idleFade")
+                SettingsService.set("clip.idleFade", next)
+                ClipService.applyAll({ idleFade: next })
+            }
+        }
+
+        SettingSlider {
+            width: page.halfWidth
+            visible: SettingsService.get("clip.hideMode") === "off" && SettingsService.flag("clip.idleFade")
+            icon: "hourglass_top"
+            label: "Fade delay"
+            from: 0
+            to: 30
+            step: 0.5
+            decimals: 1
+            suffix: " s"
+            value: Number(SettingsService.get("clip.idleFadeDelayMs") || 0) / 1000
+            onMoved: v => {
+                const ms = Math.round(v * 1000)
+                SettingsService.set("clip.idleFadeDelayMs", ms)
+                ClipService.applyAll({ idleFadeDelayMs: ms })
+            }
+        }
+
+        SettingSlider {
+            width: page.halfWidth
+            visible: SettingsService.get("clip.hideMode") === "off" && SettingsService.flag("clip.idleFade")
+            icon: "opacity"
+            label: "Final transparency"
+            from: 0
+            to: 100
+            step: 5
+            suffix: "%"
+            value: SettingsService.get("clip.idleFadeTransparency")
+            onMoved: v => {
+                const pct = Math.round(v)
+                SettingsService.set("clip.idleFadeTransparency", pct)
+                ClipService.applyAll({ idleFadeTransparency: pct })
+            }
+        }
+
+        SettingToggle {
             icon: "unfold_less"
             label: "Auto-shrink"
             detail: "Collapse open-app icons into the square workspace anchor after inactivity"

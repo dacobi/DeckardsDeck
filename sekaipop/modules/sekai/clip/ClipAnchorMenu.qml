@@ -29,6 +29,9 @@ DockCard {
     readonly property string curHide: root.rec ? root.rec.hideMode : "off"
     readonly property int curHideHoverMs: root.rec ? root.rec.hideHoverDelayMs : CM.DEFAULT_HIDE_HOVER_MS
     readonly property int curHideDelayMs: root.rec ? root.rec.hideDelayMs : CM.DEFAULT_HIDE_DELAY_MS
+    readonly property bool curIdleFade: root.rec ? root.rec.idleFade === true : false
+    readonly property int curIdleFadeDelayMs: root.rec ? root.rec.idleFadeDelayMs : CM.DEFAULT_IDLE_FADE_DELAY_MS
+    readonly property int curIdleFadeTransparency: root.rec ? root.rec.idleFadeTransparency : CM.DEFAULT_IDLE_FADE_TRANSPARENCY
     readonly property string curStyle: root.rec ? root.rec.style : "float"
     readonly property bool curAutoShrink: root.rec ? root.rec.autoShrink : false
     readonly property bool curShrinkHoverOpen: root.rec ? root.rec.shrinkHoverOpen : true
@@ -274,6 +277,106 @@ DockCard {
         }
     }
 
+    component SliderRow: Item {
+        id: slrow
+        property string label: ""
+        property string icon: ""
+        property int value: 0
+        property int from: 0
+        property int to: 100
+        property int step: 5
+        property string suffix: "%"
+        signal moved(int val)
+
+        width: root.menuW
+        height: 46
+
+        readonly property real ratio: to > from ? Math.max(0, Math.min(1, (value - from) / (to - from))) : 0
+
+        MaterialIcon {
+            x: 8
+            y: 4
+            name: slrow.icon
+            size: 16
+            color: mt.ink
+        }
+
+        Text {
+            x: 30
+            y: 4
+            width: parent.width - 78
+            elide: Text.ElideRight
+            text: slrow.label
+            color: mt.ink
+            font.family: mt.fontFamily
+            font.pixelSize: 12
+            font.weight: Font.Bold
+        }
+
+        Text {
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            y: 4
+            text: slrow.value + slrow.suffix
+            color: mt.accentCyan
+            font.family: mt.fontFamily
+            font.pixelSize: 12
+            font.weight: Font.ExtraBold
+        }
+
+        Item {
+            id: trackHit
+            x: 8
+            y: 24
+            width: parent.width - 16
+            height: 20
+
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
+                height: 6
+                radius: mt.edgy ? 2 : 3
+                color: mt.surfaceDivider
+
+                Rectangle {
+                    width: Math.round(parent.width * slrow.ratio)
+                    height: parent.height
+                    radius: parent.radius
+                    color: mt.accentCyan
+                }
+            }
+
+            Rectangle {
+                x: Math.round((parent.width - width) * slrow.ratio)
+                anchors.verticalCenter: parent.verticalCenter
+                width: 14
+                height: 14
+                radius: mt.edgy ? 3 : 7
+                color: slArea.pressed ? mt.accentCyan : mt.surface
+                border.width: 2
+                border.color: mt.accentCyan
+                antialiasing: true
+            }
+
+            MouseArea {
+                id: slArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                function pickAt(mx) {
+                    const r = Math.max(0, Math.min(1, mx / Math.max(1, width)))
+                    const raw = slrow.from + r * (slrow.to - slrow.from)
+                    const snapped = Math.round(raw / Math.max(1, slrow.step)) * Math.max(1, slrow.step)
+                    const clamped = Math.max(slrow.from, Math.min(slrow.to, snapped))
+                    if (clamped !== slrow.value)
+                        slrow.moved(clamped)
+                }
+                onPressed: mouse => pickAt(mouse.x)
+                onPositionChanged: mouse => { if (pressed) pickAt(mouse.x) }
+            }
+        }
+    }
+
     Column {
         id: col
         x: root.pad
@@ -475,6 +578,35 @@ DockCard {
             valueText: (root.curHideDelayMs / 1000).toFixed(1) + "s"
             onDec: root.patch({ hideDelayMs: Math.max(CM.MIN_HIDE_DELAY_MS, root.curHideDelayMs - 200) })
             onInc: root.patch({ hideDelayMs: Math.min(CM.MAX_HIDE_DELAY_MS, root.curHideDelayMs + 200) })
+        }
+
+        ToggleRow {
+            visible: root.curHide === "off"
+            icon: "opacity"
+            label: "Fade when idle"
+            checked: root.curIdleFade
+            onToggled: root.patch({ idleFade: !root.curIdleFade })
+        }
+
+        StepRow {
+            visible: root.curHide === "off" && root.curIdleFade
+            icon: "hourglass_top"
+            label: "Fade delay"
+            valueText: (root.curIdleFadeDelayMs / 1000).toFixed(1) + "s"
+            onDec: root.patch({ idleFadeDelayMs: Math.max(CM.MIN_IDLE_FADE_DELAY_MS, root.curIdleFadeDelayMs - 500) })
+            onInc: root.patch({ idleFadeDelayMs: Math.min(CM.MAX_IDLE_FADE_DELAY_MS, root.curIdleFadeDelayMs + 500) })
+        }
+
+        SliderRow {
+            visible: root.curHide === "off" && root.curIdleFade
+            icon: "opacity"
+            label: "Final transparency"
+            from: CM.MIN_IDLE_FADE_TRANSPARENCY
+            to: CM.MAX_IDLE_FADE_TRANSPARENCY
+            step: 5
+            suffix: "%"
+            value: root.curIdleFadeTransparency
+            onMoved: v => root.patch({ idleFadeTransparency: v })
         }
 
         ToggleRow {

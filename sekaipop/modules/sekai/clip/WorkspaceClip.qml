@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Shapes
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Widgets
@@ -14,11 +15,12 @@ import "../../common/functions/ClipMath.js" as CM
 
 // Built-in per-monitor Workspace Clip widget (WindowMaker Clip inspired).
 // Matches LauncherBar's cyberpunk look/layout while replacing the narrow Anchor Strip
-// with a complete square Anchor containing:
-//   - Top-right magenta-outlined triangular button -> Next workspace
-//   - Bottom-left magenta-outlined triangular button -> Previous workspace
-//   - Centered logical workspace number framed by corner cyberpunk lines
-//   - Click center to toggle open/close; Auto-shrink + Hover-to-open supported
+// with a complete chamfered square Anchor containing:
+//   - Top-left triangular button (cyan outline, dim->bright magenta hover, cyan click) -> Next workspace
+//   - Bottom-right triangular button (cyan outline, dim->bright magenta hover, cyan click) -> Previous workspace
+//   - 45° cyberpunk cut corners on top-right & bottom-left with parallel corner accent ticks
+//   - Centered logical workspace number; outer edges aligned flush with tiled Hyprland windows
+//   - Click center to toggle open/close; Auto-shrink + Hover-to-open & Never-hide Idle Fade supported
 //   - Right-click Anchor -> Save Workspace / Restore Workspace (hyprflow) + settings
 //   - Dynamic icons for open apps on this workspace (grouped by app class)
 //   - Edit Desktop: resize, alignment toolbar, plus drag-to-break-loose from walls
@@ -65,6 +67,9 @@ PanelWindow {
     readonly property string hideMode: clipWin.rec ? clipWin.rec.hideMode : "off"
     readonly property int hideHoverDelayMs: clipWin.rec ? clipWin.rec.hideHoverDelayMs : CM.DEFAULT_HIDE_HOVER_MS
     readonly property int hideDelayMs: clipWin.rec ? clipWin.rec.hideDelayMs : CM.DEFAULT_HIDE_DELAY_MS
+    readonly property bool idleFade: clipWin.rec ? clipWin.rec.idleFade === true : false
+    readonly property int idleFadeDelayMs: clipWin.rec ? clipWin.rec.idleFadeDelayMs : CM.DEFAULT_IDLE_FADE_DELAY_MS
+    readonly property int idleFadeTransparency: clipWin.rec ? clipWin.rec.idleFadeTransparency : CM.DEFAULT_IDLE_FADE_TRANSPARENCY
     readonly property bool alwaysOnTop: clipWin.rec ? clipWin.rec.alwaysOnTop : true
     readonly property bool reserveSpace: clipWin.rec ? clipWin.rec.reserveSpace : false
     readonly property bool autoShrink: clipWin.rec ? clipWin.rec.autoShrink : false
@@ -91,29 +96,38 @@ PanelWindow {
     readonly property real anchorGap: Math.max(6, Math.round(clipWin.iconSize * 0.16))
 
     readonly property real barClearance: SettingsService.flag("bar.visible") ? BarPositionService.reserved : 0
+    readonly property real hyprGapsOutPx: Math.max(0, HyprlandSettings.num("general.gaps_out", 14))
+    readonly property real ownExclusivePx: (clipWin.reserveSpace && !clipWin.editing)
+        ? Math.max(0, Number(clipWin.exclusiveZone) || 0)
+        : 0
+
+    // Exact per-edge outer visual insets of Hyprland tiled windows in design pixels
+    // (`monitor.reserved + general:gaps_out`, subtracting Clip's own exclusiveZone on
+    // its docked edge to avoid feedback loops when reserveSpace is enabled).
+    readonly property var winInsets: {
+        if (clipWin.fullBar)
+            return { left: 0, top: 0, right: 0, bottom: 0 }
+        const rawRes = clipWin.hyprMonitor?.lastIpcObject?.reserved
+        let res = null
+        if (rawRes && rawRes.length >= 4) {
+            res = [
+                Math.max(0, Number(rawRes[0]) - (clipWin.position === "left" ? clipWin.ownExclusivePx : 0)),
+                Math.max(0, Number(rawRes[1]) - (clipWin.position === "top" ? clipWin.ownExclusivePx : 0)),
+                Math.max(0, Number(rawRes[2]) - (clipWin.position === "right" ? clipWin.ownExclusivePx : 0)),
+                Math.max(0, Number(rawRes[3]) - (clipWin.position === "bottom" ? clipWin.ownExclusivePx : 0))
+            ]
+        }
+        return CM.windowEdgeInsets(res, clipWin.hyprGapsOutPx, clipWin.uiScale, BarPositionService.position, clipWin.barClearance)
+    }
     readonly property real edgeMargin: {
-        const base = clipWin.fullBar ? 0 : 8
-        return (BarPositionService.position === clipWin.position && clipWin.barClearance > 0)
-            ? (clipWin.barClearance + base)
-            : base
+        if (clipWin.position === "left") return clipWin.winInsets.left
+        if (clipWin.position === "right") return clipWin.winInsets.right
+        if (clipWin.position === "top") return clipWin.winInsets.top
+        return clipWin.winInsets.bottom
     }
-    // Perpendicular bar clearance along the docked wall (e.g. Bar on top while Clip is on left/right).
-    readonly property real wallMinPad: {
-        const bp = BarPositionService.position
-        if (clipWin.edgeVertical && bp === "top" && clipWin.barClearance > 0)
-            return clipWin.barClearance + 8
-        if (!clipWin.edgeVertical && bp === "left" && clipWin.barClearance > 0)
-            return clipWin.barClearance + 8
-        return clipWin.fullBar ? 0 : 8
-    }
-    readonly property real wallMaxPad: {
-        const bp = BarPositionService.position
-        if (clipWin.edgeVertical && bp === "bottom" && clipWin.barClearance > 0)
-            return clipWin.barClearance + 8
-        if (!clipWin.edgeVertical && bp === "right" && clipWin.barClearance > 0)
-            return clipWin.barClearance + 8
-        return clipWin.fullBar ? 0 : 8
-    }
+    // Perpendicular window-edge insets along the docked wall (top/bottom on left/right walls; left/right on top/bottom walls).
+    readonly property real wallMinPad: clipWin.edgeVertical ? clipWin.winInsets.top : clipWin.winInsets.left
+    readonly property real wallMaxPad: clipWin.edgeVertical ? clipWin.winInsets.bottom : clipWin.winInsets.right
 
     // ===== Workspace tracking & open apps =====
     readonly property bool usingLua: Hyprland.usingLua !== false
@@ -590,6 +604,55 @@ PanelWindow {
     }
     readonly property bool tucked: clipWin.autoHideOn && !clipWin.revealed && clipWin.hideSlide > 0.95
 
+    // ===== Never-hide Idle Fade (smooth fade out after delay, instant unfade on hover) =====
+    readonly property bool idleFadeActive: clipWin.hideMode === "off"
+        && clipWin.idleFade
+        && clipWin.idleFadeTransparency > 0
+    readonly property bool idleFadeBusy: clipWin.barPointerInside
+        || clipWin.anchorMenuOpen
+        || clipWin.appMenuOpen
+        || clipWin.editing
+        || clipWin.peeked
+    property bool idleFaded: false
+    readonly property real idleTargetOpacity: clipWin.idleFaded
+        ? Math.max(0, Math.min(1, 1.0 - clipWin.idleFadeTransparency / 100.0))
+        : 1.0
+
+    Timer {
+        id: idleFadeTimer
+        interval: Math.max(1, clipWin.idleFadeDelayMs)
+        repeat: false
+        onTriggered: {
+            if (clipWin.idleFadeActive && !clipWin.idleFadeBusy)
+                clipWin.idleFaded = true
+        }
+    }
+
+    function updateIdleFade() {
+        if (!clipWin.idleFadeActive || clipWin.idleFadeBusy) {
+            idleFadeTimer.stop()
+            clipWin.idleFaded = false
+            return
+        }
+        if (clipWin.idleFadeDelayMs <= 0) {
+            idleFadeTimer.stop()
+            clipWin.idleFaded = true
+        } else if (!clipWin.idleFaded) {
+            idleFadeTimer.restart()
+        }
+    }
+
+    onIdleFadeActiveChanged: clipWin.updateIdleFade()
+    onIdleFadeBusyChanged: clipWin.updateIdleFade()
+    onIdleFadeDelayMsChanged: {
+        if (clipWin.idleFadeActive && !clipWin.idleFadeBusy && !clipWin.idleFaded)
+            clipWin.updateIdleFade()
+    }
+    onAnimReadyChanged: {
+        if (clipWin.animReady)
+            clipWin.updateIdleFade()
+    }
+
     // ===== Geometry =====
     readonly property int appCount: clipWin.openApps.length
     readonly property real appBlockLength: clipWin.appCount > 0
@@ -616,7 +679,8 @@ PanelWindow {
             clipWin.screenW,
             clipWin.screenH,
             clipWin.barClearance,
-            clipWin.fullBar ? 0 : 8
+            clipWin.fullBar ? 0 : 8,
+            clipWin.winInsets
         )
         return placed.edgeOffset
     }
@@ -923,7 +987,8 @@ PanelWindow {
                         clipWin.screenW,
                         clipWin.screenH,
                         clipWin.barClearance,
-                        8
+                        8,
+                        clipWin.winInsets
                     )
                     readonly property bool previewVert: placement.orientation === "vertical"
                     readonly property real previewLen: Math.max(clipWin.pillThickness, Math.min(200, clipWin.pillLength))
@@ -931,17 +996,17 @@ PanelWindow {
                     readonly property real ph: previewVert ? previewLen : clipWin.pillThickness
                     readonly property real px: {
                         if (placement.position === "left")
-                            return (BarPositionService.position === "left" ? clipWin.barClearance : 0) + 8
+                            return clipWin.winInsets.left
                         if (placement.position === "right")
-                            return clipWin.screenW - pw - (BarPositionService.position === "right" ? clipWin.barClearance : 0) - 8
-                        return placement.growReverse ? Math.max(8, placement.edgeOffset - pw) : placement.edgeOffset
+                            return clipWin.screenW - pw - clipWin.winInsets.right
+                        return placement.growReverse ? Math.max(clipWin.winInsets.left, placement.edgeOffset - pw) : placement.edgeOffset
                     }
                     readonly property real py: {
                         if (placement.position === "top")
-                            return (BarPositionService.position === "top" ? clipWin.barClearance : 0) + 8
+                            return clipWin.winInsets.top
                         if (placement.position === "bottom")
-                            return clipWin.screenH - ph - (BarPositionService.position === "bottom" ? clipWin.barClearance : 0) - 8
-                        return placement.growReverse ? Math.max(8, placement.edgeOffset - ph) : placement.edgeOffset
+                            return clipWin.screenH - ph - clipWin.winInsets.bottom
+                        return placement.growReverse ? Math.max(clipWin.winInsets.top, placement.edgeOffset - ph) : placement.edgeOffset
                     }
 
                     z: 25
@@ -969,6 +1034,15 @@ PanelWindow {
                 z: clipWin.freeDragging ? 35 : 10
                 width: clipWin.pillW
                 height: clipWin.pillH
+                opacity: clipWin.idleTargetOpacity
+
+                Behavior on opacity {
+                    enabled: clipWin.animReady
+                    NumberAnimation {
+                        duration: clipWin.idleFaded ? 420 : 0
+                        easing.type: Easing.OutCubic
+                    }
+                }
 
                 property bool clamping: false
                 property real breakPullX: 0
@@ -1044,11 +1118,19 @@ PanelWindow {
 
                 HoverHandler { id: stripHover }
 
-                // Background body (exact same Pill look as LauncherBar)
+                // Background tray behind open-app slots (extends cleanly beside the chamfered
+                // square Anchor so the Anchor's 45° cut corners stay unobstructed and crisp).
+                readonly property real appTraySpan: Math.max(0, clipWin.pillLength - clipWin.anchorLength - clipWin.anchorGap + 4)
+                readonly property real bodyShadowDx: clipWin.fullBar ? 0 : (mt.edgy ? 2 : 0)
+                readonly property real bodyShadowDy: clipWin.fullBar ? 0 : mt.shadowOffset
+
                 Pill {
                     id: bodyPill
-                    anchors.fill: parent
-                    visible: clipWin.look !== "transparent"
+                    x: clipWin.vertical ? 0 : clipWin.axisCoord(clipWin.anchorLength + clipWin.anchorGap - 4, pillBox.appTraySpan)
+                    y: clipWin.vertical ? clipWin.axisCoord(clipWin.anchorLength + clipWin.anchorGap - 4, pillBox.appTraySpan) : 0
+                    width: (clipWin.vertical ? pillBox.width : pillBox.appTraySpan) + pillBox.bodyShadowDx
+                    height: (clipWin.vertical ? pillBox.appTraySpan : pillBox.height) + pillBox.bodyShadowDy
+                    visible: clipWin.look !== "transparent" && clipWin.hasAnySlots && pillBox.appTraySpan > 8
                     capRim: clipWin.capKeys
                     flat: clipWin.capKeys
                     cornerRadius: clipWin.fullBar ? 0 : (mt.edgy ? mt.radiusInner : mt.radiusOuter)
@@ -1059,11 +1141,13 @@ PanelWindow {
                         ? (clipWin.hoveredCorner !== "" ? mt.accentCyan : mt.accentAmber)
                         : (clipWin.capKeys ? mt.capRim : (mt.edgy ? mt.hudBorder : mt.ringWhite))
                     ringColorBottom: ringColorTop
-                    shadowDx: clipWin.fullBar ? 0 : (mt.edgy ? 2 : 0)
-                    shadowDy: clipWin.fullBar ? 0 : mt.shadowOffset
+                    shadowDx: pillBox.bodyShadowDx
+                    shadowDy: pillBox.bodyShadowDy
                 }
 
-                // ===== SQUARE CYBERPUNK CLIP ANCHOR (with magenta corner triangle workspace buttons) =====
+                // ===== SQUARE CYBERPUNK CLIP ANCHOR =====
+                // Top-left triangle -> Next workspace; Bottom-right triangle -> Previous workspace;
+                // Top-right & bottom-left corners -> 45° cyberpunk chamfer cuts.
                 Item {
                     id: anchorStrip
                     z: 12
@@ -1082,52 +1166,113 @@ PanelWindow {
                         onTriggered: anchorStrip.clickedZone = ""
                     }
 
-                    readonly property color accentCol: (clipWin.anchorHovered || clipWin.anchorMenuOpen)
-                        ? mt.accentCyan : mt.hudBorder
-                    readonly property color triStrokeBase: mt.edgy
-                        ? Qt.lighter(mt.accentAmber, 1.25)
-                        : mt.accentFrame
-                    readonly property color triStrokeHot: Qt.lighter(triStrokeBase, 1.25)
+                    readonly property real anchorCut: (mt.edgy && !clipWin.fullBar)
+                        ? Math.max(8, Math.round(clipWin.anchorLength * 0.17))
+                        : 0
+                    readonly property color accentCol: clipWin.freeDragging
+                        ? (clipWin.hoveredCorner !== "" ? mt.accentCyan : mt.accentAmber)
+                        : ((clipWin.anchorHovered || clipWin.anchorMenuOpen) ? mt.accentCyan : mt.hudBorder)
+                    readonly property color anchorFillCol: (anchorStrip.hoveredZone === "center" || clipWin.anchorMenuOpen)
+                        ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.22)
+                        : Qt.darker(mt.hudSurface, 1.3)
+                    readonly property color triMagBase: mt.edgy ? mt.accentAmber : mt.accentFrame
+                    readonly property color triMagHot: Qt.lighter(triMagBase, 1.32)
 
-                    // Outer metallic square frame
-                    Rectangle {
+                    // Chamfered drop-shadow behind the square Anchor (extends outside so outer
+                    // border edges align flush with tiled windows).
+                    Shape {
+                        id: anchorShadow
+                        preferredRendererType: Shape.CurveRenderer
+                        visible: mt.edgy && !clipWin.fullBar && !clipWin.capKeys && clipWin.look !== "transparent" && anchorStrip.width > 8
+                        x: pillBox.bodyShadowDx
+                        y: pillBox.bodyShadowDy
+                        width: anchorStrip.width
+                        height: anchorStrip.height
+
+                        ShapePath {
+                            strokeWidth: 1.2
+                            strokeColor: Qt.rgba(mt.line.r, mt.line.g, mt.line.b, mt.dark ? 0.72 : 0.38)
+                            fillColor: Qt.rgba(0.02, 0.02, 0.05, mt.dark ? 0.78 : 0.28)
+                            startX: 0
+                            startY: 0
+                            PathLine { x: Math.max(0, anchorShadow.width - anchorStrip.anchorCut); y: 0 }
+                            PathLine { x: anchorShadow.width; y: Math.min(anchorShadow.height, anchorStrip.anchorCut) }
+                            PathLine { x: anchorShadow.width; y: anchorShadow.height }
+                            PathLine { x: Math.min(anchorShadow.width, anchorStrip.anchorCut); y: anchorShadow.height }
+                            PathLine { x: 0; y: Math.max(0, anchorShadow.height - anchorStrip.anchorCut) }
+                            PathLine { x: 0; y: 0 }
+                        }
+                    }
+
+                    // Outer square frame (cyberpunk 45° cut-corner HUD Shape in edgy mode;
+                    // rounded Rectangle in classic SekaiPop mode).
+                    Item {
                         id: anchorFrame
                         anchors.fill: parent
-                        anchors.margins: 2
-                        radius: clipWin.fullBar ? 2 : (mt.edgy ? 4 : 10)
-                        color: (anchorStrip.hoveredZone === "center" || clipWin.anchorMenuOpen)
-                            ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.22)
-                            : Qt.darker(mt.hudSurface, 1.3)
-                        border.width: 2
-                        border.color: anchorStrip.accentCol
-                        antialiasing: true
 
-                        Behavior on border.color { ColorAnimation { duration: 120 } }
-                        Behavior on color { ColorAnimation { duration: 120 } }
+                        Shape {
+                            id: anchorFrameShape
+                            preferredRendererType: Shape.CurveRenderer
+                            visible: mt.edgy && anchorFrame.width > 8 && anchorFrame.height > 8
+                            anchors.fill: parent
+
+                            ShapePath {
+                                strokeWidth: 2
+                                strokeColor: anchorStrip.accentCol
+                                fillColor: clipWin.look === "transparent"
+                                    ? Qt.rgba(anchorStrip.anchorFillCol.r, anchorStrip.anchorFillCol.g, anchorStrip.anchorFillCol.b, 0.45)
+                                    : anchorStrip.anchorFillCol
+                                startX: 0
+                                startY: 0
+                                PathLine { x: Math.max(0, anchorFrameShape.width - anchorStrip.anchorCut); y: 0 }
+                                PathLine { x: anchorFrameShape.width; y: Math.min(anchorFrameShape.height, anchorStrip.anchorCut) }
+                                PathLine { x: anchorFrameShape.width; y: anchorFrameShape.height }
+                                PathLine { x: Math.min(anchorFrameShape.width, anchorStrip.anchorCut); y: anchorFrameShape.height }
+                                PathLine { x: 0; y: Math.max(0, anchorFrameShape.height - anchorStrip.anchorCut) }
+                                PathLine { x: 0; y: 0 }
+                            }
+                        }
+
+                        Rectangle {
+                            visible: !mt.edgy
+                            anchors.fill: parent
+                            radius: clipWin.fullBar ? 2 : 10
+                            color: anchorStrip.anchorFillCol
+                            border.width: 2
+                            border.color: anchorStrip.accentCol
+                            antialiasing: true
+
+                            Behavior on border.color { ColorAnimation { duration: 120 } }
+                            Behavior on color { ColorAnimation { duration: 120 } }
+                        }
 
                         // Canvas draws:
-                        //   1. Decorative cyberpunk lines tucked into the top-left & bottom-right corners
-                        //      (moved outward to leave clean space for the two corner triangle buttons).
-                        //   2. Well-defined magenta-outlined triangular buttons:
-                        //      - Top-right corner -> Next workspace
-                        //      - Bottom-left corner -> Previous workspace
+                        //   1. Decorative cyberpunk corner accents tucked along the top-right & bottom-left
+                        //      45° cut corners (parallel to the chamfers).
+                        //   2. Mirrored triangular workspace buttons:
+                        //      - Top-left corner     -> Next workspace
+                        //      - Bottom-right corner -> Previous workspace
+                        //      Color scheme: cyan outer outline, dim magenta inner fill at rest,
+                        //      lit-up bright magenta on hover, full cyan on press/click flash.
                         Canvas {
                             id: anchorArt
                             anchors.fill: parent
                             antialiasing: true
 
-                            readonly property color strokeCol: anchorStrip.triStrokeBase
-                            readonly property color strokeHot: anchorStrip.triStrokeHot
                             readonly property color cyanCol: mt.accentCyan
+                            readonly property color magCol: anchorStrip.triMagBase
+                            readonly property color magHot: anchorStrip.triMagHot
                             readonly property color lineCol: anchorStrip.accentCol
+                            readonly property real cutLen: anchorStrip.anchorCut
                             readonly property string hZone: anchorStrip.hoveredZone
                             readonly property string pZone: anchorStrip.pressedZone
                             readonly property string cZone: anchorStrip.clickedZone
 
-                            onStrokeColChanged: requestPaint()
-                            onStrokeHotChanged: requestPaint()
                             onCyanColChanged: requestPaint()
+                            onMagColChanged: requestPaint()
+                            onMagHotChanged: requestPaint()
                             onLineColChanged: requestPaint()
+                            onCutLenChanged: requestPaint()
                             onHZoneChanged: requestPaint()
                             onPZoneChanged: requestPaint()
                             onCZoneChanged: requestPaint()
@@ -1142,128 +1287,104 @@ PanelWindow {
                                 if (w < 16 || h < 16)
                                     return
 
-                                const pad = Math.max(4, Math.round(w * 0.09))
+                                const pad = Math.max(5, Math.round(w * 0.095))
                                 const leg = Math.max(11, Math.round((w - pad * 2) * 0.40))
+                                const cut = Math.max(0, cutLen)
 
-                                // --- Decorative cyberpunk lines tucked in top-left & bottom-right ---
+                                // --- Decorative cyberpunk lines tucked along top-right & bottom-left cuts ---
                                 ctx.save()
-                                ctx.strokeStyle = Qt.rgba(lineCol.r, lineCol.g, lineCol.b, 0.55)
-                                ctx.lineWidth = 1.6
+                                ctx.strokeStyle = Qt.rgba(lineCol.r, lineCol.g, lineCol.b, 0.58)
+                                ctx.lineWidth = 1.5
                                 ctx.lineCap = "square"
 
-                                const tlLen = Math.max(6, Math.round(leg * 0.58))
-                                // Top-left stepped corner lines
-                                ctx.beginPath()
-                                ctx.moveTo(pad, pad + tlLen)
-                                ctx.lineTo(pad, pad)
-                                ctx.lineTo(pad + tlLen, pad)
-                                ctx.moveTo(pad + 3.5, pad + Math.round(tlLen * 0.65))
-                                ctx.lineTo(pad + 3.5, pad + 3.5)
-                                ctx.lineTo(pad + Math.round(tlLen * 0.65), pad + 3.5)
-                                ctx.stroke()
-
-                                // Bottom-right stepped corner lines
-                                ctx.beginPath()
-                                ctx.moveTo(w - pad - tlLen, h - pad)
-                                ctx.lineTo(w - pad, h - pad)
-                                ctx.lineTo(w - pad, h - pad - tlLen)
-                                ctx.moveTo(w - pad - Math.round(tlLen * 0.65), h - pad - 3.5)
-                                ctx.lineTo(w - pad - 3.5, h - pad - 3.5)
-                                ctx.lineTo(w - pad - 3.5, h - pad - Math.round(tlLen * 0.65))
-                                ctx.stroke()
-                                ctx.restore()
-
-                                // --- Top-right triangular button (Next workspace) ---
-                                // Rest: magenta outline + soft magenta fill
-                                // Hover: magenta outline + cyan inner hover highlight
-                                // Press/Click: fully cyan (solid cyan fill + cyan outline)
-                                const nextHot = (hZone === "next")
-                                const nextFull = (pZone === "next" || cZone === "next")
-                                ctx.save()
-                                ctx.beginPath()
-                                ctx.moveTo(w - pad - leg, pad)
-                                ctx.lineTo(w - pad, pad)
-                                ctx.lineTo(w - pad, pad + leg)
-                                ctx.closePath()
-                                if (nextFull) {
-                                    ctx.fillStyle = Qt.rgba(cyanCol.r, cyanCol.g, cyanCol.b, 0.95)
-                                    ctx.fill()
-                                    ctx.lineWidth = 2.2
-                                    ctx.lineJoin = "miter"
-                                    ctx.strokeStyle = cyanCol
-                                    ctx.stroke()
-                                } else if (nextHot) {
-                                    ctx.fillStyle = Qt.rgba(cyanCol.r, cyanCol.g, cyanCol.b, 0.42)
-                                    ctx.fill()
-                                    ctx.lineWidth = 2.0
-                                    ctx.lineJoin = "miter"
-                                    ctx.strokeStyle = strokeHot
-                                    ctx.stroke()
-                                    // Crisp inner cyan highlight along inside of triangle
-                                    const inset = 2.6
-                                    if (leg > inset * 3) {
-                                        ctx.beginPath()
-                                        ctx.moveTo(w - pad - leg + inset * 1.9, pad + inset)
-                                        ctx.lineTo(w - pad - inset, pad + inset)
-                                        ctx.lineTo(w - pad - inset, pad + leg - inset * 1.9)
-                                        ctx.closePath()
-                                        ctx.lineWidth = 1.2
-                                        ctx.strokeStyle = Qt.rgba(cyanCol.r, cyanCol.g, cyanCol.b, 0.85)
-                                        ctx.stroke()
+                                if (cut > 3) {
+                                    // Parallel diagonal accents inside top-right & bottom-left 45° cuts
+                                    const d1 = 4.2
+                                    const d2 = 7.4
+                                    const span1 = Math.max(4, cut - 1)
+                                    ctx.beginPath()
+                                    // Top-right inner chamfer echo
+                                    ctx.moveTo(w - cut - d1 * 0.45, d1)
+                                    ctx.lineTo(w - d1, cut + d1 * 0.45)
+                                    if (cut >= 8) {
+                                        ctx.moveTo(w - cut + 1.5, d2)
+                                        ctx.lineTo(w - d2, cut - 1.5)
                                     }
+                                    // Bottom-left inner chamfer echo
+                                    ctx.moveTo(d1, h - cut - d1 * 0.45)
+                                    ctx.lineTo(cut + d1 * 0.45, h - d1)
+                                    if (cut >= 8 && span1 > 0) {
+                                        ctx.moveTo(d2, h - cut + 1.5)
+                                        ctx.lineTo(cut - 1.5, h - d2)
+                                    }
+                                    ctx.stroke()
                                 } else {
-                                    ctx.fillStyle = Qt.rgba(strokeCol.r, strokeCol.g, strokeCol.b, 0.16)
-                                    ctx.fill()
-                                    ctx.lineWidth = 1.8
-                                    ctx.lineJoin = "miter"
-                                    ctx.strokeStyle = strokeCol
+                                    const tlLen = Math.max(6, Math.round(leg * 0.55))
+                                    // Classic top-right & bottom-left stepped corner lines
+                                    ctx.beginPath()
+                                    ctx.moveTo(w - pad - tlLen, pad)
+                                    ctx.lineTo(w - pad, pad)
+                                    ctx.lineTo(w - pad, pad + tlLen)
+                                    ctx.moveTo(pad, h - pad - tlLen)
+                                    ctx.lineTo(pad, h - pad)
+                                    ctx.lineTo(pad + tlLen, h - pad)
                                     ctx.stroke()
                                 }
                                 ctx.restore()
 
-                                // --- Bottom-left triangular button (Previous workspace) ---
-                                const prevHot = (hZone === "prev")
-                                const prevFull = (pZone === "prev" || cZone === "prev")
-                                ctx.save()
-                                ctx.beginPath()
-                                ctx.moveTo(pad, h - pad - leg)
-                                ctx.lineTo(pad, h - pad)
-                                ctx.lineTo(pad + leg, h - pad)
-                                ctx.closePath()
-                                if (prevFull) {
-                                    ctx.fillStyle = Qt.rgba(cyanCol.r, cyanCol.g, cyanCol.b, 0.95)
-                                    ctx.fill()
-                                    ctx.lineWidth = 2.2
-                                    ctx.lineJoin = "miter"
-                                    ctx.strokeStyle = cyanCol
-                                    ctx.stroke()
-                                } else if (prevHot) {
-                                    ctx.fillStyle = Qt.rgba(cyanCol.r, cyanCol.g, cyanCol.b, 0.42)
-                                    ctx.fill()
-                                    ctx.lineWidth = 2.0
-                                    ctx.lineJoin = "miter"
-                                    ctx.strokeStyle = strokeHot
-                                    ctx.stroke()
-                                    const inset = 2.6
-                                    if (leg > inset * 3) {
-                                        ctx.beginPath()
-                                        ctx.moveTo(pad + inset, h - pad - leg + inset * 1.9)
-                                        ctx.lineTo(pad + inset, h - pad - inset)
-                                        ctx.lineTo(pad + leg - inset * 1.9, h - pad - inset)
-                                        ctx.closePath()
-                                        ctx.lineWidth = 1.2
-                                        ctx.strokeStyle = Qt.rgba(cyanCol.r, cyanCol.g, cyanCol.b, 0.85)
+                                // Shared renderer for triangular buttons:
+                                //   Rest  : cyan outer outline + dim magenta inner fill
+                                //   Hover : cyan outer outline + lit-up bright magenta inner fill
+                                //   Click : full cyan fill + cyan outer outline
+                                const drawTri = (x1, y1, x2, y2, x3, y3, hot, full) => {
+                                    ctx.save()
+                                    ctx.beginPath()
+                                    ctx.moveTo(x1, y1)
+                                    ctx.lineTo(x2, y2)
+                                    ctx.lineTo(x3, y3)
+                                    ctx.closePath()
+                                    if (full) {
+                                        ctx.fillStyle = Qt.rgba(cyanCol.r, cyanCol.g, cyanCol.b, 0.95)
+                                        ctx.fill()
+                                        ctx.lineWidth = 2.2
+                                        ctx.lineJoin = "miter"
+                                        ctx.strokeStyle = cyanCol
+                                        ctx.stroke()
+                                    } else if (hot) {
+                                        ctx.fillStyle = Qt.rgba(magHot.r, magHot.g, magHot.b, 0.86)
+                                        ctx.fill()
+                                        ctx.lineWidth = 2.0
+                                        ctx.lineJoin = "miter"
+                                        ctx.strokeStyle = cyanCol
+                                        ctx.stroke()
+                                    } else {
+                                        ctx.fillStyle = Qt.rgba(magCol.r, magCol.g, magCol.b, 0.30)
+                                        ctx.fill()
+                                        ctx.lineWidth = 1.8
+                                        ctx.lineJoin = "miter"
+                                        ctx.strokeStyle = Qt.rgba(cyanCol.r, cyanCol.g, cyanCol.b, 0.88)
                                         ctx.stroke()
                                     }
-                                } else {
-                                    ctx.fillStyle = Qt.rgba(strokeCol.r, strokeCol.g, strokeCol.b, 0.16)
-                                    ctx.fill()
-                                    ctx.lineWidth = 1.8
-                                    ctx.lineJoin = "miter"
-                                    ctx.strokeStyle = strokeCol
-                                    ctx.stroke()
+                                    ctx.restore()
                                 }
-                                ctx.restore()
+
+                                // --- Top-left triangular button (Next workspace) ---
+                                drawTri(
+                                    pad, pad,
+                                    pad + leg, pad,
+                                    pad, pad + leg,
+                                    hZone === "next",
+                                    pZone === "next" || cZone === "next"
+                                )
+
+                                // --- Bottom-right triangular button (Previous workspace) ---
+                                drawTri(
+                                    w - pad, h - pad,
+                                    w - pad - leg, h - pad,
+                                    w - pad, h - pad - leg,
+                                    hZone === "prev",
+                                    pZone === "prev" || cZone === "prev"
+                                )
                             }
                         }
 

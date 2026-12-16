@@ -264,6 +264,9 @@ Singleton {
         "clip.hideMode": "off",          // off | auto | smart
         "clip.hideHoverDelayMs": 0,      // hover delay at edge before a tucked Clip slides out (ms)
         "clip.hideDelayMs": 2000,        // delay before a Clip hides again after smart-show or pointer exit (ms)
+        "clip.idleFade": false,          // fade Clip when idle while Hiding is set to Never hide
+        "clip.idleFadeDelayMs": 3000,    // delay before a Never-hide Clip starts fading (ms)
+        "clip.idleFadeTransparency": 65, // final transparency level when faded (0..100%)
         "clip.alwaysOnTop": true,        // keep Clips above normal windows
         "clip.autoShrink": false,        // collapse icons into the square Anchor after inactivity
         "clip.shrinkHoverOpen": true,    // hovering the collapsed square Anchor opens the app icons

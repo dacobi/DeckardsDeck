@@ -38,6 +38,9 @@ Singleton {
             hideMode: SettingsService.get("clip.hideMode"),
             hideHoverDelayMs: SettingsService.get("clip.hideHoverDelayMs"),
             hideDelayMs: SettingsService.get("clip.hideDelayMs"),
+            idleFade: SettingsService.flag("clip.idleFade"),
+            idleFadeDelayMs: SettingsService.get("clip.idleFadeDelayMs"),
+            idleFadeTransparency: SettingsService.get("clip.idleFadeTransparency"),
             alwaysOnTop: SettingsService.flag("clip.alwaysOnTop"),
             autoShrink: SettingsService.flag("clip.autoShrink"),
             shrinkHoverOpen: SettingsService.flag("clip.shrinkHoverOpen")
