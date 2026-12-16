@@ -61,6 +61,10 @@ Singleton {
     property int _startupAttempts: 0
     property int currentLogicalWorkspace: 1
     property string lastFocusedMonitorName: ""
+    property var seenWorkspaces: ({})
+    property bool seenLoaded: false
+    property bool _startupAutoRecreateDone: false
+    property string _pendingRecreateMon: ""
 
     Timer {
         id: unlockSyncTimer
@@ -80,8 +84,85 @@ Singleton {
         onTriggered: root.ensureStartupWorkspaceOne()
     }
 
+    Timer {
+        id: startupAutoRecreateTimer
+        interval: 650
+        repeat: false
+        onTriggered: root.checkStartupAutoRecreate()
+    }
+
+    Timer {
+        id: autoRecreateTimer
+        interval: 220
+        repeat: false
+        onTriggered: {
+            const monName = root._pendingRecreateMon
+            root._pendingRecreateMon = ""
+            const mons = root.sortedMonitors()
+            const mon = (monName !== "" ? mons.find(m => m && m.name === monName) : null)
+                || Hyprland.focusedMonitor
+                || mons[0]
+                || null
+            root.checkAutoRecreateFor(mon)
+        }
+    }
+
+    Process {
+        id: seenLoader
+        running: !NiriWorkspaces.running
+        command: ["bash", root.sessionScript, "list-seen"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const map = Object.assign({}, root.seenWorkspaces)
+                const lines = String(text || "").split(/\r?\n/)
+                for (let i = 0; i < lines.length; i++) {
+                    const id = parseInt(lines[i].trim(), 10)
+                    if (Number.isFinite(id) && id > 0)
+                        map[String(id)] = true
+                }
+                root.seenWorkspaces = map
+                root.seenLoaded = true
+                if (root._startupSyncDone && !root._startupAutoRecreateDone)
+                    startupAutoRecreateTimer.restart()
+            }
+        }
+    }
+
+    Timer {
+        interval: 1500
+        running: !root.seenLoaded
+        onTriggered: {
+            root.seenLoaded = true
+            if (root._startupSyncDone && !root._startupAutoRecreateDone)
+                startupAutoRecreateTimer.restart()
+        }
+    }
+
     function dispatch(lua, classic) {
         Hyprland.dispatch(root.usingLua ? lua : classic)
+    }
+
+    // Dispatches a sequence of Hyprland commands; when `noWarp` is true (e.g.
+    // workspace switching via Workspace Clip), temporarily sets `cursor:no_warps = true`
+    // atomically around the dispatches so the mouse cursor stays put.
+    function dispatchBatch(luaStmts, classicCmds, noWarp) {
+        if (!luaStmts || luaStmts.length === 0)
+            return
+        if (noWarp === true) {
+            if (root.usingLua) {
+                const body = luaStmts.join("; ")
+                Hyprland.dispatch("local _nw = hl.get_config(\"cursor:no_warps\"); hl.config({ cursor = { no_warps = true } }); " + body + "; hl.config({ cursor = { no_warps = _nw } })")
+            } else {
+                const parts = ["keyword cursor:no_warps true"]
+                for (let i = 0; i < classicCmds.length; i++)
+                    parts.push("dispatch " + classicCmds[i])
+                parts.push("keyword cursor:no_warps false")
+                Quickshell.execDetached(["hyprctl", "--batch", parts.join(" ; ")])
+            }
+            return
+        }
+        for (let i = 0; i < luaStmts.length; i++)
+            root.dispatch(luaStmts[i], classicCmds[i])
     }
 
     function addrKey(t) {
@@ -295,7 +376,7 @@ Singleton {
     // Synchronizes all monitors belonging to the combined group to logical workspace `k`.
     // In "combined" mode this is every monitor; in "partial" mode it is every
     // non-excluded monitor (excluded monitors are left completely untouched).
-    function syncGroupToLogical(logicalWs, keepFocusedMonitorName, migrateSecondaryWindows) {
+    function syncGroupToLogical(logicalWs, keepFocusedMonitorName, migrateSecondaryWindows, noWarp) {
         const k = ((Math.max(1, Math.round(Number(logicalWs) || 1)) - 1) % 10) + 1
         root.currentLogicalWorkspace = k
 
@@ -325,9 +406,10 @@ Singleton {
             if ((mons[0].activeWorkspace?.id ?? -1) !== k) {
                 root._syncing = true
                 unlockSyncTimer.restart()
-                root.dispatch(
-                    "hl.dsp.focus({ workspace = " + k + " })",
-                    "workspace " + k
+                root.dispatchBatch(
+                    ["hl.dsp.focus({ workspace = " + k + " })"],
+                    ["workspace " + k],
+                    noWarp === true
                 )
             }
             return
@@ -366,6 +448,8 @@ Singleton {
         root._syncing = true
         unlockSyncTimer.restart()
 
+        const luaStmts = []
+        const classicCmds = []
         // Switch higher-index monitors first so if a secondary monitor
         // temporarily held workspace `k` (1..10) after a raw keybind press,
         // it vacates `k` before monitor 0 claims it.
@@ -375,13 +459,20 @@ Singleton {
             if (!m || !m.name)
                 continue
             const phys = entry.idx * 10 + k
-            root.dispatch("hl.dsp.focus({ monitor = \"" + m.name + "\" })", "focusmonitor " + m.name)
-            root.dispatch("hl.dsp.workspace.move({ workspace = " + phys + ", monitor = \"" + m.name + "\" })", "moveworkspacetomonitor " + phys + " " + m.name)
-            root.dispatch("hl.dsp.focus({ monitor = \"" + m.name + "\" })", "focusmonitor " + m.name)
-            root.dispatch("hl.dsp.focus({ workspace = " + phys + " })", "workspace " + phys)
+            luaStmts.push("hl.dsp.focus({ monitor = \"" + m.name + "\" })")
+            classicCmds.push("focusmonitor " + m.name)
+            luaStmts.push("hl.dsp.workspace.move({ workspace = " + phys + ", monitor = \"" + m.name + "\" })")
+            classicCmds.push("moveworkspacetomonitor " + phys + " " + m.name)
+            luaStmts.push("hl.dsp.focus({ monitor = \"" + m.name + "\" })")
+            classicCmds.push("focusmonitor " + m.name)
+            luaStmts.push("hl.dsp.focus({ workspace = " + phys + " })")
+            classicCmds.push("workspace " + phys)
         }
-        if (focusTarget)
-            root.dispatch("hl.dsp.focus({ monitor = \"" + focusTarget + "\" })", "focusmonitor " + focusTarget)
+        if (focusTarget) {
+            luaStmts.push("hl.dsp.focus({ monitor = \"" + focusTarget + "\" })")
+            classicCmds.push("focusmonitor " + focusTarget)
+        }
+        root.dispatchBatch(luaStmts, classicCmds, noWarp === true)
     }
 
     // Backwards-compatible alias that puts EVERY monitor onto logical workspace `k`
@@ -461,11 +552,15 @@ Singleton {
 
     // Switches a single independent monitor (in "separate" mode or an excluded
     // monitor in "partial" mode) to its own slice workspace `idx * 10 + k`.
-    function focusSingleMonitorLogical(monOrName, logicalWs) {
+    function focusSingleMonitorLogical(monOrName, logicalWs, noWarp) {
         const k = ((Math.max(1, Math.round(Number(logicalWs) || 1)) - 1) % 10) + 1
         const mons = root.sortedMonitors()
         if (mons.length === 0) {
-            root.dispatch("hl.dsp.focus({ workspace = " + k + " })", "workspace " + k)
+            root.dispatchBatch(
+                ["hl.dsp.focus({ workspace = " + k + " })"],
+                ["workspace " + k],
+                noWarp === true
+            )
             return
         }
         const idx = root.monitorIndex(monOrName)
@@ -475,12 +570,19 @@ Singleton {
         root._syncing = true
         unlockSyncTimer.restart()
 
+        const luaStmts = []
+        const classicCmds = []
         if (m && m.name) {
-            root.dispatch("hl.dsp.focus({ monitor = \"" + m.name + "\" })", "focusmonitor " + m.name)
-            root.dispatch("hl.dsp.workspace.move({ workspace = " + phys + ", monitor = \"" + m.name + "\" })", "moveworkspacetomonitor " + phys + " " + m.name)
-            root.dispatch("hl.dsp.focus({ monitor = \"" + m.name + "\" })", "focusmonitor " + m.name)
+            luaStmts.push("hl.dsp.focus({ monitor = \"" + m.name + "\" })")
+            classicCmds.push("focusmonitor " + m.name)
+            luaStmts.push("hl.dsp.workspace.move({ workspace = " + phys + ", monitor = \"" + m.name + "\" })")
+            classicCmds.push("moveworkspacetomonitor " + phys + " " + m.name)
+            luaStmts.push("hl.dsp.focus({ monitor = \"" + m.name + "\" })")
+            classicCmds.push("focusmonitor " + m.name)
         }
-        root.dispatch("hl.dsp.focus({ workspace = " + phys + " })", "workspace " + phys)
+        luaStmts.push("hl.dsp.focus({ workspace = " + phys + " })")
+        classicCmds.push("workspace " + phys)
+        root.dispatchBatch(luaStmts, classicCmds, noWarp === true)
     }
 
     // Places every monitor into its own `i * 10 + ...` slice when transitioning
@@ -640,7 +742,7 @@ Singleton {
         }
         if (root.allMonitorsAtLogical(1)) {
             root.currentLogicalWorkspace = 1
-            root._startupSyncDone = true
+            root.markStartupSyncDone()
             startupSyncTimer.stop()
             return
         }
@@ -657,7 +759,7 @@ Singleton {
         root.scheduleStartupVerify()
     }
 
-    function requestWorkspace(screen, monitor, workspace) {
+    function requestWorkspace(screen, monitor, workspace, noWarp) {
         root._startupSyncDone = true
         startupSyncTimer.stop()
         const ws = Math.max(1, Math.round(Number(workspace) || 1))
@@ -666,7 +768,7 @@ Singleton {
 
         if (NiriWorkspaces.running) {
             if (root.mode === "combined" || (root.mode === "partial" && root.isMonitorCombined(targetMon))) {
-                root.syncGroupToLogical(ws, monName, false)
+                root.syncGroupToLogical(ws, monName, false, noWarp === true)
             } else if (monName !== "") {
                 NiriWorkspaces.focus(monName, ws)
             }
@@ -674,33 +776,48 @@ Singleton {
         }
 
         if (root.mode === "combined") {
-            root.syncGroupToLogical(ws, monName, false)
+            root.syncGroupToLogical(ws, monName, false, noWarp === true)
+            root.scheduleAutoRecreate(monName)
             return
         }
 
         if (root.mode === "separate") {
-            root.focusSingleMonitorLogical(targetMon, ws)
+            root.focusSingleMonitorLogical(targetMon, ws, noWarp === true)
+            root.scheduleAutoRecreate(monName)
             return
         }
 
         if (root.mode === "partial") {
             if (root.isMonitorCombined(targetMon))
-                root.syncGroupToLogical(ws, monName, false)
+                root.syncGroupToLogical(ws, monName, false, noWarp === true)
             else
-                root.focusSingleMonitorLogical(targetMon, ws)
+                root.focusSingleMonitorLogical(targetMon, ws, noWarp === true)
+            root.scheduleAutoRecreate(monName)
             return
         }
 
         if (monitor && !monitor.focused && monitor.name) {
-            root.dispatch("hl.dsp.focus({ monitor = \"" + monitor.name + "\" })", "focusmonitor " + monitor.name)
-            root.dispatch("hl.dsp.focus({ workspace = " + ws + " })", "workspace " + ws)
+            root.dispatchBatch(
+                [
+                    "hl.dsp.focus({ monitor = \"" + monitor.name + "\" })",
+                    "hl.dsp.focus({ workspace = " + ws + " })"
+                ],
+                [
+                    "focusmonitor " + monitor.name,
+                    "workspace " + ws
+                ],
+                noWarp === true
+            )
+            root.scheduleAutoRecreate(monName)
             return
         }
 
-        root.dispatch(
-            "hl.dsp.focus({ workspace = " + ws + " })",
-            "workspace " + ws
+        root.dispatchBatch(
+            ["hl.dsp.focus({ workspace = " + ws + " })"],
+            ["workspace " + ws],
+            noWarp === true
         )
+        root.scheduleAutoRecreate(monName)
     }
 
     function moveActiveWindowToLogical(logicalWs) {
@@ -716,7 +833,7 @@ Singleton {
         )
     }
 
-    function stepWorkspaceFor(screen, monitor, delta) {
+    function stepWorkspaceFor(screen, monitor, delta, noWarp) {
         const d = parseInt(delta, 10)
         if (!Number.isFinite(d) || d === 0)
             return
@@ -728,11 +845,11 @@ Singleton {
             next = 1
         if (next > maxWs)
             next = maxWs
-        root.requestWorkspace(screen || null, mon, next)
+        root.requestWorkspace(screen || null, mon, next, noWarp === true)
     }
 
     function stepWorkspace(delta) {
-        root.stepWorkspaceFor(null, Hyprland.focusedMonitor, delta)
+        root.stepWorkspaceFor(null, Hyprland.focusedMonitor, delta, false)
     }
 
     // Resolves the physical workspace IDs and friendly label for hyprflow
@@ -821,13 +938,111 @@ Singleton {
         Quickshell.execDetached(["bash", root.sessionScript, "restore-session", s])
     }
 
+    // ===== Auto recreate workspace on first create (session-scoped) =====
+    function workspaceHasWindows(rawWsId) {
+        const id = Number(rawWsId)
+        if (!Number.isFinite(id) || id <= 0)
+            return false
+        const tls = Hyprland.toplevels?.values ?? []
+        for (let i = 0; i < tls.length; i++) {
+            const t = tls[i]
+            if (!t)
+                continue
+            if (DockService.isMinimized(t)) {
+                if (Number(DockService.origins[t.address] ?? -1) === id)
+                    return true
+            } else if (Number(t.workspace?.id ?? -1) === id) {
+                return true
+            }
+        }
+        return false
+    }
+
+    function scheduleAutoRecreate(monName) {
+        if (NiriWorkspaces.running || !SettingsService.loaded || !SettingsService.flag("workspaces.autoRecreate"))
+            return
+        if (monName)
+            root._pendingRecreateMon = String(monName)
+        autoRecreateTimer.restart()
+    }
+
+    function checkAutoRecreateFor(explicitMonitor) {
+        if (NiriWorkspaces.running || !SettingsService.loaded || !root.seenLoaded)
+            return
+        if (!SettingsService.flag("workspaces.autoRecreate"))
+            return
+        const mon = explicitMonitor || Hyprland.focusedMonitor
+        if (!mon)
+            return
+        const target = root.workspaceSessionTarget(mon)
+        let ids = target.ids.slice()
+        if (ids.length === 0) {
+            const rawId = Number(mon.activeWorkspace?.id ?? 0)
+            if (Number.isFinite(rawId) && rawId > 0)
+                ids = [String(rawId)]
+        }
+        if (ids.length === 0)
+            return
+
+        const unseen = []
+        const seenCopy = Object.assign({}, root.seenWorkspaces)
+        for (let i = 0; i < ids.length; i++) {
+            const key = String(ids[i])
+            if (seenCopy[key])
+                continue
+            seenCopy[key] = true
+            unseen.push(key)
+        }
+        if (unseen.length === 0)
+            return
+        root.seenWorkspaces = seenCopy
+
+        const emptyIds = []
+        const occupiedIds = []
+        for (let i = 0; i < unseen.length; i++) {
+            if (root.workspaceHasWindows(unseen[i]))
+                occupiedIds.push(unseen[i])
+            else
+                emptyIds.push(unseen[i])
+        }
+        if (occupiedIds.length > 0)
+            Quickshell.execDetached(["bash", root.sessionScript, "mark-seen"].concat(occupiedIds))
+        if (emptyIds.length > 0) {
+            const argv = ["bash", root.sessionScript, "auto-restore-workspace"]
+            if (target.label !== "") {
+                argv.push("--label")
+                argv.push(target.label)
+            }
+            for (let i = 0; i < emptyIds.length; i++)
+                argv.push(emptyIds[i])
+            Quickshell.execDetached(argv)
+        }
+    }
+
+    function checkStartupAutoRecreate() {
+        if (root._startupAutoRecreateDone || NiriWorkspaces.running || !SettingsService.loaded || !root.seenLoaded)
+            return
+        root._startupAutoRecreateDone = true
+        if (!SettingsService.flag("workspaces.autoRecreate"))
+            return
+        const mons = root.sortedMonitors()
+        for (let i = 0; i < mons.length; i++)
+            root.checkAutoRecreateFor(mons[i])
+    }
+
+    function markStartupSyncDone() {
+        root._startupSyncDone = true
+        if (root.seenLoaded && !root._startupAutoRecreateDone)
+            startupAutoRecreateTimer.restart()
+    }
+
     Component.onCompleted: {
         if (SettingsService.loaded) {
             root._lastMode = root.mode
             if (root.usesSlices) {
                 root.ensureStartupWorkspaceOne()
             } else {
-                root._startupSyncDone = true
+                root.markStartupSyncDone()
             }
         }
     }
@@ -841,7 +1056,7 @@ Singleton {
             if (root.usesSlices) {
                 root.ensureStartupWorkspaceOne()
             } else {
-                root._startupSyncDone = true
+                root.markStartupSyncDone()
             }
         }
     }
@@ -919,24 +1134,30 @@ Singleton {
                     root.lastFocusedMonitorName = monName
                 return
             }
-            if (!root.usesSlices || root._syncing)
-                return
             if (event.name !== "workspace" && event.name !== "workspacev2")
                 return
             const firstPart = String(event.data ?? "").split(",")[0].trim()
             const rawId = parseInt(firstPart, 10)
             if (!Number.isFinite(rawId) || rawId <= 0)
                 return
+
+            const activeMonName = Hyprland.focusedMonitor?.name || root.lastFocusedMonitorName || ""
+            if (!root.usesSlices) {
+                root.scheduleAutoRecreate(activeMonName)
+                return
+            }
+            if (root._syncing)
+                return
             if (!root._startupSyncDone) {
                 root.ensureStartupWorkspaceOne()
                 return
             }
 
-            const activeMonName = Hyprland.focusedMonitor?.name || root.lastFocusedMonitorName || ""
             const k = root.logicalId(rawId)
 
             if (root.mode === "combined") {
                 root.syncGroupToLogical(k, activeMonName, false)
+                root.scheduleAutoRecreate(activeMonName)
                 return
             }
 
@@ -948,6 +1169,7 @@ Singleton {
                     if (Math.floor((rawId - 1) / 10) !== idx)
                         root.focusSingleMonitorLogical(activeMonName, k)
                 }
+                root.scheduleAutoRecreate(activeMonName)
                 return
             }
 
@@ -955,6 +1177,7 @@ Singleton {
                 const idx = root.monitorIndex(activeMonName)
                 if (Math.floor((rawId - 1) / 10) !== idx)
                     root.focusSingleMonitorLogical(activeMonName, k)
+                root.scheduleAutoRecreate(activeMonName)
             }
         }
     }

@@ -95,11 +95,15 @@ eq(normAuto.orientation, "vertical", "auto-placed record recomputes orientation 
 eq(normAuto.growReverse, true, "auto-placed bottom-left grows up when bar is top");
 eq(normAuto.edgeOffset, -1, "auto-placed record keeps edgeOffset=-1 for dynamic corner pinning");
 
-const normCustom = CM.normalize({ corner: "bottom-left", customPlaced: true, position: "top", orientation: "horizontal", edgeOffset: 320 }, "DP-3", "top-right", "top");
+const normCustom = CM.normalize({ corner: "bottom-left", customPlaced: true, position: "top", orientation: "horizontal", edgeOffset: 320, hideHoverDelayMs: 5000, hideDelayMs: 100 }, "DP-3", "top-right", "top");
 eq(normCustom.customPlaced, true, "custom-placed record stays custom");
 eq(normCustom.position, "top", "custom-placed record preserves custom edge");
 eq(normCustom.orientation, "horizontal", "custom-placed record preserves custom orientation");
 eq(normCustom.edgeOffset, 320, "custom-placed record preserves custom edgeOffset");
+eq(normCustom.hideHoverDelayMs, CM.MAX_HIDE_HOVER_MS, "hideHoverDelayMs clamped to MAX_HIDE_HOVER_MS");
+eq(normCustom.hideDelayMs, CM.MIN_HIDE_DELAY_MS, "hideDelayMs clamped to MIN_HIDE_DELAY_MS");
+eq(normAuto.hideHoverDelayMs, CM.DEFAULT_HIDE_HOVER_MS, "hideHoverDelayMs defaults to 250ms");
+eq(normAuto.hideDelayMs, CM.DEFAULT_HIDE_DELAY_MS, "hideDelayMs defaults to 2000ms");
 
 // ===== 7. Wiring & integration assertions =====
 const svcSrc = read("services/ClipService.qml");
@@ -119,18 +123,21 @@ ok(/hidesDockAutoSlots/.test(svcSrc), "ClipService exposes hidesDockAutoSlots");
 ok(/syncBarPosition/.test(svcSrc), "ClipService updates auto-placed Clips on Bar position change");
 ok(/anchorLength:\s*clipWin\.pillThickness/.test(clipSrc), "WorkspaceClip uses a complete square anchor");
 ok(/anchorHitZone/.test(clipSrc), "WorkspaceClip uses exact triangle hit testing");
-ok(/stepWorkspaceFor/.test(clipSrc), "WorkspaceClip steps workspaces per monitor");
+ok(/cyanCol/.test(clipSrc) && /clickFlashTimer/.test(clipSrc), "WorkspaceClip highlights triangles cyan on hover and fully cyan on click");
+ok(/edgeRevealTimer/.test(clipSrc) && /hideDelayMs/.test(clipSrc) && /hideHoverDelayMs/.test(clipSrc), "WorkspaceClip uses configurable Smart Hide hover-appear and hide delays");
+ok(/stepWorkspaceFor\(clipWin\.screen,\s*clipWin\.hyprMonitor,\s*1,\s*true\)/.test(clipSrc), "WorkspaceClip disables cursor warp when stepping workspaces");
 ok(/saveWorkspaceFor/.test(clipSrc) && /restoreWorkspaceFor/.test(clipSrc), "WorkspaceClip wires Save/Restore Workspace");
 ok(/springBackAnim/.test(clipSrc) && /shouldBreakLoose/.test(clipSrc) && /detectCornerSnap/.test(clipSrc), "WorkspaceClip supports break-loose, corner snap & spring-back");
 ok(!/dragRemoveReady/.test(clipSrc) && !/actionSlot/.test(clipSrc), "WorkspaceClip omits Launcher +/-/X/drag-app features");
 ok(/Save Workspace/.test(menuSrc) && /Restore Workspace/.test(menuSrc), "ClipAnchorMenu exposes Save & Restore Workspace");
+ok(/Auto recreate on first create/.test(menuSrc) && /Hover appear/.test(menuSrc) && /Hide delay/.test(menuSrc), "ClipAnchorMenu exposes auto-recreate and Smart Hide timing controls");
 ok(/EditClipBoard/.test(traySrc) && /label:\s*"CLIP"/.test(traySrc), "EditTray adds dedicated CLIP tab");
-ok(/CornerPickKey/.test(boardSrc), "EditClipBoard provides visual corner picker");
+ok(/CornerPickKey/.test(boardSrc) && /workspaces\.autoRecreate/.test(boardSrc), "EditClipBoard provides visual corner picker and auto-recreate toggle");
 ok(/property bool removable:\s*true/.test(chromeSrc) && /property bool snapToGrid:\s*true/.test(chromeSrc), "EditChrome supports removable & snapToGrid flags");
 ok(/id\.indexOf\("clip:"\) === 0/.test(editSrc), "EditMode recognizes clip:<screen> targets");
 ok(/ClipService\.hidesDockAutoSlots/.test(dockSrc), "Dock suppresses unpinned autoSlots when Clip owns open apps");
-ok(/function stepWorkspaceFor\(/.test(wsSrc) && /function saveWorkspaceFor\(/.test(wsSrc) && /function restoreWorkspaceFor\(/.test(wsSrc), "WorkspaceSyncService exposes monitor-targeted step/save/restore");
-ok(/title:\s*"Workspace Clip"/.test(pageSrc), "SettingsPageDesktop exposes Workspace Clip section");
+ok(/function stepWorkspaceFor\(/.test(wsSrc) && /function saveWorkspaceFor\(/.test(wsSrc) && /function restoreWorkspaceFor\(/.test(wsSrc) && /function dispatchBatch\(/.test(wsSrc) && /cursor:no_warps/.test(wsSrc), "WorkspaceSyncService exposes monitor-targeted step/save/restore and atomic no-warp dispatch");
+ok(/title:\s*"Workspace Clip"/.test(pageSrc) && /Hover appear delay/.test(pageSrc) && /Delay before hide/.test(pageSrc) && /workspaces\.autoRecreate/.test(pageSrc), "SettingsPageDesktop exposes Workspace Clip, Smart Hide timing & auto-recreate");
 ok(/import qs\.modules\.sekai\.clip/.test(shellSrc) && /WorkspaceClip\s*\{\}/.test(shellSrc) && /target:\s*"clip"/.test(shellSrc), "shell.qml wires WorkspaceClip per monitor and clip IPC");
 
 console.log(`clip_unit: ${n} checks passed`);

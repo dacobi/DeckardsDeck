@@ -22,6 +22,14 @@ var MIN_SHRINK_STAY_MS = 400
 var MAX_SHRINK_STAY_MS = 10000
 var DEFAULT_SHRINK_STAY_MS = 2000
 
+var MIN_HIDE_HOVER_MS = 0
+var MAX_HIDE_HOVER_MS = 2000
+var DEFAULT_HIDE_HOVER_MS = 250
+
+var MIN_HIDE_DELAY_MS = 400
+var MAX_HIDE_DELAY_MS = 10000
+var DEFAULT_HIDE_DELAY_MS = 2000
+
 var DEFAULT_BREAK_LOOSE_PX = 42
 var DEFAULT_TRIANGLE_HIT_RATIO = 0.44
 
@@ -216,6 +224,8 @@ function defaults(screenName, defaultCorner, barPosition, globalOpts) {
         iconSize: Math.round(clamp(num(g.iconSize, DEFAULT_ICON_SIZE), MIN_ICON_SIZE, MAX_ICON_SIZE)),
         style: pick(STYLES, g.style, "float"),
         hideMode: pick(HIDE_MODES, g.hideMode, "off"),
+        hideHoverDelayMs: Math.round(clamp(num(g.hideHoverDelayMs, DEFAULT_HIDE_HOVER_MS), MIN_HIDE_HOVER_MS, MAX_HIDE_HOVER_MS)),
+        hideDelayMs: Math.round(clamp(num(g.hideDelayMs, DEFAULT_HIDE_DELAY_MS), MIN_HIDE_DELAY_MS, MAX_HIDE_DELAY_MS)),
         alwaysOnTop: g.alwaysOnTop !== undefined ? (g.alwaysOnTop === true) : true,
         reserveSpace: g.reserveSpace === true,
         autoShrink: g.autoShrink === true,
@@ -256,6 +266,8 @@ function normalize(raw, screenName, defaultCorner, barPosition, globalOpts) {
         iconSize: Math.round(clamp(num(raw.iconSize, d.iconSize), MIN_ICON_SIZE, MAX_ICON_SIZE)),
         style: pick(STYLES, raw.style, d.style),
         hideMode: hideMode,
+        hideHoverDelayMs: Math.round(clamp(num(raw.hideHoverDelayMs, d.hideHoverDelayMs), MIN_HIDE_HOVER_MS, MAX_HIDE_HOVER_MS)),
+        hideDelayMs: Math.round(clamp(num(raw.hideDelayMs, d.hideDelayMs), MIN_HIDE_DELAY_MS, MAX_HIDE_DELAY_MS)),
         alwaysOnTop: alwaysOnTop,
         reserveSpace: reserve,
         autoShrink: raw.autoShrink !== undefined ? raw.autoShrink === true : d.autoShrink,

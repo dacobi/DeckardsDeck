@@ -141,6 +141,59 @@ exit 0
     const rUpstream = run(["save-workspace"], { HYPRFLOW_BIN: mockUpstream });
     ok(rUpstream.status !== 0 && rUpstream.stderr.includes("--workspace"), "detects missing --workspace fork support");
     ok(readLog(notifyLog).includes("Forked hyprflow required"), "notifies user when forked binary is missing");
+
+    // 7. Auto recreate workspace on first create (session-scoped)
+    const autoSessionsDir = path.join(tmp, "auto-sessions");
+    fs.mkdirSync(autoSessionsDir, { recursive: true });
+    fs.writeFileSync(path.join(autoSessionsDir, "ws-2.json"), '{"name":"ws-2"}');
+    const seenFile1 = path.join(tmp, "seen-session-1");
+    const seenFile2 = path.join(tmp, "seen-session-2");
+
+    // 7a. First create with saved snapshot restores once
+    clearLogs();
+    const rAuto1 = run(["auto-restore-workspace", "--label", "Workspace 2", "2"], {
+        HYPRFLOW_SESSIONS_DIR: autoSessionsDir,
+        SEKAIPOP_SEEN_FILE: seenFile1
+    });
+    ok(rAuto1.status === 0, "auto-restore-workspace exits 0 on first create");
+    ok(readLog(logFile).includes("restore ws-2"), "auto-restore-workspace restores existing ws-2 snapshot");
+    ok(readLog(notifyLog).includes("Workspace 2 auto-restored"), "notifies on auto-restore");
+
+    // 7b. Second visit in same session is a silent no-op (never duplicates apps)
+    clearLogs();
+    const rAuto2 = run(["auto-restore-workspace", "--label", "Workspace 2", "2"], {
+        HYPRFLOW_SESSIONS_DIR: autoSessionsDir,
+        SEKAIPOP_SEEN_FILE: seenFile1
+    });
+    ok(rAuto2.status === 0, "second auto-restore in same session exits 0");
+    ok(readLog(logFile).trim() === "", "second auto-restore does not invoke hyprflow again");
+    ok(readLog(notifyLog).trim() === "", "second auto-restore emits no notification");
+
+    // 7c. Missing snapshot exits 0 completely silently (no error toast)
+    clearLogs();
+    const rAutoMissing = run(["auto-restore-workspace", "--label", "Workspace 8", "8"], {
+        HYPRFLOW_SESSIONS_DIR: autoSessionsDir,
+        SEKAIPOP_SEEN_FILE: seenFile1
+    });
+    ok(rAutoMissing.status === 0, "missing snapshot auto-restore exits 0 silently");
+    ok(readLog(logFile).trim() === "", "missing snapshot auto-restore does not call hyprflow");
+    ok(readLog(notifyLog).trim() === "", "missing snapshot auto-restore emits zero notification");
+
+    // 7d. list-seen & mark-seen track session IDs cleanly
+    const rMark = run(["mark-seen", "5"], { SEKAIPOP_SEEN_FILE: seenFile1 });
+    ok(rMark.status === 0, "mark-seen exits 0");
+    const rList = run(["list-seen"], { SEKAIPOP_SEEN_FILE: seenFile1 });
+    ok(rList.status === 0 && rList.stdout.includes("2") && rList.stdout.includes("8") && rList.stdout.includes("5"),
+        "list-seen returns all tracked IDs for current session");
+
+    // 7e. Fresh login session (new seen file) allows ws-2 to auto-restore once again
+    clearLogs();
+    const rFresh = run(["auto-restore-workspace", "--label", "Workspace 2", "2"], {
+        HYPRFLOW_SESSIONS_DIR: autoSessionsDir,
+        SEKAIPOP_SEEN_FILE: seenFile2
+    });
+    ok(rFresh.status === 0 && readLog(logFile).includes("restore ws-2"),
+        "new Hyprland session restores ws-2 again on first create");
 } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
 }

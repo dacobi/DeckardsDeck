@@ -341,6 +341,15 @@ Item {
                         ? ("Hide open apps from Dock · " + (SettingsService.flag("clip.hideFromDock") ? "on" : "off"))
                         : ""
                 }
+
+                EditPickKey {
+                    icon: "autorenew"
+                    on: SettingsService.flag("workspaces.autoRecreate")
+                    onPicked: SettingsService.toggle("workspaces.autoRecreate")
+                    onHoveredChanged: root.behaviorHover = hovered
+                        ? ("Auto recreate on first create · " + (SettingsService.flag("workspaces.autoRecreate") ? "on" : "off"))
+                        : ""
+                }
             }
         }
     }

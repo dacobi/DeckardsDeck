@@ -27,6 +27,8 @@ DockCard {
     readonly property bool curGrowReverse: root.rec ? root.rec.growReverse : false
     readonly property bool curParallel: CM.isEdgeVertical(root.curPos) === (root.curOrientation === "vertical")
     readonly property string curHide: root.rec ? root.rec.hideMode : "off"
+    readonly property int curHideHoverMs: root.rec ? root.rec.hideHoverDelayMs : CM.DEFAULT_HIDE_HOVER_MS
+    readonly property int curHideDelayMs: root.rec ? root.rec.hideDelayMs : CM.DEFAULT_HIDE_DELAY_MS
     readonly property string curStyle: root.rec ? root.rec.style : "float"
     readonly property bool curAutoShrink: root.rec ? root.rec.autoShrink : false
     readonly property bool curShrinkHoverOpen: root.rec ? root.rec.shrinkHoverOpen : true
@@ -326,6 +328,13 @@ DockCard {
             }
         }
 
+        ToggleRow {
+            icon: "autorenew"
+            label: "Auto recreate on first create"
+            checked: SettingsService.flag("workspaces.autoRecreate")
+            onToggled: SettingsService.toggle("workspaces.autoRecreate")
+        }
+
         Rectangle { width: root.menuW; height: 2; radius: 1; color: mt.surfaceDivider }
 
         // Auto-shrink controls (no Lock requirement on Clip)
@@ -448,6 +457,24 @@ DockCard {
                 width: parent.cw; label: "Smart"; active: root.curHide === "smart"
                 onClicked: root.patch({ hideMode: "smart", reserveSpace: false })
             }
+        }
+
+        StepRow {
+            visible: root.curHide !== "off"
+            icon: "hourglass_top"
+            label: "Hover appear"
+            valueText: root.curHideHoverMs === 0 ? "0 ms" : (root.curHideHoverMs < 1000 ? root.curHideHoverMs + " ms" : (root.curHideHoverMs / 1000).toFixed(2) + "s")
+            onDec: root.patch({ hideHoverDelayMs: Math.max(CM.MIN_HIDE_HOVER_MS, root.curHideHoverMs - 50) })
+            onInc: root.patch({ hideHoverDelayMs: Math.min(CM.MAX_HIDE_HOVER_MS, root.curHideHoverMs + 50) })
+        }
+
+        StepRow {
+            visible: root.curHide !== "off"
+            icon: "schedule"
+            label: "Hide delay"
+            valueText: (root.curHideDelayMs / 1000).toFixed(1) + "s"
+            onDec: root.patch({ hideDelayMs: Math.max(CM.MIN_HIDE_DELAY_MS, root.curHideDelayMs - 200) })
+            onInc: root.patch({ hideDelayMs: Math.min(CM.MAX_HIDE_DELAY_MS, root.curHideDelayMs + 200) })
         }
 
         ToggleRow {

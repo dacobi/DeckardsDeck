@@ -36,6 +36,8 @@ Singleton {
         return {
             style: SettingsService.get("clip.style"),
             hideMode: SettingsService.get("clip.hideMode"),
+            hideHoverDelayMs: SettingsService.get("clip.hideHoverDelayMs"),
+            hideDelayMs: SettingsService.get("clip.hideDelayMs"),
             alwaysOnTop: SettingsService.flag("clip.alwaysOnTop"),
             autoShrink: SettingsService.flag("clip.autoShrink"),
             shrinkHoverOpen: SettingsService.flag("clip.shrinkHoverOpen")

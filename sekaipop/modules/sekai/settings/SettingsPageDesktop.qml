@@ -1140,6 +1140,40 @@ SettingsPage {
             }
         }
 
+        SettingSlider {
+            width: page.halfWidth
+            visible: SettingsService.get("clip.hideMode") !== "off"
+            icon: "hourglass_top"
+            label: "Hover appear delay"
+            from: 0
+            to: 2000
+            step: 50
+            suffix: " ms"
+            value: SettingsService.get("clip.hideHoverDelayMs")
+            onMoved: v => {
+                const ms = Math.round(v)
+                SettingsService.set("clip.hideHoverDelayMs", ms)
+                ClipService.applyAll({ hideHoverDelayMs: ms })
+            }
+        }
+
+        SettingSlider {
+            width: page.halfWidth
+            visible: SettingsService.get("clip.hideMode") !== "off"
+            icon: "schedule"
+            label: "Delay before hide"
+            from: 400
+            to: 10000
+            step: 200
+            suffix: " ms"
+            value: SettingsService.get("clip.hideDelayMs")
+            onMoved: v => {
+                const ms = Math.round(v)
+                SettingsService.set("clip.hideDelayMs", ms)
+                ClipService.applyAll({ hideDelayMs: ms })
+            }
+        }
+
         SettingToggle {
             icon: "unfold_less"
             label: "Auto-shrink"
@@ -1179,6 +1213,14 @@ SettingsPage {
             detail: "Keep unpinned running apps in Clip instead of the Dock"
             checked: SettingsService.flag("clip.hideFromDock")
             onToggled: SettingsService.toggle("clip.hideFromDock")
+        }
+
+        SettingToggle {
+            icon: "autorenew"
+            label: "Auto recreate workspace on first create"
+            detail: "Automatically restore a saved workspace snapshot once per login when first made visible or switched to"
+            checked: SettingsService.flag("workspaces.autoRecreate")
+            onToggled: SettingsService.toggle("workspaces.autoRecreate")
         }
 
         SettingAction {

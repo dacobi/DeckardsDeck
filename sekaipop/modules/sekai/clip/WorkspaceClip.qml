@@ -63,6 +63,8 @@ PanelWindow {
     readonly property bool fullBar: clipWin.look === "bar"
     readonly property bool capKeys: clipWin.look === "capsule"
     readonly property string hideMode: clipWin.rec ? clipWin.rec.hideMode : "off"
+    readonly property int hideHoverDelayMs: clipWin.rec ? clipWin.rec.hideHoverDelayMs : CM.DEFAULT_HIDE_HOVER_MS
+    readonly property int hideDelayMs: clipWin.rec ? clipWin.rec.hideDelayMs : CM.DEFAULT_HIDE_DELAY_MS
     readonly property bool alwaysOnTop: clipWin.rec ? clipWin.rec.alwaysOnTop : true
     readonly property bool reserveSpace: clipWin.rec ? clipWin.rec.reserveSpace : false
     readonly property bool autoShrink: clipWin.rec ? clipWin.rec.autoShrink : false
@@ -517,13 +519,44 @@ PanelWindow {
         ? DockService.covers(clipWin.screen.name, clipWin.smartRect) : false
     readonly property bool wantsHidden: clipWin.hideMode === "auto" || clipWin.smartCovered
 
+    property bool edgeRevealed: false
+    Timer {
+        id: edgeRevealTimer
+        interval: Math.max(1, clipWin.hideHoverDelayMs)
+        onTriggered: {
+            if (edgeHover.hovered)
+                clipWin.edgeRevealed = true
+        }
+    }
+
+    Connections {
+        target: edgeHover
+        function onHoveredChanged() {
+            if (edgeHover.hovered) {
+                if (!clipWin.tucked || clipWin.hideHoverDelayMs <= 0) {
+                    edgeRevealTimer.stop()
+                    clipWin.edgeRevealed = true
+                } else {
+                    edgeRevealTimer.restart()
+                }
+            } else {
+                edgeRevealTimer.stop()
+                clipWin.edgeRevealed = false
+            }
+        }
+    }
+
     Timer {
         id: hideGrace
-        interval: 400
+        interval: clipWin.hideDelayMs
     }
-    readonly property bool anyHover: stripHover.hovered || edgeHover.hovered || anchorMenu.hovered || appMenu.hovered
+    readonly property bool anyHover: stripHover.hovered || clipWin.edgeRevealed || anchorMenu.hovered || appMenu.hovered
     onAnyHoverChanged: {
-        if (!clipWin.anyHover && clipWin.autoHideOn)
+        if (!clipWin.anyHover && clipWin.autoHideOn && clipWin.wantsHidden)
+            hideGrace.restart()
+    }
+    onWantsHiddenChanged: {
+        if (clipWin.wantsHidden && clipWin.autoHideOn && clipWin.animReady && !clipWin.editing)
             hideGrace.restart()
     }
 
@@ -1038,6 +1071,13 @@ PanelWindow {
 
                     property string hoveredZone: ""
                     property string pressedZone: ""
+                    property string clickedZone: ""
+
+                    Timer {
+                        id: clickFlashTimer
+                        interval: 140
+                        onTriggered: anchorStrip.clickedZone = ""
+                    }
 
                     readonly property color accentCol: (clipWin.anchorHovered || clipWin.anchorMenuOpen)
                         ? mt.accentCyan : mt.hudBorder
@@ -1075,15 +1115,19 @@ PanelWindow {
 
                             readonly property color strokeCol: anchorStrip.triStrokeBase
                             readonly property color strokeHot: anchorStrip.triStrokeHot
+                            readonly property color cyanCol: mt.accentCyan
                             readonly property color lineCol: anchorStrip.accentCol
                             readonly property string hZone: anchorStrip.hoveredZone
                             readonly property string pZone: anchorStrip.pressedZone
+                            readonly property string cZone: anchorStrip.clickedZone
 
                             onStrokeColChanged: requestPaint()
                             onStrokeHotChanged: requestPaint()
+                            onCyanColChanged: requestPaint()
                             onLineColChanged: requestPaint()
                             onHZoneChanged: requestPaint()
                             onPZoneChanged: requestPaint()
+                            onCZoneChanged: requestPaint()
                             onWidthChanged: requestPaint()
                             onHeightChanged: requestPaint()
 
@@ -1127,39 +1171,95 @@ PanelWindow {
                                 ctx.restore()
 
                                 // --- Top-right triangular button (Next workspace) ---
+                                // Rest: magenta outline + soft magenta fill
+                                // Hover: magenta outline + cyan inner hover highlight
+                                // Press/Click: fully cyan (solid cyan fill + cyan outline)
                                 const nextHot = (hZone === "next")
-                                const nextPress = (pZone === "next")
-                                const nextCol = nextHot || nextPress ? strokeHot : strokeCol
+                                const nextFull = (pZone === "next" || cZone === "next")
                                 ctx.save()
                                 ctx.beginPath()
                                 ctx.moveTo(w - pad - leg, pad)
                                 ctx.lineTo(w - pad, pad)
                                 ctx.lineTo(w - pad, pad + leg)
                                 ctx.closePath()
-                                ctx.fillStyle = Qt.rgba(nextCol.r, nextCol.g, nextCol.b, nextPress ? 0.62 : (nextHot ? 0.38 : 0.16))
-                                ctx.fill()
-                                ctx.lineWidth = nextHot || nextPress ? 2.2 : 1.8
-                                ctx.lineJoin = "miter"
-                                ctx.strokeStyle = nextCol
-                                ctx.stroke()
+                                if (nextFull) {
+                                    ctx.fillStyle = Qt.rgba(cyanCol.r, cyanCol.g, cyanCol.b, 0.95)
+                                    ctx.fill()
+                                    ctx.lineWidth = 2.2
+                                    ctx.lineJoin = "miter"
+                                    ctx.strokeStyle = cyanCol
+                                    ctx.stroke()
+                                } else if (nextHot) {
+                                    ctx.fillStyle = Qt.rgba(cyanCol.r, cyanCol.g, cyanCol.b, 0.42)
+                                    ctx.fill()
+                                    ctx.lineWidth = 2.0
+                                    ctx.lineJoin = "miter"
+                                    ctx.strokeStyle = strokeHot
+                                    ctx.stroke()
+                                    // Crisp inner cyan highlight along inside of triangle
+                                    const inset = 2.6
+                                    if (leg > inset * 3) {
+                                        ctx.beginPath()
+                                        ctx.moveTo(w - pad - leg + inset * 1.9, pad + inset)
+                                        ctx.lineTo(w - pad - inset, pad + inset)
+                                        ctx.lineTo(w - pad - inset, pad + leg - inset * 1.9)
+                                        ctx.closePath()
+                                        ctx.lineWidth = 1.2
+                                        ctx.strokeStyle = Qt.rgba(cyanCol.r, cyanCol.g, cyanCol.b, 0.85)
+                                        ctx.stroke()
+                                    }
+                                } else {
+                                    ctx.fillStyle = Qt.rgba(strokeCol.r, strokeCol.g, strokeCol.b, 0.16)
+                                    ctx.fill()
+                                    ctx.lineWidth = 1.8
+                                    ctx.lineJoin = "miter"
+                                    ctx.strokeStyle = strokeCol
+                                    ctx.stroke()
+                                }
                                 ctx.restore()
 
                                 // --- Bottom-left triangular button (Previous workspace) ---
                                 const prevHot = (hZone === "prev")
-                                const prevPress = (pZone === "prev")
-                                const prevCol = prevHot || prevPress ? strokeHot : strokeCol
+                                const prevFull = (pZone === "prev" || cZone === "prev")
                                 ctx.save()
                                 ctx.beginPath()
                                 ctx.moveTo(pad, h - pad - leg)
                                 ctx.lineTo(pad, h - pad)
                                 ctx.lineTo(pad + leg, h - pad)
                                 ctx.closePath()
-                                ctx.fillStyle = Qt.rgba(prevCol.r, prevCol.g, prevCol.b, prevPress ? 0.62 : (prevHot ? 0.38 : 0.16))
-                                ctx.fill()
-                                ctx.lineWidth = prevHot || prevPress ? 2.2 : 1.8
-                                ctx.lineJoin = "miter"
-                                ctx.strokeStyle = prevCol
-                                ctx.stroke()
+                                if (prevFull) {
+                                    ctx.fillStyle = Qt.rgba(cyanCol.r, cyanCol.g, cyanCol.b, 0.95)
+                                    ctx.fill()
+                                    ctx.lineWidth = 2.2
+                                    ctx.lineJoin = "miter"
+                                    ctx.strokeStyle = cyanCol
+                                    ctx.stroke()
+                                } else if (prevHot) {
+                                    ctx.fillStyle = Qt.rgba(cyanCol.r, cyanCol.g, cyanCol.b, 0.42)
+                                    ctx.fill()
+                                    ctx.lineWidth = 2.0
+                                    ctx.lineJoin = "miter"
+                                    ctx.strokeStyle = strokeHot
+                                    ctx.stroke()
+                                    const inset = 2.6
+                                    if (leg > inset * 3) {
+                                        ctx.beginPath()
+                                        ctx.moveTo(pad + inset, h - pad - leg + inset * 1.9)
+                                        ctx.lineTo(pad + inset, h - pad - inset)
+                                        ctx.lineTo(pad + leg - inset * 1.9, h - pad - inset)
+                                        ctx.closePath()
+                                        ctx.lineWidth = 1.2
+                                        ctx.strokeStyle = Qt.rgba(cyanCol.r, cyanCol.g, cyanCol.b, 0.85)
+                                        ctx.stroke()
+                                    }
+                                } else {
+                                    ctx.fillStyle = Qt.rgba(strokeCol.r, strokeCol.g, strokeCol.b, 0.16)
+                                    ctx.fill()
+                                    ctx.lineWidth = 1.8
+                                    ctx.lineJoin = "miter"
+                                    ctx.strokeStyle = strokeCol
+                                    ctx.stroke()
+                                }
                                 ctx.restore()
                             }
                         }
@@ -1255,9 +1355,17 @@ PanelWindow {
                             const zone = anchorArea.zoneAt(mouse.x, mouse.y)
                             clipWin.closePopups()
                             if (zone === "next") {
-                                WorkspaceSyncService.stepWorkspaceFor(clipWin.screen, clipWin.hyprMonitor, 1)
+                                anchorStrip.clickedZone = "next"
+                                clickFlashTimer.restart()
+                                if (clipWin.autoHideOn)
+                                    hideGrace.restart()
+                                WorkspaceSyncService.stepWorkspaceFor(clipWin.screen, clipWin.hyprMonitor, 1, true)
                             } else if (zone === "prev") {
-                                WorkspaceSyncService.stepWorkspaceFor(clipWin.screen, clipWin.hyprMonitor, -1)
+                                anchorStrip.clickedZone = "prev"
+                                clickFlashTimer.restart()
+                                if (clipWin.autoHideOn)
+                                    hideGrace.restart()
+                                WorkspaceSyncService.stepWorkspaceFor(clipWin.screen, clipWin.hyprMonitor, -1, true)
                             } else {
                                 clipWin.setCollapsed(!clipWin.collapsed)
                             }
@@ -1267,10 +1375,13 @@ PanelWindow {
                             wheel.accepted = true
                             anchorArea.wheelAcc += wheel.angleDelta.y
                             if (Math.abs(anchorArea.wheelAcc) >= 120) {
+                                if (clipWin.autoHideOn)
+                                    hideGrace.restart()
                                 WorkspaceSyncService.stepWorkspaceFor(
                                     clipWin.screen,
                                     clipWin.hyprMonitor,
-                                    anchorArea.wheelAcc < 0 ? 1 : -1
+                                    anchorArea.wheelAcc < 0 ? 1 : -1,
+                                    true
                                 )
                                 anchorArea.wheelAcc = 0
                             }

@@ -182,6 +182,7 @@ Singleton {
         "workspaces.combineScreens": false, // legacy boolean (kept synced with workspaces.mode === "combined")
         "workspaces.mode": "",          // "" = legacy fallback | "default" (shared pool) | "combined" | "separate" | "partial"
         "workspaces.excludedMonitors": "", // comma-separated monitor names excluded from combined group in "partial" mode
+        "workspaces.autoRecreate": false,  // auto-restore a saved hyprflow workspace snapshot once on first visit per login session
         "bar.scrollHints": true,        // a small marker on modules that react to the scroll wheel
         "tray.scroll": true,            // the wheel over a tray icon is sent to the app
         // ===== Weather =====
@@ -261,6 +262,8 @@ Singleton {
         "clip.hideFromDock": true,       // hide unpinned running apps from the Dock while Clip is enabled
         "clip.style": "float",           // float | bar | capsule | transparent
         "clip.hideMode": "off",          // off | auto | smart
+        "clip.hideHoverDelayMs": 250,    // hover delay at edge before a tucked Clip slides out (ms)
+        "clip.hideDelayMs": 2000,        // delay before a Clip hides again after smart-show or pointer exit (ms)
         "clip.alwaysOnTop": true,        // keep Clips above normal windows
         "clip.autoShrink": false,        // collapse icons into the square Anchor after inactivity
         "clip.shrinkHoverOpen": true,    // hovering the collapsed square Anchor opens the app icons

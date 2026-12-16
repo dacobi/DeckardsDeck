@@ -3,24 +3,62 @@
 # Prefers ~/.local/bin/hyprflow (installed by install-hyprflow.sh) over $PATH.
 #
 # Usage:
-#   workspace-session.sh save-workspace    [--label <text>] [ws_id ...]
-#   workspace-session.sh restore-workspace [--label <text>] [ws_id ...]
-#   workspace-session.sh save-session      [name]
-#   workspace-session.sh restore-session   [name]
+#   workspace-session.sh save-workspace         [--label <text>] [ws_id ...]
+#   workspace-session.sh restore-workspace      [--label <text>] [ws_id ...]
+#   workspace-session.sh auto-restore-workspace [--label <text>] [ws_id ...]
+#   workspace-session.sh mark-seen              [ws_id ...]
+#   workspace-session.sh list-seen
+#   workspace-session.sh save-session           [name]
+#   workspace-session.sh restore-session        [name]
 #
 # Environment overrides (used by automated tests):
-#   HYPRFLOW_BIN   explicit path to hyprflow binary
-#   HYPRCTL_BIN    explicit path to hyprctl binary
-#   NOTIFY_BIN     explicit path to notify-send binary
+#   HYPRFLOW_BIN          explicit path to hyprflow binary
+#   HYPRFLOW_SESSIONS_DIR explicit path to hyprflow sessions directory
+#   HYPRCTL_BIN           explicit path to hyprctl binary
+#   NOTIFY_BIN            explicit path to notify-send binary
+#   SEKAIPOP_SEEN_FILE    explicit path to per-session seen-workspaces file
 
 set -u
 
 ACTION="${1:-}"
-[ -n "$ACTION" ] || { echo "usage: $0 save-workspace|restore-workspace|save-session|restore-session [...]" >&2; exit 2; }
+[ -n "$ACTION" ] || { echo "usage: $0 save-workspace|restore-workspace|auto-restore-workspace|mark-seen|list-seen|save-session|restore-session [...]" >&2; exit 2; }
 shift
 
 HYPRCTL="${HYPRCTL_BIN:-hyprctl}"
 NOTIFY="${NOTIFY_BIN:-notify-send}"
+SESSIONS_DIR="${HYPRFLOW_SESSIONS_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/hyprflow/sessions}"
+SESSION_SIG="${HYPRLAND_INSTANCE_SIGNATURE:-default}"
+SEEN_FILE="${SEKAIPOP_SEEN_FILE:-${XDG_RUNTIME_DIR:-/tmp}/sekaipop-ws-recreated-${SESSION_SIG}}"
+
+seen_has() {
+    local id=$1
+    [ -f "$SEEN_FILE" ] || return 1
+    grep -Fxq "$id" "$SEEN_FILE" 2>/dev/null
+}
+
+seen_add() {
+    local id=$1
+    mkdir -p "$(dirname "$SEEN_FILE")" >/dev/null 2>&1 || true
+    if ! seen_has "$id"; then
+        printf '%s\n' "$id" >> "$SEEN_FILE"
+    fi
+}
+
+case "$ACTION" in
+    list-seen)
+        [ -f "$SEEN_FILE" ] && cat "$SEEN_FILE"
+        exit 0
+        ;;
+    mark-seen)
+        for id in "$@"; do
+            case "$id" in
+                ''|*[!0-9-]*) ;;
+                *) seen_add "$id" ;;
+            esac
+        done
+        exit 0
+        ;;
+esac
 
 # Ensure ~/.local/bin is on PATH so hyprflow finds user-local wrappers like herdr-gui.
 case ":$PATH:" in
@@ -182,6 +220,50 @@ case "$ACTION" in
         notify "material:error" "Failed to restore $LABEL" "$(printf '%s' "$last_err" | head -c 240)"
         echo "$last_err" >&2
         exit 1
+        ;;
+
+    auto-restore-workspace)
+        parse_ws_args "$@"
+        pending=()
+        for id in "${WS_IDS[@]}"; do
+            if seen_has "$id"; then
+                continue
+            fi
+            seen_add "$id"
+            if [ -f "$SESSIONS_DIR/ws-${id}.json" ]; then
+                pending+=("$id")
+            fi
+        done
+        if [ "${#pending[@]}" -eq 0 ]; then
+            exit 0
+        fi
+        require_fork_workspace
+        restored=()
+        failed=0
+        last_err=""
+        for id in "${pending[@]}"; do
+            sname="ws-${id}"
+            if out=$("$HYPRFLOW" restore "$sname" 2>&1); then
+                restored+=("$sname")
+            else
+                failed=$((failed + 1))
+                last_err="$out"
+            fi
+        done
+        if [ "${#restored[@]}" -gt 0 ] && [ "$failed" -eq 0 ]; then
+            if [ "${#restored[@]}" -eq 1 ]; then
+                notify "material:history" "$LABEL auto-restored" "Restored ${restored[0]}"
+            else
+                notify "material:history" "$LABEL auto-restored" "Restored ${#restored[@]} monitor slices (${restored[*]})"
+            fi
+            exit 0
+        fi
+        if [ "$failed" -gt 0 ]; then
+            notify "material:error" "Failed to auto-restore $LABEL" "$(printf '%s' "$last_err" | head -c 240)"
+            echo "$last_err" >&2
+            exit 1
+        fi
+        exit 0
         ;;
 
     save-session)

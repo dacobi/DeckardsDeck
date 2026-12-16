@@ -111,7 +111,7 @@ ok(/function isMonitorCombined\(monOrNameOrId\)/.test(src), "provides isMonitorC
 ok(/function belongsToScope\(rawWorkspaceId,\s*monitor\)/.test(src), "provides belongsToScope() for bar/overview isolation");
 ok(/function occupiedWorkspacesFor\(monitor\)/.test(src), "provides per-monitor occupiedWorkspacesFor()");
 ok(/function syncGroupToLogical\(logicalWs/.test(src), "provides syncGroupToLogical() for combined group only");
-ok(/function focusSingleMonitorLogical\(monOrName,\s*logicalWs\)/.test(src), "provides focusSingleMonitorLogical() for separate/excluded monitors");
+ok(/function focusSingleMonitorLogical\(monOrName,\s*logicalWs/.test(src), "provides focusSingleMonitorLogical() for separate/excluded monitors");
 ok(/function enterSlicedMode\(targetMode\)/.test(src), "provides enterSlicedMode() for default -> sliced transitions");
 ok(/function moveActiveWindowToLogical\(logicalWs\)/.test(src), "provides moveActiveWindowToLogical()");
 ok(/function stepWorkspace\(delta\)/.test(src), "provides stepWorkspace()");
