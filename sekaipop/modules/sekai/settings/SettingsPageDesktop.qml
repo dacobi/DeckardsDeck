@@ -1088,6 +1088,107 @@ SettingsPage {
     }
 
     SectionCard {
+        title: "Workspace Clip"
+
+        SettingToggle {
+            icon: "layers"
+            label: "Show Workspace Clip"
+            detail: "One Clip on every monitor showing open apps for that workspace"
+            checked: SettingsService.flag("clip.visible")
+            onToggled: SettingsService.toggle("clip.visible")
+        }
+
+        SettingChoice {
+            label: "Default corner"
+            sublabel: "Auto-orients vertically when the Bar is on top/bottom, and horizontally when the Bar is on left/right"
+            current: ClipService.defaultCorner
+            options: [
+                { id: "top-left", label: "Top-Left", icon: "north_west" },
+                { id: "top-right", label: "Top-Right", icon: "north_east" },
+                { id: "bottom-left", label: "Bottom-Left", icon: "south_west" },
+                { id: "bottom-right", label: "Bottom-Right", icon: "south_east" }
+            ]
+            onPicked: id => ClipService.setDefaultCorner(id, true)
+        }
+
+        SettingChoice {
+            label: "Style"
+            current: SettingsService.get("clip.style")
+            options: [
+                { id: "float", label: "Float", icon: "crop_16_9" },
+                { id: "bar", label: "Bar", icon: "dock_to_right" },
+                { id: "capsule", label: "Capsule", icon: "pill" },
+                { id: "transparent", label: "Transparent", icon: "blur_on" }
+            ]
+            onPicked: id => {
+                SettingsService.set("clip.style", id)
+                ClipService.applyAll({ style: id })
+            }
+        }
+
+        SettingChoice {
+            label: "Hiding"
+            current: SettingsService.get("clip.hideMode")
+            options: [
+                { id: "off", label: "Always shown", icon: "visibility" },
+                { id: "auto", label: "Auto-hide", icon: "vertical_align_bottom" },
+                { id: "smart", label: "Smart hide", icon: "auto_awesome" }
+            ]
+            onPicked: id => {
+                SettingsService.set("clip.hideMode", id)
+                ClipService.applyAll({ hideMode: id, reserveSpace: false })
+            }
+        }
+
+        SettingToggle {
+            icon: "unfold_less"
+            label: "Auto-shrink"
+            detail: "Collapse open-app icons into the square workspace anchor after inactivity"
+            checked: SettingsService.flag("clip.autoShrink")
+            onToggled: {
+                const next = !SettingsService.flag("clip.autoShrink")
+                SettingsService.set("clip.autoShrink", next)
+                ClipService.applyAll({ autoShrink: next })
+            }
+        }
+
+        SettingToggle {
+            visible: SettingsService.flag("clip.autoShrink")
+            icon: "ads_click"
+            label: "Hover to expand"
+            detail: "Hovering the square anchor expands the workspace app icons"
+            checked: SettingsService.flag("clip.shrinkHoverOpen")
+            onToggled: {
+                const next = !SettingsService.flag("clip.shrinkHoverOpen")
+                SettingsService.set("clip.shrinkHoverOpen", next)
+                ClipService.applyAll({ shrinkHoverOpen: next })
+            }
+        }
+
+        SettingToggle {
+            icon: "view_column"
+            label: "Split per monitor on combined workspaces"
+            detail: "Combined Clips switch workspaces together while showing only each monitor's open apps"
+            checked: SettingsService.flag("clip.splitCombined")
+            onToggled: SettingsService.toggle("clip.splitCombined")
+        }
+
+        SettingToggle {
+            icon: "dock_to_bottom"
+            label: "Hide open apps from Dock"
+            detail: "Keep unpinned running apps in Clip instead of the Dock"
+            checked: SettingsService.flag("clip.hideFromDock")
+            onToggled: SettingsService.toggle("clip.hideFromDock")
+        }
+
+        SettingAction {
+            icon: "restart_alt"
+            label: "Reset all Clips to default corner"
+            onActivated: ClipService.resetAllToDefault()
+        }
+    }
+
+    SectionCard {
         title: "App colours"
 
         Repeater {

@@ -254,6 +254,16 @@ Singleton {
         "launcherbar.hideMode": "off",   // off (always shown) | auto (auto-hide) | reserve (reserve screen space like Bar)
         "launcherbar.iconSize": 36,      // size of an app icon key, design pixels
         "launcherbar.addButton": true,   // show the "+" button on the Launcher bar to open the Apps drawer
+        // ===== Workspace Clip (modules/sekai/clip/WorkspaceClip.qml, services/ClipService.qml) =====
+        "clip.visible": false,           // built-in per-monitor workspace Clip (one on every monitor when enabled)
+        "clip.defaultCorner": "top-right", // initial & snap corner: top-left | top-right | bottom-left | bottom-right
+        "clip.splitCombined": true,      // on combined workspaces, each monitor's Clip shows only its own open apps
+        "clip.hideFromDock": true,       // hide unpinned running apps from the Dock while Clip is enabled
+        "clip.style": "float",           // float | bar | capsule | transparent
+        "clip.hideMode": "off",          // off | auto | smart
+        "clip.alwaysOnTop": true,        // keep Clips above normal windows
+        "clip.autoShrink": false,        // collapse icons into the square Anchor after inactivity
+        "clip.shrinkHoverOpen": true,    // hovering the collapsed square Anchor opens the app icons
         "wallpaper.enabled": true,       // Show or hide the desktop wallpaper
       
         "wallpaper.perMonitor": false,  // each monitor keeps its own wallpaper (off = one wallpaper on all of them)

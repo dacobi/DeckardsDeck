@@ -445,9 +445,11 @@ PanelWindow {
 
     function refreshAutoSlots() {
         const live = []
-        for (const cls in dockWindow.runningByClass) {
-            if (!dockWindow.pinnedClasses.includes(cls) && !LauncherBarService.ownsRunningClass(cls))
-                live.push(cls)
+        if (!ClipService.hidesDockAutoSlots) {
+            for (const cls in dockWindow.runningByClass) {
+                if (!dockWindow.pinnedClasses.includes(cls) && !LauncherBarService.ownsRunningClass(cls))
+                    live.push(cls)
+            }
         }
         const prev = dockWindow.autoSlots
         const kept = prev.map(a => a.class).filter(c => live.includes(c))
@@ -474,6 +476,11 @@ PanelWindow {
     Connections {
         target: LauncherBarService
         function onOwnershipRevChanged() { dockWindow.refreshAutoSlots() }
+    }
+
+    Connections {
+        target: ClipService
+        function onRevChanged() { dockWindow.refreshAutoSlots() }
     }
 
     // The player at the end of the dock (the bar has its own MediaSource too —

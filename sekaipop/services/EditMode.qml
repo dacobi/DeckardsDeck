@@ -360,6 +360,8 @@ Singleton {
             return LauncherBarService.shown && LauncherBarService.count > 0
         if (id.indexOf("launcherbar:") === 0)
             return LauncherBarService.shown && LauncherBarService.rec(id.slice(12)) !== null
+        if (id.indexOf("clip:") === 0)
+            return ClipService.active
         if (id === "todo")
             return TodoService.shown
         if (id === "notes")
@@ -402,6 +404,10 @@ Singleton {
         if (id.indexOf("launcherbar:") === 0) {
             const r = LauncherBarService.rec(id.slice(12))
             return r !== null && root.homeScreen(r.screen) === root.screenName
+        }
+        if (id.indexOf("clip:") === 0) {
+            const sc = id.slice(5)
+            return ClipService.active && root.editing(sc)
         }
         if (id === "visualizer")
             return root.homeScreen(VisualizerService.screenName) === root.screenName

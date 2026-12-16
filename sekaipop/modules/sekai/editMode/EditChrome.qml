@@ -68,6 +68,8 @@ Item {
     property real roomW: 0
     property real roomH: 0
     property string screenName: ""
+    property bool removable: true
+    property bool snapToGrid: true
 
     signal moved()
     signal removeRequested()
@@ -150,7 +152,7 @@ Item {
         const t = root.target
         if (!t || root.snapping)
             return
-        if (root.gripped) {
+        if (root.gripped && root.snapToGrid) {
             root.snapping = true
             const s = EditGrid.snap(root.gridId, t.x, t.y, t.width, t.height, root.roomW, root.roomH)
             if (s.x !== t.x)
@@ -446,7 +448,7 @@ Item {
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.RightButton
-        enabled: root.editing
+        enabled: root.editing && root.removable
         onClicked: {
             if (EditMode.editTarget === root.widgetId)
                 EditMode.select("")

@@ -71,11 +71,11 @@ PanelWindow {
         onTriggered: win.focusSeed = false
     }
 
-    // Which tab the shelf shows: "widgets", "bar", "dock", "views", "theme" or "presets".
+    // Which tab the shelf shows: "widgets", "bar", "dock", "clip", "views", "theme" or "presets".
     property string tab: "widgets"
 
-    // The tabs made of little pick keys (DOCK, VIEWS): a click changes it, and it applies at once.
-    readonly property bool pickTab: win.tab === "dock" || win.tab === "views"
+    // The tabs made of little pick keys (DOCK, CLIP, VIEWS): a click changes it, and it applies at once.
+    readonly property bool pickTab: win.tab === "dock" || win.tab === "clip" || win.tab === "views"
 
     // EditMode asks for a tab when it opens (or while it is open), and wants
     // to know which one is showing (Ctrl+Shift+T closes it from the THEME tab).
@@ -178,6 +178,8 @@ PanelWindow {
         // One of the pictures on the desktop (ImageWidget.qml): "image:<id>".
         if (id.indexOf("image:") === 0)
             return "Image"
+        if (id.indexOf("clip:") === 0)
+            return "Clip"
         return id
     }
 
@@ -250,7 +252,7 @@ PanelWindow {
 
         signal activated()
 
-        width: 84
+        width: 76
         height: 62
 
         Gradient {
@@ -409,6 +411,8 @@ PanelWindow {
                             ? "Its look, its edge, and what sits on it."
                             : win.tab === "dock"
                             ? "Its look, where it sits, when it hides."
+                            : win.tab === "clip"
+                            ? "Per-monitor workspace Clip, corner & shrink."
                             : win.tab === "views"
                             ? "Widget style, the overview, and the bar's workspaces."
                             : (EditMode.editTarget !== ""
@@ -613,15 +617,14 @@ PanelWindow {
             }
 
             // ===== the tabs =====
-            // A 3 x 2 block of big keys: the shelf is only 192 tall, so six in a column
-            // could not be any bigger than they were.
+            // A 4 x 2 block of big keys so all seven built-in tabs sit evenly in two rows.
             Grid {
                 id: tabs
                 anchors.left: dividerLeft.right
                 anchors.leftMargin: 14
                 anchors.verticalCenter: parent.verticalCenter
-                columns: 3
-                spacing: 8
+                columns: 4
+                spacing: 6
 
                 TabKey {
                     icon: "widgets"
@@ -647,6 +650,16 @@ PanelWindow {
                     onActivated: {
                         EditMode.select("")
                         win.tab = "dock"
+                    }
+                }
+
+                TabKey {
+                    icon: "layers"
+                    label: "CLIP"
+                    on: win.tab === "clip"
+                    onActivated: {
+                        EditMode.select("")
+                        win.tab = "clip"
                     }
                 }
 
@@ -698,6 +711,19 @@ PanelWindow {
             // ===== the dock tab =====
             EditDockBoard {
                 visible: win.tab === "dock"
+                anchors.left: tabs.right
+                anchors.leftMargin: 14
+                anchors.right: dividerRight.left
+                anchors.rightMargin: 14
+                anchors.top: parent.top
+                anchors.topMargin: 14
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 14
+            }
+
+            // ===== the clip tab =====
+            EditClipBoard {
+                visible: win.tab === "clip"
                 anchors.left: tabs.right
                 anchors.leftMargin: 14
                 anchors.right: dividerRight.left

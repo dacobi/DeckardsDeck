@@ -7,6 +7,7 @@ import qs.modules.common
 import qs.modules.sekai.background
 import qs.modules.sekai.bar
 import qs.modules.sekai.cheatSheet
+import qs.modules.sekai.clip
 import qs.modules.sekai.keybinds
 import qs.modules.sekai.desktopMenu
 import qs.modules.sekai.desktopWidgets
@@ -672,6 +673,49 @@ ShellRoot {
             launcher: panel
             overviewBoard: overview
         }
+    }
+
+    // Built-in per-monitor Workspace Clip (modules/sekai/clip/WorkspaceClip.qml):
+    // when enabled (`clip.visible`), one and only one Clip sits on every connected monitor.
+    Variants {
+        id: clips
+        model: {
+            const list = []
+            if (GameModeService.enabled || !GameModeService.loaded || !SettingsService.loaded || !ClipService.loaded)
+                return list
+            if (!ClipService.active)
+                return list
+            const barsWanted = (BarPositionService.loaded && GameModeService.loaded && SettingsService.flag("bar.visible"))
+                ? Quickshell.screens.length : 0
+            if (bars.instances.length < barsWanted)
+                return list
+            for (let i = 0; i < Quickshell.screens.length; i++) {
+                list.push({
+                    screen: Quickshell.screens[i],
+                    afterBar: i < bars.instances.length ? bars.instances[i] : null
+                })
+            }
+            return list
+        }
+        WorkspaceClip {}
+    }
+
+    IpcHandler {
+        target: "clip"
+        function toggle(): void { SettingsService.toggle("clip.visible") }
+        function show(): void { SettingsService.set("clip.visible", true) }
+        function open(): void { SettingsService.set("clip.visible", true) }
+        function hide(): void { SettingsService.set("clip.visible", false) }
+        function close(): void { SettingsService.set("clip.visible", false) }
+        function peek(): void {
+            for (const c of clips.instances)
+                c.peek()
+        }
+        function corner(name: string): void {
+            if (name === "top-left" || name === "top-right" || name === "bottom-left" || name === "bottom-right")
+                ClipService.setDefaultCorner(name, true)
+        }
+        function reset(): void { ClipService.resetAllToDefault() }
     }
 
     // The Launcher widgets (modules/sekai/launcherBar/LauncherBar.qml): multi-instance,

@@ -716,11 +716,11 @@ Singleton {
         )
     }
 
-    function stepWorkspace(delta) {
+    function stepWorkspaceFor(screen, monitor, delta) {
         const d = parseInt(delta, 10)
         if (!Number.isFinite(d) || d === 0)
             return
-        const mon = Hyprland.focusedMonitor
+        const mon = monitor || Hyprland.focusedMonitor
         const cur = root.activeWorkspaceFor(mon)
         const maxWs = root.usesSlices ? 10 : Math.max(10, Number(SettingsService.get("bar.workspaceCount")) || 5)
         let next = cur + d
@@ -728,16 +728,20 @@ Singleton {
             next = 1
         if (next > maxWs)
             next = maxWs
-        root.requestWorkspace(null, mon, next)
+        root.requestWorkspace(screen || null, mon, next)
+    }
+
+    function stepWorkspace(delta) {
+        root.stepWorkspaceFor(null, Hyprland.focusedMonitor, delta)
     }
 
     // Resolves the physical workspace IDs and friendly label for hyprflow
     // save/restore according to the active workspace mode:
     //   - combined / partial (on combined monitor): all combined monitor slices i*10+k
-    //   - separate / partial (on excluded monitor) / default: empty ids list so
-    //     workspace-session.sh reads the exact active workspace from `hyprctl activeworkspace -j`
-    function workspaceSessionTarget() {
-        const mon = Hyprland.focusedMonitor
+    //   - explicit target monitor (e.g. from WorkspaceClip): that monitor's physical workspace ID
+    //   - otherwise: empty ids list so workspace-session.sh reads `hyprctl activeworkspace -j`
+    function workspaceSessionTarget(explicitMonitor) {
+        const mon = explicitMonitor || Hyprland.focusedMonitor
         const monName = mon?.name || root.lastFocusedMonitorName || ""
         const mons = root.sortedMonitors()
 
@@ -753,6 +757,16 @@ Singleton {
                 return { label: "Workspace " + k + " (combined)", ids: ids }
         }
 
+        if (explicitMonitor && mon) {
+            const rawId = Number(mon.activeWorkspace?.id ?? 0)
+            const logical = root.activeWorkspaceFor(mon)
+            const lbl = "Workspace " + logical + (monName !== "" ? " (" + monName + ")" : "")
+            if (Number.isFinite(rawId) && rawId > 0)
+                return { label: lbl, ids: [String(rawId)] }
+            if (root.usesSlices && monName !== "")
+                return { label: lbl, ids: [String(root.physicalIdFor(mon, logical))] }
+        }
+
         if (root.usesSlices && monName !== "") {
             const logical = root.activeWorkspaceFor(mon)
             return { label: "Workspace " + logical + " (" + monName + ")", ids: [] }
@@ -761,10 +775,10 @@ Singleton {
         return { label: "", ids: [] }
     }
 
-    function runWorkspaceSession(subcmd) {
+    function runWorkspaceSession(subcmd, explicitMonitor) {
         if (NiriWorkspaces.running)
             return
-        const target = root.workspaceSessionTarget()
+        const target = root.workspaceSessionTarget(explicitMonitor || null)
         const argv = ["bash", root.sessionScript, subcmd]
         if (target.label !== "") {
             argv.push("--label")
@@ -776,11 +790,21 @@ Singleton {
     }
 
     function saveWorkspace() {
-        root.runWorkspaceSession("save-workspace")
+        root.runWorkspaceSession("save-workspace", null)
     }
 
     function restoreWorkspace() {
-        root.runWorkspaceSession("restore-workspace")
+        root.runWorkspaceSession("restore-workspace", null)
+    }
+
+    function saveWorkspaceFor(screen, monitor) {
+        const mon = monitor || (screen ? Hyprland.monitorFor(screen) : null)
+        root.runWorkspaceSession("save-workspace", mon)
+    }
+
+    function restoreWorkspaceFor(screen, monitor) {
+        const mon = monitor || (screen ? Hyprland.monitorFor(screen) : null)
+        root.runWorkspaceSession("restore-workspace", mon)
     }
 
     function saveSession(name) {
