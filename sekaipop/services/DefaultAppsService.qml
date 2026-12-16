@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.modules.common
+import "../modules/common/functions/BrowserLaunch.js" as BL
 
 // Unified Default Applications manager (Settings -> General -> Default apps).
 // Detects installed terminals, browsers, file managers, code editors, and text
@@ -13,6 +14,81 @@ Singleton {
     id: root
 
     readonly property string script: Directories.script("system/default-apps.sh")
+    readonly property string browserLauncherScript: Directories.script("system/launch-browser.sh")
+
+    // Launches a Quickshell DesktopEntry, routing single-instance browsers through
+    // launch-browser.sh so they open a new window (and last_used profile for Chromium).
+    function launchDesktopEntry(entry) {
+        if (!entry)
+            return
+        const argv = BL.cleanCommand(entry)
+        if (argv.length > 0 && BL.managedBrowserKind(argv) !== "") {
+            Quickshell.execDetached(["bash", root.browserLauncherScript].concat(argv))
+            return
+        }
+        if (typeof entry.execute === "function")
+            entry.execute()
+    }
+
+    // Fallback launcher for a raw Exec string (e.g. LauncherBar item.exec).
+    function launchExecString(execStr) {
+        const s = String(execStr || "").trim()
+        if (s === "")
+            return
+        const argv = BL.splitExecString(s)
+        if (argv.length > 0 && BL.managedBrowserKind(argv) !== "") {
+            Quickshell.execDetached(["bash", root.browserLauncherScript].concat(argv))
+            return
+        }
+        Quickshell.execDetached(["sh", "-c", s])
+    }
+
+    // True when a DesktopEntry, LauncherBar item, WM class, or binary name supports
+    // Chromium's native Profile Picker.
+    function supportsProfilePicker(subject) {
+        if (!subject)
+            return false
+        if (BL.supportsProfilePicker(subject))
+            return true
+        if (typeof subject === "string") {
+            try {
+                const entry = DesktopEntries.heuristicLookup(subject)
+                if (entry && BL.supportsProfilePicker(entry))
+                    return true
+            } catch (e) {}
+        }
+        return false
+    }
+
+    // Opens Chromium's native Profile Picker (bare browser launch without --new-window
+    // or --profile-directory). Accepts a DesktopEntry, LauncherBar item, WM class,
+    // binary name, or empty string (defaults to configured Chromium browser or Chrome).
+    function launchProfilePicker(subject) {
+        let cmd = BL.profilePickerCommand(subject)
+        if (cmd === "" && typeof subject === "string" && subject.trim() !== "") {
+            try {
+                const entry = DesktopEntries.heuristicLookup(subject.trim())
+                if (entry)
+                    cmd = BL.profilePickerCommand(entry)
+            } catch (e) {}
+        }
+        if (cmd === "" && subject && typeof subject === "object") {
+            const lookupKey = subject.id || subject.wmClass || subject["class"] || ""
+            if (lookupKey !== "") {
+                try {
+                    const entry = DesktopEntries.heuristicLookup(String(lookupKey))
+                    if (entry)
+                        cmd = BL.profilePickerCommand(entry)
+                } catch (e) {}
+            }
+        }
+        if (cmd === "" && root.browser !== "" && BL.binKind(root.browser) === "chromium")
+            cmd = root.browser
+        const argv = ["bash", root.browserLauncherScript, "--profile-picker"]
+        if (cmd !== "")
+            argv.push(cmd)
+        Quickshell.execDetached(argv)
+    }
 
     readonly property string terminal: String(SettingsService.get("apps.terminal") || "").trim()
     readonly property string browser: String(SettingsService.get("apps.browser") || "").trim()
@@ -175,6 +251,10 @@ Singleton {
 
         function set(kind: string, cmd: string): void {
             root.setApp(kind, cmd)
+        }
+
+        function chromeProfilePicker(): void {
+            root.launchProfilePicker(root.browser)
         }
     }
 }

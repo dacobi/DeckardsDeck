@@ -36,7 +36,7 @@ try {
 
     const appsLua = fs.readFileSync(path.join(hdir, "sekaipop_apps.lua"), "utf8");
     ok(appsLua.includes("terminal = [==[kitty]==]"), "sekaipop_apps.lua writes terminal");
-    ok(appsLua.includes("browser = [==[firefox]==]"), "sekaipop_apps.lua writes browser");
+    ok(appsLua.includes("launch-browser.sh firefox]==]"), "sekaipop_apps.lua wraps browser with launch-browser.sh");
     ok(appsLua.includes("fileManager = [==[nautilus]==]"), "sekaipop_apps.lua writes fileManager");
     ok(appsLua.includes("codeEditor = [==[code]==]"), "sekaipop_apps.lua writes codeEditor");
     ok(appsLua.includes("textEditor = [==[gnome-text-editor]==]"), "sekaipop_apps.lua writes textEditor");
@@ -70,7 +70,8 @@ try {
     const ovConf = fs.readFileSync(path.join(hdir, "sekaipop_overrides.conf"), "utf8");
     ok(ovConf.includes("env = TERMINAL,foot"), "conf override sets TERMINAL");
     ok(ovConf.includes("bindd = SUPER, Return, Apps: Terminal, exec, foot"), "conf override binds terminal");
-    ok(ovConf.includes("bindd = SUPER, W, Apps: Browser, exec, zen-browser"), "conf override binds browser");
+    ok(ovConf.includes("bindd = SUPER, W, Apps: Browser, exec, bash ") && ovConf.includes("launch-browser.sh zen-browser"),
+        "conf override wraps browser with launch-browser.sh");
     ok(!ovConf.includes("SUPER, E"), "conf override omits unset fileManager");
 } finally {
     fs.rmSync(tmpConf, { recursive: true, force: true });

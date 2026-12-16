@@ -413,14 +413,14 @@ PanelWindow {
     function launchNewInstance(app) {
         if (!app)
             return
-        if (app.entry && typeof app.entry.execute === "function") {
-            app.entry.execute()
+        if (app.entry) {
+            DefaultAppsService.launchDesktopEntry(app.entry)
             return
         }
         try {
             const entry = DesktopEntries.heuristicLookup(app.class)
-            if (entry && typeof entry.execute === "function")
-                entry.execute()
+            if (entry)
+                DefaultAppsService.launchDesktopEntry(entry)
         } catch (e) {}
     }
 
@@ -443,6 +443,8 @@ PanelWindow {
         const rows = []
         rows.push({ header: app.name || app.class })
         rows.push({ id: "open", label: "New window", icon: "open_in_new" })
+        if (DefaultAppsService.supportsProfilePicker(app.entry || app.class))
+            rows.push({ id: "profilepicker", label: "Profile picker", icon: "account_circle" })
         if (info.count - info.minCount > 0)
             rows.push({ id: "minimize", label: "Minimize", icon: "minimize" })
         if (info.minCount > 0)
@@ -467,6 +469,8 @@ PanelWindow {
         const info = clipWin.workspaceRunning.byClass[cls]
         if (actionId === "open")
             clipWin.launchNewInstance(app)
+        else if (actionId === "profilepicker")
+            DefaultAppsService.launchProfilePicker(app.entry || app.class)
         else if (actionId === "minimize")
             clipWin.minimizeAll(info)
         else if (actionId === "restore")

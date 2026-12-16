@@ -69,7 +69,7 @@ var SHORT = {
     launcherbar: "Launch", dock: "Dock", keepawake: "Awake", nightlight: "Night", dnd: "DND",
     workspacemode: "WS Mode", snip: "Snip", snipfile: "To file",
     ocr: "OCR", lens: "Lens", record: "Rec", recordsound: "Rec +", clipboard: "Clip", emoji: "Emoji",
-    runcmd: "Run", runterm: "Term", kbcycle: "Lang", mute: "Mute", mic: "Mic", eqtoggle: "EQ On", nextsink: "Audio",
+    runcmd: "Run", runterm: "Term", kbcycle: "Lang", chromeprofile: "Chrome", mute: "Mute", mic: "Mic", eqtoggle: "EQ On", nextsink: "Audio",
     lock: "Lock", screensaver: "Matrix", switchuser: "User",
     savews: "Save WS", restorews: "Rest WS", savesession: "Save All", restoresession: "Rest All",
     keybinds: "Keys"

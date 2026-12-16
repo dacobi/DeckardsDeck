@@ -248,7 +248,8 @@ var ACTIONS = [
     { id: "savews",         title: "Save workspace",       sub: "Snapshot current workspace with hyprflow",          glyph: "bookmark_add",            keys: "save workspace hyprflow snapshot",              ipc: ["workspaces", "saveWorkspace"] },
     { id: "restorews",      title: "Restore workspace",    sub: "Restore saved workspace layout with hyprflow",      glyph: "history",                 keys: "restore workspace hyprflow reopen",             ipc: ["workspaces", "restoreWorkspace"] },
     { id: "savesession",    title: "Save full session",    sub: "Save all workspaces with hyprflow",                 glyph: "save",                    keys: "save session all workspaces hyprflow",          ipc: ["workspaces", "saveSession"] },
-    { id: "restoresession", title: "Restore full session", sub: "Restore all saved workspaces with hyprflow",        glyph: "settings_backup_restore", keys: "restore session all workspaces hyprflow",       ipc: ["workspaces", "restoreSession"] }
+    { id: "restoresession", title: "Restore full session", sub: "Restore all saved workspaces with hyprflow",        glyph: "settings_backup_restore", keys: "restore session all workspaces hyprflow",       ipc: ["workspaces", "restoreSession"] },
+    { id: "chromeprofile",  title: "Chrome profile picker", sub: "Open Chrome profile chooser",                       glyph: "account_circle",          keys: "chrome profile picker user account browser",    ipc: ["apps", "chromeProfilePicker"] }
 ];
 
 // Actions matching the box, best first. Needs two letters so a lone "l"

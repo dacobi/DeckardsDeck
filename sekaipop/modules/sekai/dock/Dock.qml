@@ -164,8 +164,8 @@ PanelWindow {
             || ""
     }
 
-    // Opens an app from its class: heuristicLookup guesses the desktop entry (it only
-    // ever guesses) and its Exec line runs via DesktopEntry.execute().
+    // Opens an app from its class: heuristicLookup resolves the desktop entry and
+    // DefaultAppsService routes single-instance browsers through launch-browser.sh.
     function launchApp(cls) {
         if (!cls)
             return
@@ -174,7 +174,7 @@ PanelWindow {
             entry = DesktopEntries.heuristicLookup(cls)
         } catch (e) {}
         if (entry)
-            entry.execute()
+            DefaultAppsService.launchDesktopEntry(entry)
         else
             console.warn("Dock.qml: no desktop entry found to launch for class:", cls)
     }
@@ -1097,6 +1097,8 @@ PanelWindow {
         const info = dockWindow.infoFor(r.class, r.pinned)
         rows.push({ header: r.displayName })
         rows.push({ id: "open", label: info ? "New window" : "Open", icon: "open_in_new" })
+        if (DefaultAppsService.supportsProfilePicker(r.class))
+            rows.push({ id: "profilepicker", label: "Profile picker", icon: "account_circle" })
         if (info) {
             if (info.count - info.minCount > 0)
                 rows.push({ id: "minimize", label: "Minimize", icon: "minimize" })
@@ -1130,6 +1132,8 @@ PanelWindow {
         const info = r.kind === "app" ? dockWindow.infoFor(r.class, r.pinned) : null
         if (id === "open") {
             dockWindow.launchApp(r.class)
+        } else if (id === "profilepicker") {
+            DefaultAppsService.launchProfilePicker(r.class)
         } else if (id === "minimize") {
             dockWindow.minimizeAll(info)
         } else if (id === "restore") {

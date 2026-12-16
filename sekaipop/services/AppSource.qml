@@ -312,13 +312,12 @@ Scope {
         return p
     }
 
-    // Runs the app. Quickshell resolves the desktop entry's Exec line
-    // (terminal wrapper, working directory, field codes) itself — see
-    // DesktopEntry.execute() — so there's nothing to shell out to here.
+    // Runs the app, routing single-instance browsers through DefaultAppsService so
+    // they open a new window (and last_used profile for Chromium-family browsers).
     function launch(app) {
         if (!app)
             return
-        app.execute()
+        DefaultAppsService.launchDesktopEntry(app)
         root.recordLaunch(app)
     }
 }

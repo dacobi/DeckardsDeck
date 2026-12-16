@@ -24,7 +24,8 @@ terminal = terminalName or (launch .. " 'foot' 'kitty' 'alacritty' 'wezterm' 'ko
 
 -- Apps (the first one installed is launched)
 fileManager = launch .. " 'dolphin' 'nautilus' 'nemo' 'thunar'"
-browser = launch .. " 'google-chrome-stable' 'zen-browser' 'firefox' 'brave' 'chromium' 'microsoft-edge-stable' 'opera' 'librewolf'"
+local browserLauncher = "$HOME/.config/quickshell/" .. qsConfig .. "/scripts/system/launch-browser.sh"
+browser = "[ -f \"" .. browserLauncher .. "\" ] && bash \"" .. browserLauncher .. "\" --auto || " .. launch .. " 'google-chrome-stable' 'zen-browser' 'firefox' 'brave' 'chromium' 'microsoft-edge-stable' 'opera' 'librewolf'"
 codeEditor = launch .. " 'windsurf' 'antigravity' 'code' 'codium' 'cursor' 'zed' 'zeditor' 'kate' 'gnome-text-editor' 'emacs'"
 officeSoftware = launch .. " 'wps' 'onlyoffice-desktopeditors' 'libreoffice'"
 textEditor = launch .. " 'kate' 'gnome-text-editor' 'emacs'"

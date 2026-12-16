@@ -127,11 +127,19 @@ PY
         fm="${4:-}"
         editor="${5:-}"
         texted="${6:-}"
+        script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+        browser_launcher="$script_dir/launch-browser.sh"
 
-        python3 - "$term" "$browser" "$fm" "$editor" "$texted" <<'PY'
-import os, shutil, subprocess, sys, tempfile
+        python3 - "$term" "$browser" "$fm" "$editor" "$texted" "$browser_launcher" <<'PY'
+import os, shlex, shutil, subprocess, sys, tempfile
 
 term, browser, fm, editor, texted = [a.strip() for a in sys.argv[1:6]]
+browser_launcher = sys.argv[6].strip() if len(sys.argv) > 6 else ""
+browser_cmd = (
+    f"bash {shlex.quote(browser_launcher)} {shlex.quote(browser)}"
+    if browser and browser_launcher and os.path.isfile(browser_launcher)
+    else browser
+)
 cfg_home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
 hypr_dir = os.path.join(cfg_home, "hypr")
 lua_cfg = os.path.join(hypr_dir, "hyprland.lua")
@@ -238,8 +246,8 @@ if os.path.isdir(hypr_dir) and (is_lua or os.path.isfile(conf_cfg)):
         if term:
             var_lines.append("terminalName = " + lua_str(term))
             var_lines.append("terminal = " + lua_str(term))
-        if browser:
-            var_lines.append("browser = " + lua_str(browser))
+        if browser_cmd:
+            var_lines.append("browser = " + lua_str(browser_cmd))
         if fm:
             var_lines.append("fileManager = " + lua_str(fm))
         if editor:
@@ -268,9 +276,9 @@ if os.path.isdir(hypr_dir) and (is_lua or os.path.isfile(conf_cfg)):
         if fm:
             b_lines.append('pcall(hl.unbind, [==[SUPER + E]==])')
             b_lines.append('pcall(hl.bind, [==[SUPER + E]==], hl.dsp.exec_cmd(' + lua_str(fm) + '), { description = [==[Apps: File manager]==] })')
-        if browser:
+        if browser_cmd:
             b_lines.append('pcall(hl.unbind, [==[SUPER + W]==])')
-            b_lines.append('pcall(hl.bind, [==[SUPER + W]==], hl.dsp.exec_cmd(' + lua_str(browser) + '), { description = [==[Apps: Browser]==] })')
+            b_lines.append('pcall(hl.bind, [==[SUPER + W]==], hl.dsp.exec_cmd(' + lua_str(browser_cmd) + '), { description = [==[Apps: Browser]==] })')
         if editor:
             b_lines.append('pcall(hl.unbind, [==[SUPER + C]==])')
             b_lines.append('pcall(hl.bind, [==[SUPER + C]==], hl.dsp.exec_cmd(' + lua_str(editor) + '), { description = [==[Apps: Code editor]==] })')
@@ -299,9 +307,9 @@ if os.path.isdir(hypr_dir) and (is_lua or os.path.isfile(conf_cfg)):
         if fm:
             b_lines.append("unbind = SUPER, E")
             b_lines.append("bindd = SUPER, E, Apps: File manager, exec, " + conf_val(fm))
-        if browser:
+        if browser_cmd:
             b_lines.append("unbind = SUPER, W")
-            b_lines.append("bindd = SUPER, W, Apps: Browser, exec, " + conf_val(browser))
+            b_lines.append("bindd = SUPER, W, Apps: Browser, exec, " + conf_val(browser_cmd))
         if editor:
             b_lines.append("unbind = SUPER, C")
             b_lines.append("bindd = SUPER, C, Apps: Code editor, exec, " + conf_val(editor))

@@ -495,6 +495,8 @@ PanelWindow {
         const rows = []
         rows.push({ header: app.name || app.id })
         rows.push({ id: "open", label: info ? "New window" : "Open", icon: "open_in_new" })
+        if (DefaultAppsService.supportsProfilePicker(app))
+            rows.push({ id: "profilepicker", label: "Profile picker", icon: "account_circle" })
         if (info) {
             if (info.count - info.minCount > 0)
                 rows.push({ id: "minimize", label: "Minimize", icon: "minimize" })
@@ -525,6 +527,8 @@ PanelWindow {
         const info = launcherWin.runningInfoForApp(app)
         if (actionId === "open")
             LauncherBarService.launch(launcherWin.launcherId, app)
+        else if (actionId === "profilepicker")
+            DefaultAppsService.launchProfilePicker(app)
         else if (actionId === "minimize")
             launcherWin.minimizeAll(info)
         else if (actionId === "restore")

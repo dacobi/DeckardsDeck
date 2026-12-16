@@ -177,6 +177,7 @@ var ACTIONS = [
     { id: "runcmd", group: "Utilities", name: "Run command", call: "launcherphone toggleMode run", bare: true },
     { id: "runterm", group: "Utilities", name: "Run command in terminal", call: "launcherphone toggleMode term", bare: true },
     { id: "kbcycle", group: "Utilities", name: "Switch keyboard language", call: "kb cycle", bare: true },
+    { id: "chromeprofile", group: "Utilities", name: "Chrome profile picker", call: "apps chromeProfilePicker", bare: true },
     { id: "mute", group: "Media", name: "Toggle mute", call: "osd toggleMute", locked: true,
       cmd: QS + "osd toggleMute || wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" },
     { id: "mic", group: "Media", name: "Toggle mic", call: "osd toggleMicMute", locked: true,

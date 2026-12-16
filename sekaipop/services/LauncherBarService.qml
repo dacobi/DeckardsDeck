@@ -379,12 +379,12 @@ Singleton {
                 continue
             if ((id !== "" && LBM.normClassKey(e.id) === id)
                     || (name !== "" && LBM.normClassKey(e.name) === name)) {
-                e.execute()
+                DefaultAppsService.launchDesktopEntry(e)
                 return
             }
         }
         if (item.exec && String(item.exec).trim() !== "") {
-            Quickshell.execDetached(["sh", "-c", String(item.exec)])
+            DefaultAppsService.launchExecString(item.exec)
             return
         }
         if (item.id && String(item.id).trim() !== "")
