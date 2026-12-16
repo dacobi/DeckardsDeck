@@ -42,6 +42,13 @@ hl.gesture({
     end
 })
 
+hl.config({ 
+    dwindle = { 
+        precise_mouse_move = true, 
+        smart_split = true,
+    },
+ })
+
 hl.config({
     gestures = {
         workspace_swipe_distance = 700,
@@ -115,11 +122,11 @@ hl.config({
     animations = {
         enabled = true
     },
-    dwindle = {
-        preserve_split = true,
-        smart_split = false,
-        smart_resizing = false
-    },
+---    dwindle = {
+---        preserve_split = true,
+---        smart_split = false,
+---        smart_resizing = false
+---    },
 })
 
 -- Curves
@@ -259,6 +266,12 @@ hl.animation({
     enabled = true,
     speed = 3,
     bezier = "standardDecel"
+})
+
+hl.config({
+    dwindle = {
+        precise_mouse_move = true, smart_split = true,
+    },
 })
 
 hl.config({
