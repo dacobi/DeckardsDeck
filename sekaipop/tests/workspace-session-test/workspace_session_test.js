@@ -40,7 +40,12 @@ printf '%s\\n' "$*" >> "${notifyLog}"
 printf '%s\\n' "$*" >> "${logFile}"
 if [ "$1" = "save" ] && [ "$2" = "--help" ]; then
     echo "Usage: hyprflow save [OPTIONS] [NAME]"
-    echo "  -w, --workspace <ID>"
+    echo "  -w, --workspace <MONITOR:ID>"
+    exit 0
+fi
+if [ "$1" = "restore" ] && [ "$2" = "--help" ]; then
+    echo "Usage: hyprflow restore [OPTIONS] [NAME]"
+    echo "  -w, --workspace <MONITOR:ID>"
     exit 0
 fi
 if [ "$1" = "save" ]; then
@@ -54,12 +59,20 @@ if [ "$1" = "save" ]; then
         esac
         shift
     done
-    touch "${sessionsDir}/$name"
+    touch "${sessionsDir}/\${name}.json"
     exit 0
 fi
 if [ "$1" = "restore" ]; then
-    name="\${2:-latest}"
-    if [ -f "${sessionsDir}/$name" ]; then
+    shift
+    name="latest"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -w|--workspace) shift ;;
+            *) name="$1" ;;
+        esac
+        shift
+    done
+    if [ -f "${sessionsDir}/\${name}.json" ]; then
         exit 0
     fi
     echo "Error: session '$name' not found" >&2
@@ -68,10 +81,14 @@ fi
 exit 0
 `, { mode: 0o755 });
 
-    const mockUpstream = path.join(tmp, "hyprflow-upstream");
-    fs.writeFileSync(mockUpstream, `#!/bin/sh
+    const mockOldFork = path.join(tmp, "hyprflow-old");
+    fs.writeFileSync(mockOldFork, `#!/bin/sh
 if [ "$1" = "save" ] && [ "$2" = "--help" ]; then
-    echo "Usage: hyprflow save [NAME]"
+    echo "Usage: hyprflow save [--workspace <ID>] [NAME]"
+    exit 0
+fi
+if [ "$1" = "restore" ] && [ "$2" = "--help" ]; then
+    echo "Usage: hyprflow restore [NAME]"
     exit 0
 fi
 exit 0
@@ -81,6 +98,7 @@ exit 0
         encoding: "utf8",
         env: Object.assign({}, process.env, {
             HYPRFLOW_BIN: mockHyprflow,
+            HYPRFLOW_SESSIONS_DIR: sessionsDir,
             HYPRCTL_BIN: mockHyprctl,
             NOTIFY_BIN: mockNotify,
         }, extraEnv || {})
@@ -92,43 +110,58 @@ exit 0
         if (fs.existsSync(notifyLog)) fs.unlinkSync(notifyLog);
     };
 
-    // 1. Default save-workspace resolves active workspace ID from hyprctl activeworkspace -j (4)
+    // 1. Default save-workspace reads both .monitor and .id from hyprctl activeworkspace -j (DP-3:4)
     clearLogs();
     const rSaveSingle = run(["save-workspace"]);
     ok(rSaveSingle.status === 0, "save-workspace via hyprctl exits 0: " + rSaveSingle.stderr);
-    ok(readLog(logFile).includes("save -w 4 --force ws-4"), "calls hyprflow save -w 4 --force ws-4");
-    ok(readLog(notifyLog).includes("Workspace 4 saved"), "sends Workspace 4 saved notification");
+    ok(readLog(logFile).includes("save -w DP-3:4 --force ws-DP-3-4"), "calls hyprflow save -w DP-3:4 --force ws-DP-3-4");
+    ok(readLog(notifyLog).includes("Workspace 4 (DP-3) saved"), "sends Workspace 4 (DP-3) saved notification");
 
-    // 2. Default restore-workspace restores ws-4 via hyprctl activeworkspace -j
+    // 2. Default restore-workspace restores ws-DP-3-4 with -w DP-3:4
     clearLogs();
     const rRestSingle = run(["restore-workspace"]);
     ok(rRestSingle.status === 0, "restore-workspace via hyprctl exits 0: " + rRestSingle.stderr);
-    ok(readLog(logFile).includes("restore ws-4"), "calls hyprflow restore ws-4");
-    ok(readLog(notifyLog).includes("Workspace 4 restored"), "sends Workspace 4 restored notification");
+    ok(readLog(logFile).includes("restore -w DP-3:4 ws-DP-3-4"), "calls hyprflow restore -w DP-3:4 ws-DP-3-4");
+    ok(readLog(notifyLog).includes("Workspace 4 (DP-3) restored"), "sends Workspace 4 (DP-3) restored notification");
 
-    // 3. Combined workspace saves & restores multiple monitor slices (2, 12)
+    // 3. Separate / partial monitors with same logical workspace 1 stay completely distinct
     clearLogs();
-    const rSaveComb = run(["save-workspace", "--label", "Workspace 2 (combined)", "2", "12"]);
+    const rSaveDp2 = run(["save-workspace", "--label", "Workspace 1 (DP-2)", "DP-2:1:1"]);
+    const rSaveDp3 = run(["save-workspace", "--label", "Workspace 1 (DP-3)", "DP-3:11:1"]);
+    ok(rSaveDp2.status === 0 && rSaveDp3.status === 0, "saving logical workspace 1 on DP-2 and DP-3 succeeds");
+    const sepLog = readLog(logFile);
+    ok(sepLog.includes("save -w DP-2:1 --force ws-DP-2-1"), "DP-2 ws 1 saved as ws-DP-2-1");
+    ok(sepLog.includes("save -w DP-3:11 --force ws-DP-3-1"), "DP-3 ws 1 saved as ws-DP-3-1");
+
+    // 3b. Restoring DP-3 ws 1 after monitor index changes (physical 11 -> physical 1) remaps cleanly
+    clearLogs();
+    const rRestRemap = run(["restore-workspace", "--label", "Workspace 1 (DP-3)", "DP-3:1:1"]);
+    ok(rRestRemap.status === 0, "remapped restore-workspace exits 0");
+    ok(readLog(logFile).includes("restore -w DP-3:1 ws-DP-3-1"), "remaps ws-DP-3-1 onto DP-3:1");
+
+    // 4. Combined workspace saves & restores multiple monitor slices (DP-3:12:2, HDMI-A-1:22:2)
+    clearLogs();
+    const rSaveComb = run(["save-workspace", "--label", "Workspace 2 (combined)", "DP-3:12:2", "HDMI-A-1:22:2"]);
     ok(rSaveComb.status === 0, "combined save-workspace exits 0");
     const combLog = readLog(logFile);
-    ok(combLog.includes("save -w 2 --force ws-2") && combLog.includes("save -w 12 --force ws-12"),
-        "saves both combined monitor slices ws-2 and ws-12");
+    ok(combLog.includes("save -w DP-3:12 --force ws-DP-3-2") && combLog.includes("save -w HDMI-A-1:22 --force ws-HDMI-A-1-2"),
+        "saves both combined monitor slices ws-DP-3-2 and ws-HDMI-A-1-2");
     ok(readLog(notifyLog).includes("Workspace 2 (combined) saved"), "notifies with friendly combined label");
 
     clearLogs();
-    const rRestComb = run(["restore-workspace", "--label", "Workspace 2 (combined)", "2", "12"]);
+    const rRestComb = run(["restore-workspace", "--label", "Workspace 2 (combined)", "DP-3:12:2", "HDMI-A-1:22:2"]);
     ok(rRestComb.status === 0, "combined restore-workspace exits 0");
     const combRestLog = readLog(logFile);
-    ok(combRestLog.includes("restore ws-2") && combRestLog.includes("restore ws-12"),
-        "restores both combined slices");
+    ok(combRestLog.includes("restore -w DP-3:12 ws-DP-3-2") && combRestLog.includes("restore -w HDMI-A-1:22 ws-HDMI-A-1-2"),
+        "restores both combined slices with monitor-qualified targets");
 
-    // 4. Restore missing workspace sends clean "No saved snapshot" notice
+    // 5. Restore missing workspace sends clean "No saved snapshot" notice
     clearLogs();
-    const rMissing = run(["restore-workspace", "--label", "Workspace 9", "9"]);
+    const rMissing = run(["restore-workspace", "--label", "Workspace 9 (DP-3)", "DP-3:19:9"]);
     ok(rMissing.status !== 0, "missing workspace returns non-zero");
-    ok(readLog(notifyLog).includes("No saved snapshot for Workspace 9"), "notifies when snapshot does not exist");
+    ok(readLog(notifyLog).includes("No saved snapshot for Workspace 9 (DP-3)"), "notifies when snapshot does not exist");
 
-    // 5. Full session save & restore
+    // 6. Full session save & restore
     clearLogs();
     const rSaveAll = run(["save-session"]);
     ok(rSaveAll.status === 0 && readLog(logFile).includes("save --force latest"), "save-session saves latest");
@@ -136,69 +169,68 @@ exit 0
     const rRestAll = run(["restore-session"]);
     ok(rRestAll.status === 0 && readLog(logFile).includes("restore latest"), "restore-session restores latest");
 
-    // 6. Upstream non-forked hyprflow without --workspace fails cleanly with message
+    // 7. Older hyprflow without restore --workspace fails cleanly with upgrade message
     clearLogs();
-    const rUpstream = run(["save-workspace"], { HYPRFLOW_BIN: mockUpstream });
-    ok(rUpstream.status !== 0 && rUpstream.stderr.includes("--workspace"), "detects missing --workspace fork support");
-    ok(readLog(notifyLog).includes("Forked hyprflow required"), "notifies user when forked binary is missing");
+    const rOld = run(["save-workspace"], { HYPRFLOW_BIN: mockOldFork });
+    ok(rOld.status !== 0 && rOld.stderr.includes("install-hyprflow.sh"), "detects outdated hyprflow lacking restore --workspace");
+    ok(readLog(notifyLog).includes("Updated hyprflow fork required"), "notifies user when hyprflow needs update");
 
-    // 7. Auto recreate workspace on first create (session-scoped)
-    const autoSessionsDir = path.join(tmp, "auto-sessions");
-    fs.mkdirSync(autoSessionsDir, { recursive: true });
-    fs.writeFileSync(path.join(autoSessionsDir, "ws-2.json"), '{"name":"ws-2"}');
+    // 8. Auto recreate workspace on first create (monitor-qualified, session-scoped)
     const seenFile1 = path.join(tmp, "seen-session-1");
     const seenFile2 = path.join(tmp, "seen-session-2");
 
-    // 7a. First create with saved snapshot restores once
+    // 8a. First create for DP-3:1 restores ws-DP-3-1 once
     clearLogs();
-    const rAuto1 = run(["auto-restore-workspace", "--label", "Workspace 2", "2"], {
-        HYPRFLOW_SESSIONS_DIR: autoSessionsDir,
+    const rAuto1 = run(["auto-restore-workspace", "--label", "Workspace 1 (DP-3)", "DP-3:11:1"], {
         SEKAIPOP_SEEN_FILE: seenFile1
     });
     ok(rAuto1.status === 0, "auto-restore-workspace exits 0 on first create");
-    ok(readLog(logFile).includes("restore ws-2"), "auto-restore-workspace restores existing ws-2 snapshot");
-    ok(readLog(notifyLog).includes("Workspace 2 auto-restored"), "notifies on auto-restore");
+    ok(readLog(logFile).includes("restore -w DP-3:11 ws-DP-3-1"), "auto-restore-workspace restores ws-DP-3-1");
+    ok(readLog(notifyLog).includes("Workspace 1 (DP-3) auto-restored"), "notifies on auto-restore");
 
-    // 7b. Second visit in same session is a silent no-op (never duplicates apps)
+    // 8b. DP-2:1 is tracked independently from DP-3:1 and restores its own snapshot
     clearLogs();
-    const rAuto2 = run(["auto-restore-workspace", "--label", "Workspace 2", "2"], {
-        HYPRFLOW_SESSIONS_DIR: autoSessionsDir,
+    const rAutoDp2 = run(["auto-restore-workspace", "--label", "Workspace 1 (DP-2)", "DP-2:1:1"], {
         SEKAIPOP_SEEN_FILE: seenFile1
     });
-    ok(rAuto2.status === 0, "second auto-restore in same session exits 0");
-    ok(readLog(logFile).trim() === "", "second auto-restore does not invoke hyprflow again");
-    ok(readLog(notifyLog).trim() === "", "second auto-restore emits no notification");
+    ok(rAutoDp2.status === 0 && readLog(logFile).includes("restore -w DP-2:1 ws-DP-2-1"),
+        "DP-2:1 auto-restores independently of DP-3:1");
 
-    // 7c. Missing snapshot exits 0 completely silently (no error toast)
+    // 8c. Second visit to DP-3:1 in same session is a silent no-op
     clearLogs();
-    const rAutoMissing = run(["auto-restore-workspace", "--label", "Workspace 8", "8"], {
-        HYPRFLOW_SESSIONS_DIR: autoSessionsDir,
+    const rAuto2 = run(["auto-restore-workspace", "--label", "Workspace 1 (DP-3)", "DP-3:11:1"], {
         SEKAIPOP_SEEN_FILE: seenFile1
     });
-    ok(rAutoMissing.status === 0, "missing snapshot auto-restore exits 0 silently");
-    ok(readLog(logFile).trim() === "", "missing snapshot auto-restore does not call hyprflow");
-    ok(readLog(notifyLog).trim() === "", "missing snapshot auto-restore emits zero notification");
+    ok(rAuto2.status === 0 && readLog(logFile).trim() === "" && readLog(notifyLog).trim() === "",
+        "second auto-restore in same session is a silent no-op");
 
-    // 7d. list-seen & mark-seen track session IDs cleanly
-    const rMark = run(["mark-seen", "5"], { SEKAIPOP_SEEN_FILE: seenFile1 });
+    // 8d. Missing snapshot exits 0 completely silently
+    clearLogs();
+    const rAutoMissing = run(["auto-restore-workspace", "--label", "Workspace 8 (DP-3)", "DP-3:18:8"], {
+        SEKAIPOP_SEEN_FILE: seenFile1
+    });
+    ok(rAutoMissing.status === 0 && readLog(logFile).trim() === "" && readLog(notifyLog).trim() === "",
+        "missing snapshot auto-restore exits 0 silently");
+
+    // 8e. list-seen & mark-seen track MONITOR:LOGICAL keys cleanly
+    const rMark = run(["mark-seen", "HDMI-A-1:5"], { SEKAIPOP_SEEN_FILE: seenFile1 });
     ok(rMark.status === 0, "mark-seen exits 0");
     const rList = run(["list-seen"], { SEKAIPOP_SEEN_FILE: seenFile1 });
-    ok(rList.status === 0 && rList.stdout.includes("2") && rList.stdout.includes("8") && rList.stdout.includes("5"),
-        "list-seen returns all tracked IDs for current session");
+    ok(rList.status === 0 && rList.stdout.includes("DP-3:1") && rList.stdout.includes("DP-2:1") && rList.stdout.includes("HDMI-A-1:5"),
+        "list-seen returns monitor-qualified seen keys");
 
-    // 7e. Fresh login session (new seen file) allows ws-2 to auto-restore once again
+    // 8f. Fresh login session allows DP-3:1 to auto-restore once again
     clearLogs();
-    const rFresh = run(["auto-restore-workspace", "--label", "Workspace 2", "2"], {
-        HYPRFLOW_SESSIONS_DIR: autoSessionsDir,
+    const rFresh = run(["auto-restore-workspace", "--label", "Workspace 1 (DP-3)", "DP-3:11:1"], {
         SEKAIPOP_SEEN_FILE: seenFile2
     });
-    ok(rFresh.status === 0 && readLog(logFile).includes("restore ws-2"),
-        "new Hyprland session restores ws-2 again on first create");
+    ok(rFresh.status === 0 && readLog(logFile).includes("restore -w DP-3:11 ws-DP-3-1"),
+        "new Hyprland session restores DP-3:1 again on first create");
 } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
 }
 
-// 7. Wiring checks across WorkspaceSyncService, KeyBinds, KeybindsLayout, Extras
+// 9. Wiring checks across WorkspaceSyncService, KeyBinds, KeybindsLayout, Extras
 const wsSrc = fs.readFileSync(path.join(top, "services/WorkspaceSyncService.qml"), "utf8");
 const kbSrc = fs.readFileSync(path.join(top, "modules/common/functions/KeyBinds.js"), "utf8");
 const klSrc = fs.readFileSync(path.join(top, "modules/sekai/keybinds/KeybindsLayout.js"), "utf8");
@@ -209,6 +241,8 @@ ok(/function saveWorkspace\(\):\s*void/.test(wsSrc) && /function restoreWorkspac
 ok(/function saveSession\(\):\s*void/.test(wsSrc) && /function restoreSession\(\):\s*void/.test(wsSrc),
     "WorkspaceSyncService exposes saveSession and restoreSession IPC");
 ok(/workspace-session\.sh/.test(wsSrc), "WorkspaceSyncService invokes workspace-session.sh");
+ok(/seenKey:\s*m\.name \+ ":" \+ k/.test(wsSrc) && /spec:\s*m\.name \+ ":" \+ phys \+ ":" \+ k/.test(wsSrc),
+    "WorkspaceSyncService emits monitor-qualified specs and seenKeys");
 
 for (const id of ["savews", "restorews", "savesession", "restoresession"]) {
     ok(kbSrc.includes('id: "' + id + '"'), "KeyBinds.js defines action " + id);

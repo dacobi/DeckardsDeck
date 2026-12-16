@@ -2,11 +2,16 @@
 # Saves and restores Hyprland workspaces and full sessions via forked hyprflow.
 # Prefers ~/.local/bin/hyprflow (installed by install-hyprflow.sh) over $PATH.
 #
+# All workspace actions use monitor-qualified specs so workspaces with the same
+# logical number on different monitors (e.g. DP-2:1, DP-3:1, HDMI-A-1:1) are
+# stored independently and remapped onto the monitor's current physical ID on
+# restore.
+#
 # Usage:
-#   workspace-session.sh save-workspace         [--label <text>] [ws_id ...]
-#   workspace-session.sh restore-workspace      [--label <text>] [ws_id ...]
-#   workspace-session.sh auto-restore-workspace [--label <text>] [ws_id ...]
-#   workspace-session.sh mark-seen              [ws_id ...]
+#   workspace-session.sh save-workspace         [--label <text>] [MONITOR:PHYS[:LOGICAL] ...]
+#   workspace-session.sh restore-workspace      [--label <text>] [MONITOR:PHYS[:LOGICAL] ...]
+#   workspace-session.sh auto-restore-workspace [--label <text>] [MONITOR:PHYS[:LOGICAL] ...]
+#   workspace-session.sh mark-seen              [MONITOR:LOGICAL ...]
 #   workspace-session.sh list-seen
 #   workspace-session.sh save-session           [name]
 #   workspace-session.sh restore-session        [name]
@@ -31,17 +36,36 @@ SESSION_SIG="${HYPRLAND_INSTANCE_SIGNATURE:-default}"
 SEEN_FILE="${SEKAIPOP_SEEN_FILE:-${XDG_RUNTIME_DIR:-/tmp}/sekaipop-ws-recreated-${SESSION_SIG}}"
 
 seen_has() {
-    local id=$1
+    local key=$1
     [ -f "$SEEN_FILE" ] || return 1
-    grep -Fxq "$id" "$SEEN_FILE" 2>/dev/null
+    grep -Fxq "$key" "$SEEN_FILE" 2>/dev/null
 }
 
 seen_add() {
-    local id=$1
+    local key=$1
     mkdir -p "$(dirname "$SEEN_FILE")" >/dev/null 2>&1 || true
-    if ! seen_has "$id"; then
-        printf '%s\n' "$id" >> "$SEEN_FILE"
+    if ! seen_has "$key"; then
+        printf '%s\n' "$key" >> "$SEEN_FILE"
     fi
+}
+
+is_int() {
+    case "$1" in
+        ''|'-') return 1 ;;
+        -*|*[!0-9]*)
+            case "$1" in
+                -[0-9]*)
+                    local tail="${1#-}"
+                    case "$tail" in
+                        ''|*[!0-9]*) return 1 ;;
+                        *) return 0 ;;
+                    esac
+                    ;;
+                *) return 1 ;;
+            esac
+            ;;
+        *) return 0 ;;
+    esac
 }
 
 case "$ACTION" in
@@ -50,10 +74,15 @@ case "$ACTION" in
         exit 0
         ;;
     mark-seen)
-        for id in "$@"; do
-            case "$id" in
-                ''|*[!0-9-]*) ;;
-                *) seen_add "$id" ;;
+        for key in "$@"; do
+            case "$key" in
+                *:*)
+                    mon="${key%:*}"
+                    ws="${key##*:}"
+                    if [ -n "$mon" ] && is_int "$ws"; then
+                        seen_add "${mon}:${ws}"
+                    fi
+                    ;;
             esac
         done
         exit 0
@@ -85,19 +114,20 @@ find_hyprflow() {
     command -v hyprflow 2>/dev/null || return 1
 }
 
-active_workspace_id() {
-    local json id=""
+active_workspace_spec() {
+    local json mon="" id=""
     json=$("$HYPRCTL" activeworkspace -j 2>/dev/null || true)
     [ -n "$json" ] || return 1
     if command -v jq >/dev/null 2>&1; then
+        mon=$(printf '%s' "$json" | jq -r '.monitor // empty' 2>/dev/null || true)
         id=$(printf '%s' "$json" | jq -r '.id // empty' 2>/dev/null || true)
     elif command -v python3 >/dev/null 2>&1; then
+        mon=$(printf '%s' "$json" | python3 -c 'import sys, json; d = json.load(sys.stdin); print(d.get("monitor", ""))' 2>/dev/null || true)
         id=$(printf '%s' "$json" | python3 -c 'import sys, json; d = json.load(sys.stdin); print(d.get("id", ""))' 2>/dev/null || true)
     fi
-    case "$id" in
-        ''|*[!0-9-]*) return 1 ;;
-    esac
-    printf '%s' "$id"
+    [ -n "$mon" ] || return 1
+    is_int "$id" || return 1
+    printf '%s:%s:%s' "$mon" "$id" "$id"
 }
 
 HYPRFLOW=$(find_hyprflow || true)
@@ -109,17 +139,48 @@ if [ -z "$HYPRFLOW" ]; then
 fi
 
 require_fork_workspace() {
-    if ! "$HYPRFLOW" save --help 2>&1 | grep -q -- '--workspace'; then
-        local msg="Found $HYPRFLOW, but it does not support --workspace. Re-run install-hyprflow.sh to install the Deckard's Deck fork."
-        notify "material:error" "Forked hyprflow required" "$msg"
+    if ! "$HYPRFLOW" save --help 2>&1 | grep -q -- '--workspace' \
+        || ! "$HYPRFLOW" restore --help 2>&1 | grep -q -- '--workspace'; then
+        local msg="Found $HYPRFLOW, but it does not support monitor-qualified --workspace on save & restore. Re-run install-hyprflow.sh --force."
+        notify "material:error" "Updated hyprflow fork required" "$msg"
         echo "$msg" >&2
         exit 1
     fi
 }
 
+parse_ws_spec() {
+    local raw=$1
+    local mon="" phys="" logical=""
+    case "$raw" in
+        *:*:*)
+            logical="${raw##*:}"
+            local rest="${raw%:*}"
+            phys="${rest##*:}"
+            mon="${rest%:*}"
+            ;;
+        *:*)
+            phys="${raw##*:}"
+            mon="${raw%:*}"
+            logical="$phys"
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+    [ -n "$mon" ] || return 1
+    is_int "$phys" || return 1
+    is_int "$logical" || return 1
+    WS_MONS+=("$mon")
+    WS_PHYS+=("$phys")
+    WS_LOGICAL+=("$logical")
+    return 0
+}
+
 parse_ws_args() {
     LABEL=""
-    WS_IDS=()
+    WS_MONS=()
+    WS_PHYS=()
+    WS_LOGICAL=()
     while [ $# -gt 0 ]; do
         case "$1" in
             --label)
@@ -127,28 +188,28 @@ parse_ws_args() {
                 LABEL="${1:-}"
                 ;;
             *)
-                case "$1" in
-                    ''|*[!0-9-]*) ;;
-                    *) WS_IDS+=("$1") ;;
-                esac
+                parse_ws_spec "$1" || true
                 ;;
         esac
         shift
     done
-    if [ "${#WS_IDS[@]}" -eq 0 ]; then
+    if [ "${#WS_MONS[@]}" -eq 0 ]; then
         local cur
-        if ! cur=$(active_workspace_id); then
-            notify "material:error" "Workspace action failed" "Could not read active workspace ID from hyprctl."
-            echo "could not read active workspace ID from hyprctl" >&2
+        if ! cur=$(active_workspace_spec); then
+            notify "material:error" "Workspace action failed" "Could not read active monitor & workspace ID from hyprctl."
+            echo "could not read active monitor & workspace ID from hyprctl" >&2
             exit 1
         fi
-        WS_IDS=("$cur")
+        parse_ws_spec "$cur" || {
+            echo "invalid active workspace spec: $cur" >&2
+            exit 1
+        }
     fi
     if [ -z "$LABEL" ]; then
-        if [ "${#WS_IDS[@]}" -eq 1 ]; then
-            LABEL="Workspace ${WS_IDS[0]}"
+        if [ "${#WS_MONS[@]}" -eq 1 ]; then
+            LABEL="Workspace ${WS_LOGICAL[0]} (${WS_MONS[0]})"
         else
-            LABEL="Workspaces ${WS_IDS[*]}"
+            LABEL="Workspaces (${WS_MONS[*]})"
         fi
     fi
 }
@@ -160,9 +221,12 @@ case "$ACTION" in
         saved=()
         failed=0
         last_err=""
-        for id in "${WS_IDS[@]}"; do
-            sname="ws-${id}"
-            if out=$("$HYPRFLOW" save -w "$id" --force "$sname" 2>&1); then
+        for i in "${!WS_MONS[@]}"; do
+            mon="${WS_MONS[$i]}"
+            phys="${WS_PHYS[$i]}"
+            logical="${WS_LOGICAL[$i]}"
+            sname="ws-${mon}-${logical}"
+            if out=$("$HYPRFLOW" save -w "${mon}:${phys}" --force "$sname" 2>&1); then
                 saved+=("$sname")
             else
                 failed=$((failed + 1))
@@ -189,9 +253,12 @@ case "$ACTION" in
         missing=0
         failed=0
         last_err=""
-        for id in "${WS_IDS[@]}"; do
-            sname="ws-${id}"
-            if out=$("$HYPRFLOW" restore "$sname" 2>&1); then
+        for i in "${!WS_MONS[@]}"; do
+            mon="${WS_MONS[$i]}"
+            phys="${WS_PHYS[$i]}"
+            logical="${WS_LOGICAL[$i]}"
+            sname="ws-${mon}-${logical}"
+            if out=$("$HYPRFLOW" restore -w "${mon}:${phys}" "$sname" 2>&1); then
                 restored+=("$sname")
             else
                 case "$out" in
@@ -224,26 +291,33 @@ case "$ACTION" in
 
     auto-restore-workspace)
         parse_ws_args "$@"
-        pending=()
-        for id in "${WS_IDS[@]}"; do
-            if seen_has "$id"; then
+        pending_idx=()
+        for i in "${!WS_MONS[@]}"; do
+            mon="${WS_MONS[$i]}"
+            logical="${WS_LOGICAL[$i]}"
+            skey="${mon}:${logical}"
+            sname="ws-${mon}-${logical}"
+            if seen_has "$skey"; then
                 continue
             fi
-            seen_add "$id"
-            if [ -f "$SESSIONS_DIR/ws-${id}.json" ]; then
-                pending+=("$id")
+            seen_add "$skey"
+            if [ -f "$SESSIONS_DIR/${sname}.json" ]; then
+                pending_idx+=("$i")
             fi
         done
-        if [ "${#pending[@]}" -eq 0 ]; then
+        if [ "${#pending_idx[@]}" -eq 0 ]; then
             exit 0
         fi
         require_fork_workspace
         restored=()
         failed=0
         last_err=""
-        for id in "${pending[@]}"; do
-            sname="ws-${id}"
-            if out=$("$HYPRFLOW" restore "$sname" 2>&1); then
+        for i in "${pending_idx[@]}"; do
+            mon="${WS_MONS[$i]}"
+            phys="${WS_PHYS[$i]}"
+            logical="${WS_LOGICAL[$i]}"
+            sname="ws-${mon}-${logical}"
+            if out=$("$HYPRFLOW" restore -w "${mon}:${phys}" "$sname" 2>&1); then
                 restored+=("$sname")
             else
                 failed=$((failed + 1))
@@ -296,7 +370,7 @@ case "$ACTION" in
         ;;
 
     *)
-        echo "unknown action: $ACTION (expected save-workspace|restore-workspace|save-session|restore-session)" >&2
+        echo "unknown action: $ACTION (expected save-workspace|restore-workspace|auto-restore-workspace|mark-seen|list-seen|save-session|restore-session)" >&2
         exit 2
         ;;
 esac

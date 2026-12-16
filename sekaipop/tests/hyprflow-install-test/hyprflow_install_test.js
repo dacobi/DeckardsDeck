@@ -25,7 +25,8 @@ function makeMockRelease(dir, versionStr, corruptSum) {
     const binPath = path.join(stage, "hyprflow");
     fs.writeFileSync(binPath, `#!/bin/sh
 if [ "$1" = "--version" ]; then echo "hyprflow ${versionStr}"; exit 0; fi
-if [ "$1" = "save" ] && [ "$2" = "--help" ]; then echo "Usage: hyprflow save [--workspace <id>]"; exit 0; fi
+if [ "$1" = "save" ] && [ "$2" = "--help" ]; then echo "Usage: hyprflow save [--workspace <MONITOR:ID>]"; exit 0; fi
+if [ "$1" = "restore" ] && [ "$2" = "--help" ]; then echo "Usage: hyprflow restore [--workspace <MONITOR:ID>]"; exit 0; fi
 exit 0
 `, { mode: 0o755 });
     const tarPath = path.join(dir, assetName);

@@ -116,9 +116,9 @@ Singleton {
                 const map = Object.assign({}, root.seenWorkspaces)
                 const lines = String(text || "").split(/\r?\n/)
                 for (let i = 0; i < lines.length; i++) {
-                    const id = parseInt(lines[i].trim(), 10)
-                    if (Number.isFinite(id) && id > 0)
-                        map[String(id)] = true
+                    const line = lines[i].trim()
+                    if (line.indexOf(":") > 0)
+                        map[line] = true
                 }
                 root.seenWorkspaces = map
                 root.seenLoaded = true
@@ -858,44 +858,61 @@ Singleton {
         root.stepWorkspaceFor(null, Hyprland.focusedMonitor, delta, false)
     }
 
-    // Resolves the physical workspace IDs and friendly label for hyprflow
-    // save/restore according to the active workspace mode:
-    //   - combined / partial (on combined monitor): all combined monitor slices i*10+k
-    //   - explicit target monitor (e.g. from WorkspaceClip): that monitor's physical workspace ID
-    //   - otherwise: empty ids list so workspace-session.sh reads `hyprctl activeworkspace -j`
+    // Resolves monitor-qualified workspace entries (`MONITOR:PHYS:LOGICAL`) and
+    // friendly label for hyprflow save/restore according to the active mode:
+    //   - combined / partial (on combined monitor): every combined monitor's
+    //     `m.name + ":" + (i*10+k) + ":" + k`
+    //   - separate / partial (excluded monitor) / default: target monitor's
+    //     `m.name + ":" + phys + ":" + logical`
     function workspaceSessionTarget(explicitMonitor) {
-        const mon = explicitMonitor || Hyprland.focusedMonitor
-        const monName = mon?.name || root.lastFocusedMonitorName || ""
         const mons = root.sortedMonitors()
+        const mon = explicitMonitor || Hyprland.focusedMonitor
+            || (root.lastFocusedMonitorName !== "" ? mons.find(m => m && m.name === root.lastFocusedMonitorName) : null)
+            || mons[0]
+            || null
+        const monName = mon?.name || root.lastFocusedMonitorName || ""
 
         if ((root.mode === "combined" || (root.mode === "partial" && root.isMonitorCombined(mon || monName)))
                 && mons.length > 1) {
             const k = root.activeWorkspaceFor(mon)
-            const ids = []
+            const entries = []
             for (let i = 0; i < mons.length; i++) {
-                if (root.isMonitorCombined(mons[i]))
-                    ids.push(String(i * 10 + k))
+                const m = mons[i]
+                if (!m || !m.name || !root.isMonitorCombined(m))
+                    continue
+                const phys = i * 10 + k
+                entries.push({
+                    monitor: m.name,
+                    phys: phys,
+                    logical: k,
+                    spec: m.name + ":" + phys + ":" + k,
+                    seenKey: m.name + ":" + k
+                })
             }
-            if (ids.length > 0)
-                return { label: "Workspace " + k + " (combined)", ids: ids }
+            if (entries.length > 0)
+                return { label: "Workspace " + k + " (combined)", entries: entries }
         }
 
-        if (explicitMonitor && mon) {
-            const rawId = Number(mon.activeWorkspace?.id ?? 0)
+        if (monName !== "") {
             const logical = root.activeWorkspaceFor(mon)
-            const lbl = "Workspace " + logical + (monName !== "" ? " (" + monName + ")" : "")
-            if (Number.isFinite(rawId) && rawId > 0)
-                return { label: lbl, ids: [String(rawId)] }
-            if (root.usesSlices && monName !== "")
-                return { label: lbl, ids: [String(root.physicalIdFor(mon, logical))] }
+            let phys = Number(mon?.activeWorkspace?.id ?? 0)
+            if (!Number.isFinite(phys) || phys <= 0)
+                phys = root.usesSlices ? root.physicalIdFor(mon || monName, logical) : logical
+            if (Number.isFinite(phys) && phys > 0) {
+                return {
+                    label: "Workspace " + logical + " (" + monName + ")",
+                    entries: [{
+                        monitor: monName,
+                        phys: phys,
+                        logical: logical,
+                        spec: monName + ":" + phys + ":" + logical,
+                        seenKey: monName + ":" + logical
+                    }]
+                }
+            }
         }
 
-        if (root.usesSlices && monName !== "") {
-            const logical = root.activeWorkspaceFor(mon)
-            return { label: "Workspace " + logical + " (" + monName + ")", ids: [] }
-        }
-
-        return { label: "", ids: [] }
+        return { label: "", entries: [] }
     }
 
     function runWorkspaceSession(subcmd, explicitMonitor) {
@@ -907,8 +924,8 @@ Singleton {
             argv.push("--label")
             argv.push(target.label)
         }
-        for (let i = 0; i < target.ids.length; i++)
-            argv.push(target.ids[i])
+        for (let i = 0; i < target.entries.length; i++)
+            argv.push(target.entries[i].spec)
         Quickshell.execDetached(argv)
     }
 
@@ -981,46 +998,41 @@ Singleton {
         if (!mon)
             return
         const target = root.workspaceSessionTarget(mon)
-        let ids = target.ids.slice()
-        if (ids.length === 0) {
-            const rawId = Number(mon.activeWorkspace?.id ?? 0)
-            if (Number.isFinite(rawId) && rawId > 0)
-                ids = [String(rawId)]
-        }
-        if (ids.length === 0)
+        const entries = target.entries || []
+        if (entries.length === 0)
             return
 
         const unseen = []
         const seenCopy = Object.assign({}, root.seenWorkspaces)
-        for (let i = 0; i < ids.length; i++) {
-            const key = String(ids[i])
-            if (seenCopy[key])
+        for (let i = 0; i < entries.length; i++) {
+            const entry = entries[i]
+            if (seenCopy[entry.seenKey])
                 continue
-            seenCopy[key] = true
-            unseen.push(key)
+            seenCopy[entry.seenKey] = true
+            unseen.push(entry)
         }
         if (unseen.length === 0)
             return
         root.seenWorkspaces = seenCopy
 
-        const emptyIds = []
-        const occupiedIds = []
+        const emptySpecs = []
+        const occupiedKeys = []
         for (let i = 0; i < unseen.length; i++) {
-            if (root.workspaceHasWindows(unseen[i]))
-                occupiedIds.push(unseen[i])
+            if (root.workspaceHasWindows(unseen[i].phys))
+                occupiedKeys.push(unseen[i].seenKey)
             else
-                emptyIds.push(unseen[i])
+                emptySpecs.push(unseen[i].spec)
         }
-        if (occupiedIds.length > 0)
-            Quickshell.execDetached(["bash", root.sessionScript, "mark-seen"].concat(occupiedIds))
-        if (emptyIds.length > 0) {
+        if (occupiedKeys.length > 0)
+            Quickshell.execDetached(["bash", root.sessionScript, "mark-seen"].concat(occupiedKeys))
+        if (emptySpecs.length > 0) {
             const argv = ["bash", root.sessionScript, "auto-restore-workspace"]
             if (target.label !== "") {
                 argv.push("--label")
                 argv.push(target.label)
             }
-            for (let i = 0; i < emptyIds.length; i++)
-                argv.push(emptyIds[i])
+            for (let i = 0; i < emptySpecs.length; i++)
+                argv.push(emptySpecs[i])
             Quickshell.execDetached(argv)
         }
     }

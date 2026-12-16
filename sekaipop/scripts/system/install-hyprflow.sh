@@ -46,7 +46,9 @@ err()  { printf '  %s✘%s %s%s%s\n' "$R" "$Z" "$R" "$1" "$Z" >&2; }
 
 is_fork_binary() {
     local bin=$1
-    [ -x "$bin" ] && "$bin" save --help 2>&1 | grep -q -- '--workspace'
+    [ -x "$bin" ] \
+        && "$bin" save --help 2>&1 | grep -q -- '--workspace' \
+        && "$bin" restore --help 2>&1 | grep -q -- '--workspace'
 }
 
 existing_fork_path() {
