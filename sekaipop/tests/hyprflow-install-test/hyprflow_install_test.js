@@ -132,8 +132,8 @@ const updateCheckSh = fs.readFileSync(path.join(top, "scripts/system/update-chec
 
 ok(updateSvc.includes("checkHyprflow") && updateSvc.includes("updateHyprflow") && updateSvc.includes("anyUpdateAvailable"),
     "UpdateService checks and updates dacobi/hyprflow alongside shell updates");
-ok(aboutPage.includes('title: "hyprflow"') && aboutPage.includes("UpdateService.checkHyprflow(true)") && aboutPage.includes("UpdateService.updateHyprflow()"),
-    "SettingsPageAbout exposes dedicated hyprflow update card with Check and Update actions");
+ok(aboutPage.includes("hyprflow · ") && aboutPage.includes("UpdateService.updateHyprflow()") && (aboutPage.match(/label:\s*"Check for updates"/g) || []).length === 1,
+    "SettingsPageAbout integrates hyprflow into the single Update card with one Check for updates button");
 ok(settingsFace.includes("UpdateService.hyprflowNeedsUpdate"),
     "SettingsFace badges About tab when either shell or hyprflow has an update");
 ok(updateCheckSh.includes("install-hyprflow.sh") && updateCheckSh.includes("seen-hyprflow"),

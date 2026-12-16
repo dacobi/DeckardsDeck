@@ -228,7 +228,7 @@ SettingsPage {
     SectionCard {
         title: "Update"
 
-        // Status, as a big sentence with its icon.
+        // Deckard's Deck status row
         Row {
             width: page.fullWidth
             spacing: 18
@@ -248,10 +248,10 @@ SettingsPage {
                 Text {
                     width: parent.width
                     elide: Text.ElideRight
-                    text: page.statusTitle
+                    text: "Deckard's Deck · " + page.statusTitle
                     color: mt.pInk
                     font.family: mt.fontFamily
-                    font.pixelSize: 24
+                    font.pixelSize: 22
                     font.weight: Font.ExtraBold
                     font.styleName: mt.fontStyleBold
                 }
@@ -263,7 +263,74 @@ SettingsPage {
                     text: page.statusDetail
                     color: mt.pInkSub
                     font.family: mt.fontFamily
-                    font.pixelSize: 17
+                    font.pixelSize: 16
+                }
+            }
+        }
+
+        // hyprflow (dacobi/hyprflow) status row
+        Row {
+            width: page.fullWidth
+            spacing: 18
+
+            MaterialIcon {
+                anchors.verticalCenter: parent.verticalCenter
+                size: 38
+                name: page.hyprflowStatusIcon
+                weight: mt.settingsIconWeight
+                color: UpdateService.hyprflowNeedsUpdate ? ScrapbookTheme.accentPink : mt.pInk
+            }
+
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - 38 - 18
+                spacing: 4
+
+                Text {
+                    width: parent.width
+                    elide: Text.ElideRight
+                    text: "hyprflow · " + page.hyprflowStatusTitle
+                    color: mt.pInk
+                    font.family: mt.fontFamily
+                    font.pixelSize: 20
+                    font.weight: Font.ExtraBold
+                    font.styleName: mt.fontStyleBold
+                }
+
+                Text {
+                    width: parent.width
+                    visible: text !== ""
+                    wrapMode: Text.WordWrap
+                    text: page.hyprflowStatusDetail
+                    color: mt.pInkSub
+                    font.family: mt.fontFamily
+                    font.pixelSize: 15
+                }
+
+                Row {
+                    spacing: 8
+                    topPadding: 2
+
+                    SettingChip {
+                        label: UpdateService.hyprflowRepo
+                        icon: "deployed_code"
+                        enabled: false
+                    }
+
+                    SettingChip {
+                        visible: UpdateService.hyprflowVersion !== ""
+                        label: "v" + UpdateService.hyprflowVersion
+                        icon: "sell"
+                        selected: UpdateService.hyprflowStatus === "current"
+                        enabled: false
+                    }
+
+                    SettingChip {
+                        visible: UpdateService.hyprflowTag !== ""
+                        label: UpdateService.hyprflowTag
+                        icon: "bookmark"
+                        enabled: false
+                    }
                 }
             }
         }
@@ -271,9 +338,11 @@ SettingsPage {
         SettingAction {
             icon: "update"
             label: "Check for updates"
-            detail: UpdateService.status === "checking" ? "Checking…"
-                : (UpdateService.checkedAt > 0 ? "Checked " + Qt.formatTime(new Date(UpdateService.checkedAt), "hh:mm") : "")
-            busy: UpdateService.status === "checking"
+            detail: (UpdateService.status === "checking" || UpdateService.hyprflowStatus === "checking") ? "Checking…"
+                : (Math.max(UpdateService.checkedAt, UpdateService.hyprflowCheckedAt) > 0
+                    ? "Checked " + Qt.formatTime(new Date(Math.max(UpdateService.checkedAt, UpdateService.hyprflowCheckedAt)), "hh:mm")
+                    : "")
+            busy: UpdateService.status === "checking" || UpdateService.hyprflowStatus === "checking"
             onActivated: UpdateService.check(true)
         }
 
@@ -289,10 +358,22 @@ SettingsPage {
             onActivated: UpdateService.update()
         }
 
+        SettingAction {
+            visible: UpdateService.hyprflowNeedsUpdate
+            icon: "download"
+            label: UpdateService.hyprflowStatus === "missing" ? "Install hyprflow" : "Update hyprflow"
+            detail: UpdateService.hyprflowUpdating ? "Downloading & verifying…"
+                : (UpdateService.hyprflowUpdateError !== "" ? "Didn't apply, try again"
+                : UpdateService.hyprflowUpdateMessage !== "" ? UpdateService.hyprflowUpdateMessage
+                    : ("Download " + (UpdateService.hyprflowLatest !== "" ? UpdateService.hyprflowLatest : "latest") + " from GitHub"))
+            busy: UpdateService.hyprflowUpdating
+            onActivated: UpdateService.updateHyprflow()
+        }
+
         Text {
             width: page.fullWidth
             wrapMode: Text.WordWrap
-            text: "The shell's own update. Your plugins have their own card just below, with the same check, commits and Update; the two settings here are theirs too."
+            text: "Checks both Deckard's Deck and dacobi/hyprflow. Your plugins have their own card just below, with the same check, commits and Update; the two settings here are theirs too."
             color: mt.pInkSub
             font.family: mt.fontFamily
             font.pixelSize: 15
@@ -360,96 +441,6 @@ SettingsPage {
                     }
                 }
             }
-        }
-    }
-
-    SectionCard {
-        title: "hyprflow"
-
-        Row {
-            width: page.fullWidth
-            spacing: 18
-
-            MaterialIcon {
-                anchors.verticalCenter: parent.verticalCenter
-                size: 44
-                name: page.hyprflowStatusIcon
-                weight: mt.settingsIconWeight
-                color: UpdateService.hyprflowNeedsUpdate ? ScrapbookTheme.accentPink : mt.pInk
-            }
-
-            Column {
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - 44 - 18
-
-                Text {
-                    width: parent.width
-                    elide: Text.ElideRight
-                    text: page.hyprflowStatusTitle
-                    color: mt.pInk
-                    font.family: mt.fontFamily
-                    font.pixelSize: 24
-                    font.weight: Font.ExtraBold
-                    font.styleName: mt.fontStyleBold
-                }
-
-                Text {
-                    width: parent.width
-                    visible: text !== ""
-                    wrapMode: Text.WordWrap
-                    text: page.hyprflowStatusDetail
-                    color: mt.pInkSub
-                    font.family: mt.fontFamily
-                    font.pixelSize: 17
-                }
-            }
-        }
-
-        Row {
-            width: page.fullWidth
-            spacing: 10
-
-            SettingChip {
-                label: UpdateService.hyprflowRepo
-                icon: "deployed_code"
-                enabled: false
-            }
-
-            SettingChip {
-                visible: UpdateService.hyprflowVersion !== ""
-                label: "v" + UpdateService.hyprflowVersion
-                icon: "sell"
-                selected: UpdateService.hyprflowStatus === "current"
-                enabled: false
-            }
-
-            SettingChip {
-                visible: UpdateService.hyprflowTag !== ""
-                label: UpdateService.hyprflowTag
-                icon: "bookmark"
-                enabled: false
-            }
-        }
-
-        SettingAction {
-            icon: "update"
-            label: "Check for updates"
-            detail: UpdateService.hyprflowStatus === "checking" ? "Checking…"
-                : (UpdateService.hyprflowCheckedAt > 0 ? "Checked " + Qt.formatTime(new Date(UpdateService.hyprflowCheckedAt), "hh:mm") : "")
-            busy: UpdateService.hyprflowStatus === "checking"
-            onActivated: UpdateService.checkHyprflow(true)
-        }
-
-        SettingAction {
-            visible: UpdateService.hyprflowNeedsUpdate
-            icon: "download"
-            label: UpdateService.hyprflowStatus === "missing" ? "Install hyprflow" : "Update hyprflow"
-            detail: UpdateService.hyprflowUpdating ? "Downloading & verifying…"
-                : (UpdateService.hyprflowUpdateError !== "" ? "Didn't apply, try again"
-                : UpdateService.hyprflowUpdateMessage !== "" ? UpdateService.hyprflowUpdateMessage
-                    : ("Download " + (UpdateService.hyprflowLatest !== "" ? UpdateService.hyprflowLatest : "latest") + " from GitHub"))
-            busy: UpdateService.hyprflowUpdating
-            onActivated: UpdateService.updateHyprflow()
         }
     }
 
