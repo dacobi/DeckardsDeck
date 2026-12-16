@@ -6,8 +6,10 @@ import Quickshell.Hyprland
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.sekai.bar
 import qs.modules.sekai.dock
 import qs.modules.sekai.editMode
+import qs.modules.sekai.launcher
 import "../../common/functions/ClipMath.js" as CM
 
 // Built-in per-monitor Workspace Clip widget (WindowMaker Clip inspired).
