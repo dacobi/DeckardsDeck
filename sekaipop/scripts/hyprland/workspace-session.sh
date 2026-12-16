@@ -22,6 +22,7 @@
 #   HYPRCTL_BIN           explicit path to hyprctl binary
 #   NOTIFY_BIN            explicit path to notify-send binary
 #   SEKAIPOP_SEEN_FILE    explicit path to per-session seen-workspaces file
+#   SEKAIPOP_RESTORE_LOCK explicit path to flock file serializing restores
 
 set -u
 
@@ -34,6 +35,17 @@ NOTIFY="${NOTIFY_BIN:-notify-send}"
 SESSIONS_DIR="${HYPRFLOW_SESSIONS_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/hyprflow/sessions}"
 SESSION_SIG="${HYPRLAND_INSTANCE_SIGNATURE:-default}"
 SEEN_FILE="${SEKAIPOP_SEEN_FILE:-${XDG_RUNTIME_DIR:-/tmp}/sekaipop-ws-recreated-${SESSION_SIG}}"
+RESTORE_LOCK_FILE="${SEKAIPOP_RESTORE_LOCK:-${XDG_RUNTIME_DIR:-/tmp}/sekaipop-ws-restore-${SESSION_SIG}.lock}"
+
+# Serialize concurrent hyprflow restores (e.g. multi-monitor startup auto-recreate)
+# so multiple hyprflow processes never race on Chromium's startup singleton,
+# Hyprland focus/preselect state, or before/after window snapshots.
+acquire_restore_lock() {
+    command -v flock >/dev/null 2>&1 || return 0
+    mkdir -p "$(dirname "$RESTORE_LOCK_FILE")" >/dev/null 2>&1 || true
+    exec 9>"$RESTORE_LOCK_FILE" || return 0
+    flock 9 || true
+}
 
 seen_has() {
     local key=$1
@@ -249,6 +261,7 @@ case "$ACTION" in
     restore-workspace)
         require_fork_workspace
         parse_ws_args "$@"
+        acquire_restore_lock
         restored=()
         missing=0
         failed=0
@@ -291,6 +304,7 @@ case "$ACTION" in
 
     auto-restore-workspace)
         parse_ws_args "$@"
+        acquire_restore_lock
         pending_idx=()
         for i in "${!WS_MONS[@]}"; do
             mon="${WS_MONS[$i]}"
@@ -353,6 +367,7 @@ case "$ACTION" in
 
     restore-session)
         name="${1:-latest}"
+        acquire_restore_lock
         if out=$("$HYPRFLOW" restore "$name" 2>&1); then
             notify "material:settings_backup_restore" "Full session restored" "Restored session '$name'"
             exit 0

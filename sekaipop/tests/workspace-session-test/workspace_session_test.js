@@ -226,6 +226,52 @@ exit 0
     });
     ok(rFresh.status === 0 && readLog(logFile).includes("restore -w DP-3:11 ws-DP-3-1"),
         "new Hyprland session restores DP-3:1 again on first create");
+
+    // 8g. Concurrent multi-monitor auto-restore calls are serialized via flock (no interleaving)
+    const seqLog = path.join(tmp, "seq.log");
+    const lockFile = path.join(tmp, "restore.lock");
+    const seenFile3 = path.join(tmp, "seen-session-3");
+    const slowHyprflow = path.join(tmp, "mock-hyprflow-slow");
+    fs.writeFileSync(slowHyprflow, `#!/usr/bin/env bash
+if [ "$2" = "--help" ]; then
+    echo "Usage: hyprflow $1 [--workspace <MONITOR:ID>]"
+    exit 0
+fi
+if [ "$1" = "restore" ]; then
+    echo "BEGIN:$4" >> "${seqLog}"
+    sleep 0.15
+    echo "END:$4" >> "${seqLog}"
+fi
+exit 0
+`, { mode: 0o755 });
+
+    const env3 = Object.assign({}, process.env, {
+        HYPRFLOW_BIN: slowHyprflow,
+        HYPRFLOW_SESSIONS_DIR: sessionsDir,
+        HYPRCTL_BIN: mockHyprctl,
+        NOTIFY_BIN: mockNotify,
+        SEKAIPOP_SEEN_FILE: seenFile3,
+        SEKAIPOP_RESTORE_LOCK: lockFile
+    });
+    const rConc = spawnSync("bash", [
+        "-c",
+        `bash "$1" auto-restore-workspace --label "WS 1 (DP-2)" DP-2:1:1 &
+         p1=$!
+         bash "$1" auto-restore-workspace --label "WS 1 (DP-3)" DP-3:11:1 &
+         p2=$!
+         wait "$p1" "$p2"`,
+        "sh",
+        script
+    ], { env: env3, encoding: "utf8" });
+    ok(rConc.status === 0, "concurrent auto-restore calls both exit 0: " + rConc.stderr);
+    const seqLines = readLog(seqLog).trim().split("\n").filter(Boolean);
+    ok(seqLines.length === 4, "both concurrent auto-restores executed: " + JSON.stringify(seqLines));
+    const first = seqLines[0].replace(/^BEGIN:/, "");
+    const second = seqLines[2].replace(/^BEGIN:/, "");
+    ok(seqLines[0] === "BEGIN:" + first && seqLines[1] === "END:" + first
+        && seqLines[2] === "BEGIN:" + second && seqLines[3] === "END:" + second
+        && first !== second,
+        "concurrent auto-restores are strictly serialized without interleaving: " + JSON.stringify(seqLines));
 } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
 }
