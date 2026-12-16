@@ -48,6 +48,10 @@ PanelWindow {
     readonly property real fullH: clipWin.screen ? clipWin.screen.height : 1080
     readonly property real screenW: clipWin.fullW / Math.max(0.25, clipWin.uiScale)
     readonly property real screenH: clipWin.fullH / Math.max(0.25, clipWin.uiScale)
+    readonly property real actualW: clipWin.width > 0 ? clipWin.width : clipWin.fullW
+    readonly property real actualH: clipWin.height > 0 ? clipWin.height : clipWin.fullH
+    readonly property real winW: clipWin.actualW / Math.max(0.25, clipWin.uiScale)
+    readonly property real winH: clipWin.actualH / Math.max(0.25, clipWin.uiScale)
 
     // ===== per-monitor Clip config =====
     readonly property string corner: clipWin.rec ? clipWin.rec.corner : ClipService.defaultCorner
@@ -101,25 +105,48 @@ PanelWindow {
         ? Math.max(0, Number(clipWin.exclusiveZone) || 0)
         : 0
 
-    // Exact per-edge outer visual insets of Hyprland tiled windows in design pixels
-    // (`monitor.reserved + general:gaps_out`, subtracting Clip's own exclusiveZone on
-    // its docked edge to avoid feedback loops when reserveSpace is enabled).
-    readonly property var winInsets: {
-        if (clipWin.fullBar)
-            return { left: 0, top: 0, right: 0, bottom: 0 }
+    // Monitor reserved insets from other layer surfaces (subtracting Clip's own
+    // exclusiveZone on its docked edge to avoid feedback loops when reserveSpace is on).
+    readonly property var otherReserved: {
         const rawRes = clipWin.hyprMonitor?.lastIpcObject?.reserved
-        let res = null
-        if (rawRes && rawRes.length >= 4) {
-            res = [
-                Math.max(0, Number(rawRes[0]) - (clipWin.position === "left" ? clipWin.ownExclusivePx : 0)),
-                Math.max(0, Number(rawRes[1]) - (clipWin.position === "top" ? clipWin.ownExclusivePx : 0)),
-                Math.max(0, Number(rawRes[2]) - (clipWin.position === "right" ? clipWin.ownExclusivePx : 0)),
-                Math.max(0, Number(rawRes[3]) - (clipWin.position === "bottom" ? clipWin.ownExclusivePx : 0))
-            ]
-        }
-        return CM.windowEdgeInsets(res, clipWin.hyprGapsOutPx, clipWin.uiScale, BarPositionService.position, clipWin.barClearance)
+        if (!rawRes || rawRes.length < 4)
+            return null
+        return [
+            Math.max(0, Number(rawRes[0]) - (clipWin.position === "left" ? clipWin.ownExclusivePx : 0)),
+            Math.max(0, Number(rawRes[1]) - (clipWin.position === "top" ? clipWin.ownExclusivePx : 0)),
+            Math.max(0, Number(rawRes[2]) - (clipWin.position === "right" ? clipWin.ownExclusivePx : 0)),
+            Math.max(0, Number(rawRes[3]) - (clipWin.position === "bottom" ? clipWin.ownExclusivePx : 0))
+        ]
     }
+    readonly property var compInsets: CM.compositorWindowInsets(
+        clipWin.fullW,
+        clipWin.fullH,
+        clipWin.actualW,
+        clipWin.actualH,
+        clipWin.otherReserved,
+        BarPositionService.position,
+        clipWin.barClearance * clipWin.uiScale
+    )
+    // Physical-pixel offset of this PanelWindow's top-left corner relative to its
+    // monitor's top-left corner (non-zero when ExclusionMode.Normal shrinks the
+    // layer surface below a top/left Bar's exclusive zone). Used by BarTip & EditStage.
+    readonly property real windowOffsetX: clipWin.compInsets.left
+    readonly property real windowOffsetY: clipWin.compInsets.top
+
+    // Exact per-edge outer visual insets of Hyprland tiled windows in window-local
+    // design pixels (`monitor.reserved + general:gaps_out`, minus any compositor-applied
+    // inset already baked into this PanelWindow's origin).
+    readonly property var winInsets: CM.localWindowEdgeInsets(
+        clipWin.otherReserved,
+        clipWin.hyprGapsOutPx,
+        clipWin.uiScale,
+        clipWin.compInsets,
+        BarPositionService.position,
+        clipWin.barClearance
+    )
     readonly property real edgeMargin: {
+        if (clipWin.fullBar)
+            return 0
         if (clipWin.position === "left") return clipWin.winInsets.left
         if (clipWin.position === "right") return clipWin.winInsets.right
         if (clipWin.position === "top") return clipWin.winInsets.top
@@ -523,8 +550,8 @@ PanelWindow {
         if (!s)
             return { x: 0, y: 0, w: 0, h: 0 }
         const sc = clipWin.uiScale
-        const bx = Math.round(clipWin.baseX * sc)
-        const by = Math.round(clipWin.baseY * sc)
+        const bx = Math.round(clipWin.baseX * sc + clipWin.windowOffsetX)
+        const by = Math.round(clipWin.baseY * sc + clipWin.windowOffsetY)
         const bw = Math.ceil(clipWin.pillW * sc)
         const bh = Math.ceil(clipWin.pillH * sc)
         const pad = Math.round(clipWin.edgeMargin * sc) + 4
@@ -667,9 +694,10 @@ PanelWindow {
     readonly property real naturalLength: clipWin.hasAnySlots
         ? (clipWin.anchorLength + clipWin.anchorGap + clipWin.appBlockLength + clipWin.padEnd)
         : clipWin.anchorLength
-    readonly property bool stretchEdge: clipWin.fullBar && clipWin.parallel
+    readonly property real edgeLen: clipWin.edgeVertical ? clipWin.winH : clipWin.winW
+    readonly property bool stretchEdge: clipWin.fullBar && clipWin.parallel && !clipWin.iconsHidden
     readonly property real pillLength: clipWin.stretchEdge
-        ? (clipWin.edgeVertical ? clipWin.screenH : clipWin.screenW)
+        ? Math.max(clipWin.anchorLength, clipWin.edgeLen - clipWin.wallMinPad - clipWin.wallMaxPad)
         : clipWin.naturalLength
 
     readonly property real pillW: clipWin.vertical ? clipWin.pillThickness : clipWin.pillLength
@@ -679,8 +707,8 @@ PanelWindow {
         const placed = CM.autoPlacementForCorner(
             clipWin.corner,
             BarPositionService.position,
-            clipWin.screenW,
-            clipWin.screenH,
+            clipWin.winW,
+            clipWin.winH,
             clipWin.barClearance,
             clipWin.fullBar ? 0 : 8,
             clipWin.winInsets
@@ -696,11 +724,10 @@ PanelWindow {
         return clipWin.rec.edgeOffset
     }
 
-    readonly property real edgeLen: clipWin.edgeVertical ? clipWin.screenH : clipWin.screenW
     readonly property real alongEdgeSpan: clipWin.edgeVertical ? clipWin.pillH : clipWin.pillW
     readonly property real clampedEdgeOffset: {
         if (clipWin.stretchEdge)
-            return 0
+            return Math.round(clipWin.wallMinPad)
         const rawOff = clipWin.scaledEdgeOffset
         const startOff = clipWin.pinFarEdge ? (rawOff - clipWin.alongEdgeSpan) : rawOff
         return CM.clampEdgeOffset(startOff, clipWin.alongEdgeSpan, clipWin.edgeLen, clipWin.wallMinPad, clipWin.wallMaxPad)
@@ -708,10 +735,10 @@ PanelWindow {
 
     readonly property real edgeFixedX: clipWin.position === "left"
         ? clipWin.edgeMargin
-        : (clipWin.position === "right" ? clipWin.screenW - clipWin.pillW - clipWin.edgeMargin : 0)
+        : (clipWin.position === "right" ? clipWin.winW - clipWin.pillW - clipWin.edgeMargin : 0)
     readonly property real edgeFixedY: clipWin.position === "top"
         ? clipWin.edgeMargin
-        : (clipWin.position === "bottom" ? clipWin.screenH - clipWin.pillH - clipWin.edgeMargin : 0)
+        : (clipWin.position === "bottom" ? clipWin.winH - clipWin.pillH - clipWin.edgeMargin : 0)
 
     readonly property real baseX: clipWin.edgeVertical ? clipWin.edgeFixedX : clipWin.clampedEdgeOffset
     readonly property real baseY: clipWin.edgeVertical ? clipWin.clampedEdgeOffset : clipWin.edgeFixedY
@@ -910,8 +937,8 @@ PanelWindow {
     Item {
         id: hotMask
         readonly property real d: Math.round(8 * clipWin.uiScale)
-        x: !clipWin.tucked ? 0 : (clipWin.position === "right" ? clipWin.fullW - d : (clipWin.edgeVertical ? 0 : Math.max(0, Math.round(clipWin.baseX * clipWin.uiScale))))
-        y: !clipWin.tucked ? 0 : (clipWin.position === "bottom" ? clipWin.fullH - d : (!clipWin.edgeVertical ? 0 : Math.max(0, Math.round(clipWin.baseY * clipWin.uiScale))))
+        x: !clipWin.tucked ? 0 : (clipWin.position === "right" ? clipWin.actualW - d : (clipWin.edgeVertical ? 0 : Math.max(0, Math.round(clipWin.baseX * clipWin.uiScale))))
+        y: !clipWin.tucked ? 0 : (clipWin.position === "bottom" ? clipWin.actualH - d : (!clipWin.edgeVertical ? 0 : Math.max(0, Math.round(clipWin.baseY * clipWin.uiScale))))
         width: !clipWin.tucked ? 0 : (clipWin.edgeVertical ? d : Math.max(40, Math.round(clipWin.pillW * clipWin.uiScale)))
         height: !clipWin.tucked ? 0 : (clipWin.edgeVertical ? Math.max(40, Math.round(clipWin.pillH * clipWin.uiScale)) : d)
     }
@@ -958,6 +985,10 @@ PanelWindow {
         id: stage
         screenObj: clipWin.screen
         uiScale: clipWin.uiScale
+        originX: clipWin.windowOffsetX
+        originY: clipWin.windowOffsetY
+        refWidth: clipWin.fullW
+        refHeight: clipWin.fullH
 
         ScaleHost {
             anchors.fill: parent
@@ -966,9 +997,9 @@ PanelWindow {
             // Hot-edge hover sensor for Auto-hide / Smart hide mode.
             Item {
                 id: hotEdgeSensor
-                x: clipWin.position === "right" ? clipWin.screenW - 8
+                x: clipWin.position === "right" ? clipWin.winW - 8
                     : (clipWin.edgeVertical ? 0 : clipWin.baseX)
-                y: clipWin.position === "bottom" ? clipWin.screenH - 8
+                y: clipWin.position === "bottom" ? clipWin.winH - 8
                     : (!clipWin.edgeVertical ? 0 : clipWin.baseY)
                 width: clipWin.edgeVertical ? 8 : Math.max(40, clipWin.pillW)
                 height: clipWin.edgeVertical ? Math.max(40, clipWin.pillH) : 8
@@ -1138,7 +1169,7 @@ PanelWindow {
                     y: clipWin.vertical ? clipWin.axisCoord(clipWin.anchorLength + clipWin.anchorGap - 4, pillBox.appTraySpan) : 0
                     width: (clipWin.vertical ? pillBox.width : pillBox.appTraySpan) + pillBox.bodyShadowDx
                     height: (clipWin.vertical ? pillBox.appTraySpan : pillBox.height) + pillBox.bodyShadowDy
-                    visible: clipWin.look !== "transparent" && clipWin.hasAnySlots && pillBox.appTraySpan > 8
+                    visible: clipWin.look !== "transparent" && !clipWin.iconsHidden && (clipWin.hasAnySlots || clipWin.stretchEdge) && pillBox.appTraySpan > 8
                     capRim: clipWin.capKeys
                     flat: clipWin.capKeys
                     cornerRadius: clipWin.fullBar ? 0 : (mt.edgy ? mt.radiusInner : mt.radiusOuter)
@@ -1177,12 +1208,15 @@ PanelWindow {
                     readonly property real anchorCut: (mt.edgy && !clipWin.fullBar)
                         ? Math.max(8, Math.round(clipWin.anchorLength * 0.17))
                         : 0
+                    readonly property bool anchorCenterHot: anchorStrip.hoveredZone === "center" || clipWin.anchorMenuOpen
                     readonly property color accentCol: clipWin.freeDragging
                         ? (clipWin.hoveredCorner !== "" ? mt.accentCyan : mt.accentAmber)
                         : ((clipWin.anchorHovered || clipWin.anchorMenuOpen) ? mt.accentCyan : mt.hudBorder)
-                    readonly property color anchorFillCol: (anchorStrip.hoveredZone === "center" || clipWin.anchorMenuOpen)
-                        ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.22)
-                        : Qt.darker(mt.hudSurface, 1.3)
+                    readonly property color anchorRestFill: Qt.darker(mt.hudSurface, 1.3)
+                    readonly property color anchorHoverFill: Qt.tint(mt.hudSurface, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.22))
+                    readonly property color anchorFillCol: anchorStrip.anchorCenterHot
+                        ? anchorStrip.anchorHoverFill
+                        : anchorStrip.anchorRestFill
                     readonly property color triMagBase: mt.edgy ? mt.accentAmber : mt.accentFrame
                     readonly property color triMagHot: Qt.lighter(triMagBase, 1.32)
 
@@ -1272,6 +1306,7 @@ PanelWindow {
                             readonly property color magHot: anchorStrip.triMagHot
                             readonly property color lineCol: anchorStrip.accentCol
                             readonly property real cutLen: anchorStrip.anchorCut
+                            readonly property bool centerHot: anchorStrip.anchorCenterHot
                             readonly property string hZone: anchorStrip.hoveredZone
                             readonly property string pZone: anchorStrip.pressedZone
                             readonly property string cZone: anchorStrip.clickedZone
@@ -1281,6 +1316,7 @@ PanelWindow {
                             onMagHotChanged: requestPaint()
                             onLineColChanged: requestPaint()
                             onCutLenChanged: requestPaint()
+                            onCenterHotChanged: requestPaint()
                             onHZoneChanged: requestPaint()
                             onPZoneChanged: requestPaint()
                             onCZoneChanged: requestPaint()
@@ -1298,6 +1334,25 @@ PanelWindow {
                                 const pad = Math.max(5, Math.round(w * 0.095))
                                 const leg = Math.max(11, Math.round((w - pad * 2) * 0.40))
                                 const cut = Math.max(0, cutLen)
+
+                                // --- Subtle inner cyan highlight rim when center is hovered / menu open ---
+                                if (centerHot) {
+                                    const inset = 3.5
+                                    const innerCut = Math.max(0, cut - inset * 0.55)
+                                    ctx.save()
+                                    ctx.strokeStyle = Qt.rgba(cyanCol.r, cyanCol.g, cyanCol.b, 0.62)
+                                    ctx.lineWidth = 1.25
+                                    ctx.beginPath()
+                                    ctx.moveTo(inset, inset)
+                                    ctx.lineTo(w - inset - innerCut, inset)
+                                    ctx.lineTo(w - inset, inset + innerCut)
+                                    ctx.lineTo(w - inset, h - inset)
+                                    ctx.lineTo(inset + innerCut, h - inset)
+                                    ctx.lineTo(inset, h - inset - innerCut)
+                                    ctx.closePath()
+                                    ctx.stroke()
+                                    ctx.restore()
+                                }
 
                                 // --- Decorative cyberpunk lines tucked along top-right & bottom-left cuts ---
                                 ctx.save()
@@ -1588,9 +1643,9 @@ PanelWindow {
                             ringWidth: clipWin.capKeys ? mt.capDotRing : (mt.edgy ? 2 : 5)
                             pressed: keyArea.pressed || keySlot.focused
                             fillColor: keySlot.focused
-                                ? (mt.edgy ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.24) : mt.chipFill)
+                                ? (mt.edgy ? Qt.tint(mt.chipFill, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.26)) : mt.chipFill)
                                 : (keyHover.hovered
-                                    ? (mt.edgy ? Qt.lighter(mt.chipFill, 1.18) : mt.chipFill)
+                                    ? (mt.edgy ? Qt.tint(mt.chipFill, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.14)) : mt.chipFill)
                                     : (mt.edgy ? mt.chipFill : mt.surface))
                             ringColorTop: keySlot.focused ? mt.accentCyan
                                 : (keyHover.hovered ? mt.accentCyan

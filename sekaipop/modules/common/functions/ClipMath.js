@@ -114,6 +114,65 @@ function windowEdgeInsets(reserved, gapsOutPx, uiScale, fallbackBarPos, fallback
     }
 }
 
+// Computes how many physical pixels Wayland layer-shell already inset a
+// PanelWindow on each edge when ExclusionMode.Normal shrinks the window
+// relative to the full monitor (e.g. a top Bar's 44px exclusive zone pushing
+// a left/right Clip window down to y = scr.y + 44, h = fullH - 44).
+function compositorWindowInsets(fullW, fullH, winW, winH, reserved, fallbackBarPos, fallbackBarReservedPx) {
+    var fw = Math.max(1, num(fullW, 1920))
+    var fh = Math.max(1, num(fullH, 1080))
+    var aw = num(winW, 0) > 0 ? num(winW, fw) : fw
+    var ah = num(winH, 0) > 0 ? num(winH, fh) : fh
+    var dw = Math.max(0, fw - aw)
+    var dh = Math.max(0, fh - ah)
+
+    var bp = pick(POSITIONS, fallbackBarPos, "top")
+    var br = Math.max(0, num(fallbackBarReservedPx, 0))
+    var hasRes = reserved && reserved.length >= 4
+    var resL = hasRes ? Math.max(0, num(reserved[0], 0)) : (bp === "left" ? br : 0)
+    var resT = hasRes ? Math.max(0, num(reserved[1], 0)) : (bp === "top" ? br : 0)
+    var resR = hasRes ? Math.max(0, num(reserved[2], 0)) : (bp === "right" ? br : 0)
+    var resB = hasRes ? Math.max(0, num(reserved[3], 0)) : (bp === "bottom" ? br : 0)
+
+    var cL = Math.min(dw, resL)
+    var cR = Math.min(Math.max(0, dw - cL), resR)
+    if (cL + cR < dw) {
+        if (bp === "right")
+            cR += (dw - cL - cR)
+        else
+            cL += (dw - cL - cR)
+    }
+
+    var cT = Math.min(dh, resT)
+    var cB = Math.min(Math.max(0, dh - cT), resB)
+    if (cT + cB < dh) {
+        if (bp === "bottom")
+            cB += (dh - cT - cB)
+        else
+            cT += (dh - cT - cB)
+    }
+
+    return { left: cL, top: cT, right: cR, bottom: cB }
+}
+
+// Same as windowEdgeInsets, subtracting compositor-applied PanelWindow insets
+// so window-local coordinates align flush with tiled windows whether
+// reserveSpace (ExclusionMode.Normal) is on or off.
+function localWindowEdgeInsets(reserved, gapsOutPx, uiScale, compInsetPx, fallbackBarPos, fallbackBarReserved) {
+    var sc = Math.max(0.25, num(uiScale, 1))
+    var ci = (compInsetPx && typeof compInsetPx === "object")
+        ? compInsetPx
+        : { left: 0, top: 0, right: 0, bottom: 0 }
+    var base = windowEdgeInsets(reserved, gapsOutPx, sc, fallbackBarPos, fallbackBarReserved)
+    var gap = Math.max(0, num(gapsOutPx, 14)) / sc
+    return {
+        left: Math.max(gap, base.left - Math.max(0, num(ci.left, 0)) / sc),
+        top: Math.max(gap, base.top - Math.max(0, num(ci.top, 0)) / sc),
+        right: Math.max(gap, base.right - Math.max(0, num(ci.right, 0)) / sc),
+        bottom: Math.max(gap, base.bottom - Math.max(0, num(ci.bottom, 0)) / sc)
+    }
+}
+
 // Computes automatic edge, orientation, growth direction, and exact corner offset
 // for a Clip placed in `corner` given the shell Bar's edge `barPosition`.
 //

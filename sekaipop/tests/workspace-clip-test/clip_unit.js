@@ -142,14 +142,62 @@ const editSrc = read("services/EditMode.qml");
 const dockSrc = read("modules/sekai/dock/Dock.qml");
 const wsSrc = read("services/WorkspaceSyncService.qml");
 const pageSrc = read("modules/sekai/settings/SettingsPageDesktop.qml");
+const barTipSrc = read("modules/sekai/bar/BarTip.qml");
 const shellSrc = read("shell.qml");
+
+// ===== 6b. Compositor LayerShell insets & Bar-mode window-edge alignment =====
+{
+    // DP-3 Bar mode with reserveSpace=true: top Bar reserves 44px, LayerShell shrinks clipWin to 1396px
+    const comp = CM.compositorWindowInsets(3440, 1440, 3440, 1396, [0, 44, 0, 0], "top", 44);
+    eq(comp.left, 0, "DP-3 reserveSpace=true compInset.left is 0");
+    eq(comp.top, 44, "DP-3 reserveSpace=true compInset.top matches 44px top Bar shrink");
+    eq(comp.bottom, 0, "DP-3 reserveSpace=true compInset.bottom is 0");
+
+    const local = CM.localWindowEdgeInsets([0, 44, 0, 0], 14, 1, comp, "top", 44);
+    eq(local.top, 14, "DP-3 reserveSpace=true local top inset is gaps_out (14px) without double-counting top Bar");
+    eq(local.bottom, 14, "DP-3 reserveSpace=true local bottom inset is gaps_out (14px)");
+    const pillH = 1396 - local.top - local.bottom;
+    eq(comp.top + local.top, 58, "DP-3 reserveSpace=true screen-relative Bar top aligns with tiled window upper edge (44 + 14 = 58)");
+    eq(comp.top + local.top + pillH, 1440 - 14, "DP-3 reserveSpace=true screen-relative Bar bottom cuts off at tiled window lower edge (1426)");
+}
+{
+    // DP-3 Bar mode with reserveSpace=false: clipWin is full 1440px, no compositor shrink
+    const comp = CM.compositorWindowInsets(3440, 1440, 3440, 1440, [0, 44, 0, 0], "top", 44);
+    eq(comp.top, 0, "DP-3 reserveSpace=false compInset.top is 0");
+    const local = CM.localWindowEdgeInsets([0, 44, 0, 0], 14, 1, comp, "top", 44);
+    eq(local.top, 58, "DP-3 reserveSpace=false local top inset is top Bar + gaps_out (58px)");
+    eq(local.bottom, 14, "DP-3 reserveSpace=false local bottom inset is gaps_out (14px)");
+    const pillH = 1440 - local.top - local.bottom;
+    eq(local.top + pillH, 1440 - 14, "DP-3 reserveSpace=false Bar bottom cuts off at exact same tiled window lower edge (1426)");
+}
+{
+    // Dual reserved (top Bar 44px + bottom Dock 60px) + uiScale 1.25
+    const comp = CM.compositorWindowInsets(3840, 2160, 3840, 2056, [0, 44, 0, 60], "top", 44);
+    eq(comp.top, 44, "dual-reserved compInset.top takes top Bar 44px");
+    eq(comp.bottom, 60, "dual-reserved compInset.bottom takes bottom Dock 60px");
+    const local = CM.localWindowEdgeInsets([0, 44, 0, 60], 15, 1.25, comp, "top", 44);
+    eq(local.top, 12, "scaled dual-reserved local top inset is 15/1.25 = 12");
+    eq(local.bottom, 12, "scaled dual-reserved local bottom inset is 15/1.25 = 12");
+}
+{
+    // Bottom Bar pushing PanelWindow up without top offset
+    const comp = CM.compositorWindowInsets(1920, 1080, 1920, 1036, [0, 0, 0, 44], "bottom", 44);
+    eq(comp.top, 0, "bottom-bar compInset.top is 0");
+    eq(comp.bottom, 44, "bottom-bar compInset.bottom is 44");
+}
 
 ok(/^pragma Singleton/.test(svcSrc), "ClipService is a singleton");
 ok(/hidesDockAutoSlots/.test(svcSrc), "ClipService exposes hidesDockAutoSlots");
 ok(/syncBarPosition/.test(svcSrc), "ClipService updates auto-placed Clips on Bar position change");
 ok(/anchorLength:\s*clipWin\.pillThickness/.test(clipSrc), "WorkspaceClip uses a complete square anchor");
 ok(/anchorHitZone/.test(clipSrc), "WorkspaceClip uses exact triangle hit testing");
-ok(/windowEdgeInsets/.test(clipSrc) && /general\.gaps_out/.test(clipSrc), "WorkspaceClip aligns Main Clip square to Hyprland tiled window edges");
+ok(/localWindowEdgeInsets/.test(clipSrc) && /compositorWindowInsets/.test(clipSrc) && /general\.gaps_out/.test(clipSrc), "WorkspaceClip aligns Clip & Bar mode to Hyprland tiled window edges with LayerShell inset compensation");
+ok(/windowOffsetX:\s*clipWin\.compInsets\.left/.test(clipSrc) && /windowOffsetY:\s*clipWin\.compInsets\.top/.test(clipSrc), "WorkspaceClip exposes compositor window offsets for BarTip and EditStage");
+ok(/clipWin\.edgeLen - clipWin\.wallMinPad - clipWin\.wallMaxPad/.test(clipSrc) && /return Math\.round\(clipWin\.wallMinPad\)/.test(clipSrc), "WorkspaceClip Bar mode aligns top with upper window edge and cuts bottom off at lower window edge");
+ok(/anchorHoverFill:\s*Qt\.tint\(mt\.hudSurface/.test(clipSrc) && !/anchorFillCol:[\s\S]{0,120}Qt\.rgba\(mt\.accentCyan/.test(clipSrc), "WorkspaceClip uses opaque Qt.tint hover highlight instead of translucent anchor fill");
+ok(/if \(centerHot\)/.test(clipSrc), "WorkspaceClip draws inner cyan highlight rim on anchor center hover");
+ok(/win\.windowOffsetX !== undefined && win\.windowOffsetY !== undefined/.test(barTipSrc), "BarTip accounts for host PanelWindow compositor origin offsets");
+ok(/Math\.abs\(px - root\.lastMoveX\) >= 1 \|\| Math\.abs\(py - root\.lastMoveY\) >= 1/.test(barTipSrc), "BarTip filters stationary synthetic pointer events to prevent tooltip blink loops");
 ok(/anchorFrameShape/.test(clipSrc) && /Shape\.CurveRenderer/.test(clipSrc) && /anchorCut/.test(clipSrc), "WorkspaceClip renders cyberpunk 45-degree cut corners via CurveRenderer");
 ok(/cyanCol/.test(clipSrc) && /magCol/.test(clipSrc) && /magHot/.test(clipSrc) && /clickFlashTimer/.test(clipSrc), "WorkspaceClip styles Next/Prev triangles with cyan outline, dim->bright magenta hover, and cyan click flash");
 ok(/idleFadeTimer/.test(clipSrc) && /idleFadeTransparency/.test(clipSrc) && /duration:\s*clipWin\.idleFaded\s*\?\s*420\s*:\s*0/.test(clipSrc) && /layer\.enabled:\s*pillBox\.opacity\s*<\s*0\.999/.test(clipSrc), "WorkspaceClip supports Never-hide hover fade with unified layer compositing and instant unfade");

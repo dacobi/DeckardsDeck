@@ -1,6 +1,7 @@
 import Quickshell
 import Quickshell.Io
 import QtQuick
+import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 
@@ -60,10 +61,13 @@ Item {
     readonly property bool pointerActive: root.shown && root.pointerOver
 
     onShownChanged: {
-        if (shown)
+        if (shown) {
             root.pointerOver = true   // a fresh hover: the pointer is on the module
-        else
+        } else {
             root.dismissed = false    // a real leave: the next hover may show it again
+            root.lastMoveX = -99999
+            root.lastMoveY = -99999
+        }
     }
 
     onPressedChanged: {
@@ -91,17 +95,26 @@ Item {
         const scr = win ? win.screen : null
         if (!scr || p.x === undefined || p.y === undefined)
             return
-        // Hyprland gives the cursor in layout coordinates. The bar's window sticks to its
-        // own edge, so its corner is the screen's corner only for a top or left bar: a
-        // bottom bar's window starts (screen height - window height) down, a right bar's
-        // (screen width - window width) across. Taking the screen corner for those hid the
-        // tag the moment it appeared.
+        // Hyprland gives the cursor in layout coordinates. Account for both
+        // edge-anchored windows (bottom/right) and compositor-applied exclusive
+        // zone offsets (e.g. a top Bar shifting a left/right ExclusionMode.Normal
+        // PanelWindow down by `windowOffsetY`).
         let ox = scr.x
         let oy = scr.y
-        if (root.barPosition === "bottom")
-            oy += scr.height - win.height
-        else if (root.barPosition === "right")
-            ox += scr.width - win.width
+        if (win.windowOffsetX !== undefined && win.windowOffsetY !== undefined) {
+            ox += Number(win.windowOffsetX) || 0
+            oy += Number(win.windowOffsetY) || 0
+        } else {
+            if (root.barPosition === "right")
+                ox += Math.max(0, scr.width - win.width)
+            else if (win.width < scr.width && BarPositionService.position === "left")
+                ox += Math.min(scr.width - win.width, Math.round(BarPositionService.reserved * root.uiScale))
+
+            if (root.barPosition === "bottom")
+                oy += Math.max(0, scr.height - win.height)
+            else if (win.height < scr.height && BarPositionService.position === "top")
+                oy += Math.min(scr.height - win.height, Math.round(BarPositionService.reserved * root.uiScale))
+        }
         const a = root.host.mapToItem(null, 0, 0)
         const b = root.host.mapToItem(null, root.host.width, root.host.height)
         const m = 2
@@ -117,12 +130,24 @@ Item {
     // When the pointer last moved over the module. Attached directly to `root.host`
     // (NOT inside a sibling Item stacked above the module's MouseArea) so Qt Quick
     // delivers hover events to both this HoverHandler and the module's MouseArea.
+    // Ignores stationary synthetic enter/motion events (e.g. when a PopupWindow unmaps)
+    // so a stationary pointer can never trigger an infinite fade-in/out blink loop.
     property double lastMove: 0
+    property real lastMoveX: -99999
+    property real lastMoveY: -99999
 
     HoverHandler {
         id: moveTracker
         parent: root.host
-        onPointChanged: root.lastMove = Date.now()
+        onPointChanged: {
+            const px = point.position.x
+            const py = point.position.y
+            if (Math.abs(px - root.lastMoveX) >= 1 || Math.abs(py - root.lastMoveY) >= 1) {
+                root.lastMoveX = px
+                root.lastMoveY = py
+                root.lastMove = Date.now()
+            }
+        }
     }
 
     Timer {
