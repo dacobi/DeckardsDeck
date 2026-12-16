@@ -35,7 +35,7 @@ Item {
     ]
 
     readonly property var hideOptions: [
-        { id: "off", label: "Always shown", icon: "visibility" },
+        { id: "off", label: "Never hide", icon: "visibility" },
         { id: "auto", label: "Auto-hide", icon: "vertical_align_bottom" },
         { id: "smart", label: "Smart hide", icon: "auto_awesome" }
     ]

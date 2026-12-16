@@ -446,7 +446,7 @@ DockCard {
             readonly property real cw: Math.floor((root.menuW - 8) / 3)
 
             ChoiceChip {
-                width: parent.cw; label: "Always"; active: root.curHide === "off"
+                width: parent.cw; label: "Never hide"; active: root.curHide === "off"
                 onClicked: root.patch({ hideMode: "off" })
             }
             ChoiceChip {
@@ -478,19 +478,12 @@ DockCard {
         }
 
         ToggleRow {
-            icon: "flip_to_front"
-            label: "Always on top"
-            checked: root.curOnTop
-            onToggled: root.patch({ alwaysOnTop: !root.curOnTop })
-        }
-
-        ToggleRow {
             icon: "space_dashboard"
             label: "Reserve space"
             checked: root.curReserve
             onToggled: {
                 const next = !root.curReserve
-                root.patch(next ? { reserveSpace: true, hideMode: "off", alwaysOnTop: true } : { reserveSpace: false })
+                root.patch(next ? { reserveSpace: true, hideMode: "off" } : { reserveSpace: false })
             }
         }
 

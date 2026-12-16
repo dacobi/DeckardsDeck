@@ -811,9 +811,8 @@ PanelWindow {
     implicitHeight: clipWin.edgeVertical ? 0 : clipWin.fullH
 
     WlrLayershell.namespace: "sekaipop-clip"
-    WlrLayershell.layer: (clipWin.alwaysOnTop || clipWin.autoHideOn || clipWin.reserveSpace
-        || clipWin.editing || clipWin.anchorMenuOpen || clipWin.appMenuOpen)
-        ? WlrLayer.Top : WlrLayer.Bottom
+    // Built-in Clip stays on the Top layer across all hiding modes ("Never hide", "Auto-hide", "Smart hide").
+    WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     exclusionMode: (clipWin.reserveSpace && !clipWin.editing)
         ? ExclusionMode.Normal : ExclusionMode.Ignore

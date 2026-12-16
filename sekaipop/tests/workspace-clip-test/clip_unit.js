@@ -102,7 +102,7 @@ eq(normCustom.orientation, "horizontal", "custom-placed record preserves custom 
 eq(normCustom.edgeOffset, 320, "custom-placed record preserves custom edgeOffset");
 eq(normCustom.hideHoverDelayMs, CM.MAX_HIDE_HOVER_MS, "hideHoverDelayMs clamped to MAX_HIDE_HOVER_MS");
 eq(normCustom.hideDelayMs, CM.MIN_HIDE_DELAY_MS, "hideDelayMs clamped to MIN_HIDE_DELAY_MS");
-eq(normAuto.hideHoverDelayMs, CM.DEFAULT_HIDE_HOVER_MS, "hideHoverDelayMs defaults to 250ms");
+eq(normAuto.hideHoverDelayMs, 0, "hideHoverDelayMs defaults to 0ms");
 eq(normAuto.hideDelayMs, CM.DEFAULT_HIDE_DELAY_MS, "hideDelayMs defaults to 2000ms");
 
 // ===== 7. Wiring & integration assertions =====
@@ -129,7 +129,9 @@ ok(/stepWorkspaceFor\(clipWin\.screen,\s*clipWin\.hyprMonitor,\s*1,\s*true\)/.te
 ok(/saveWorkspaceFor/.test(clipSrc) && /restoreWorkspaceFor/.test(clipSrc), "WorkspaceClip wires Save/Restore Workspace");
 ok(/springBackAnim/.test(clipSrc) && /shouldBreakLoose/.test(clipSrc) && /detectCornerSnap/.test(clipSrc), "WorkspaceClip supports break-loose, corner snap & spring-back");
 ok(!/dragRemoveReady/.test(clipSrc) && !/actionSlot/.test(clipSrc), "WorkspaceClip omits Launcher +/-/X/drag-app features");
+ok(/WlrLayershell\.layer:\s*WlrLayer\.Top/.test(clipSrc), "WorkspaceClip stays on Top layer across all hiding modes");
 ok(/Save Workspace/.test(menuSrc) && /Restore Workspace/.test(menuSrc), "ClipAnchorMenu exposes Save & Restore Workspace");
+ok(/Never hide/.test(menuSrc) && !/Always on top/.test(menuSrc), "ClipAnchorMenu labels off mode as Never hide and removes redundant Always on top toggle");
 ok(/Auto recreate on first create/.test(menuSrc) && /Hover appear/.test(menuSrc) && /Hide delay/.test(menuSrc), "ClipAnchorMenu exposes auto-recreate and Smart Hide timing controls");
 ok(/EditClipBoard/.test(traySrc) && /label:\s*"CLIP"/.test(traySrc), "EditTray adds dedicated CLIP tab");
 ok(/CornerPickKey/.test(boardSrc) && /workspaces\.autoRecreate/.test(boardSrc), "EditClipBoard provides visual corner picker and auto-recreate toggle");

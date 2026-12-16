@@ -262,7 +262,7 @@ Singleton {
         "clip.hideFromDock": true,       // hide unpinned running apps from the Dock while Clip is enabled
         "clip.style": "float",           // float | bar | capsule | transparent
         "clip.hideMode": "off",          // off | auto | smart
-        "clip.hideHoverDelayMs": 250,    // hover delay at edge before a tucked Clip slides out (ms)
+        "clip.hideHoverDelayMs": 0,      // hover delay at edge before a tucked Clip slides out (ms)
         "clip.hideDelayMs": 2000,        // delay before a Clip hides again after smart-show or pointer exit (ms)
         "clip.alwaysOnTop": true,        // keep Clips above normal windows
         "clip.autoShrink": false,        // collapse icons into the square Anchor after inactivity
