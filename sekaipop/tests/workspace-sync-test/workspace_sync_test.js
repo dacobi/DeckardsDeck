@@ -143,4 +143,93 @@ ok(/WorkspaceModeControl\s*\{/.test(barPageSrc), "SettingsPageBar embeds Workspa
 ok(/workspaces focus /.test(keybindsSrc) && /workspaces moveWindow /.test(keybindsSrc),
     "keybinds.lua routes Super+1..0 and Super+Alt+1..0 through workspaces IPC with fallback");
 
+// ---- Sleep/wake & DisplayPort hotplug stable slice ordering ----
+const makeSliceTracker = () => {
+    const cache = { order: [], logicalByMon: {} };
+    const remember = (connected) => {
+        const byId = connected.slice().sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
+        for (const m of byId) {
+            if (m && m.name && !cache.order.includes(m.name))
+                cache.order.push(m.name);
+        }
+    };
+    const sorted = (connected) => connected.slice().sort((a, b) => {
+        const ia = cache.order.indexOf(a.name);
+        const ib = cache.order.indexOf(b.name);
+        if (ia >= 0 && ib >= 0) return ia - ib;
+        if (ia >= 0) return -1;
+        if (ib >= 0) return 1;
+        return (a.id ?? 0) - (b.id ?? 0);
+    });
+    const indexOf = (mon, connected) => {
+        const name = typeof mon === "string" ? mon : (mon && mon.name ? mon.name : "");
+        if (name && cache.order.includes(name))
+            return cache.order.indexOf(name);
+        const list = sorted(connected);
+        let unseenRank = 0;
+        for (const m of list) {
+            const inCache = cache.order.includes(m.name);
+            if (m.name === name)
+                return inCache ? cache.order.indexOf(m.name) : cache.order.length + unseenRank;
+            if (!inCache) unseenRank++;
+        }
+        return 0;
+    };
+    return { cache, remember, sorted, indexOf };
+};
+
+{
+    const tr = makeSliceTracker();
+    // Initial boot: HDMI-A-1 (0), DP-2 (1), DP-3 (2)
+    const initial = [
+        { id: 0, name: "HDMI-A-1" },
+        { id: 1, name: "DP-2" },
+        { id: 2, name: "DP-3" }
+    ];
+    tr.remember(initial);
+    assert.deepStrictEqual(tr.cache.order, ["HDMI-A-1", "DP-2", "DP-3"]);
+
+    // Sleep: slow OLED DP-3 disconnects; only HDMI-A-1 and DP-2 remain
+    const duringWake = [
+        { id: 0, name: "HDMI-A-1" },
+        { id: 1, name: "DP-2" }
+    ];
+    tr.remember(duringWake);
+    ok(tr.indexOf("HDMI-A-1", duringWake) === 0, "HDMI-A-1 stays slice 0 while DP-3 sleeps");
+    ok(tr.indexOf("DP-2", duringWake) === 1, "DP-2 stays slice 1 while DP-3 sleeps");
+    ok(tr.indexOf("DP-3", duringWake) === 2, "disconnected DP-3 reserves slice 2");
+
+    // A brand-new monitor hotplugged while DP-3 is disconnected must not steal slice 2
+    const withNew = duringWake.concat([{ id: 4, name: "DP-4" }]);
+    ok(tr.indexOf("DP-4", withNew) === 3, "unseen monitor gets next slice without stealing DP-3's reserved slice");
+
+    // DP-3 & DP-2 reconnect after sleep with scrambled higher Hyprland IDs
+    const afterWake = [
+        { id: 0, name: "HDMI-A-1" },
+        { id: 5, name: "DP-3" },
+        { id: 6, name: "DP-2" }
+    ];
+    tr.remember(afterWake);
+    assert.deepStrictEqual(tr.sorted(afterWake).map(m => m.name), ["HDMI-A-1", "DP-2", "DP-3"]);
+    ok(tr.indexOf("HDMI-A-1", afterWake) === 0, "HDMI-A-1 keeps slice 0 after wake");
+    ok(tr.indexOf("DP-2", afterWake) === 1, "DP-2 keeps slice 1 even when its new Hyprland id > DP-3's id");
+    ok(tr.indexOf("DP-3", afterWake) === 2, "DP-3 keeps slice 2 after reconnecting with higher Hyprland id");
+    n += 2;
+}
+
+// ---- Sleep/wake rebind & LockState wiring ----
+ok(/readonly property var _sliceCache:/.test(src), "caches stable monitor slice order and per-monitor logical workspaces");
+ok(/Timer \{\s*id: monitorRebindTimer/.test(src), "has debounced monitorRebindTimer for hotplug/wake recovery");
+ok(/Timer \{\s*id: postWakeVerifyTimer/.test(src), "has delayed postWakeVerifyTimer for slow-waking monitors");
+ok(/function scheduleMonitorRebind\(alsoVerifyLater\)/.test(src), "provides scheduleMonitorRebind() gated on LockState");
+ok(/function rebindMonitorSlices\(\)/.test(src), "provides rebindMonitorSlices() to move stranded workspaces back to owning monitors");
+ok(/moveworkspacetomonitor " \+ w\.id \+ " " \+ owner\.name/.test(src), "rebindMonitorSlices moves all stranded slice workspaces back to their owning monitor");
+ok(/root\.dispatchBatch\(luaStmts,\s*classicCmds,\s*true\)/.test(src), "rebindMonitorSlices dispatches atomically with noWarp=true");
+ok(/target: LockState[\s\S]{0,600}function onSystemSleepingChanged\(\)[\s\S]{0,400}function onWakeSettlingChanged\(\)[\s\S]{0,400}function onLockedChanged\(\)/.test(src),
+    "subscribes to LockState sleep, wakeSettling, and locked transitions");
+ok(/event\.name === "monitoradded" \|\| event\.name === "monitoraddedv2"/.test(src),
+    "triggers debounced slice rebind on Hyprland monitoradded/monitoraddedv2 events");
+ok(/if \(LockState\.systemSleeping \|\| LockState\.locked \|\| LockState\.wakeSettling\)/.test(src),
+    "defers workspace sync and auto-recreate while sleeping, locked, or wake-settling");
+
 console.log("workspace-sync: " + n + " checks passed");

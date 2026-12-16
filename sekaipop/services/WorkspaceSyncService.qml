@@ -56,6 +56,7 @@ Singleton {
     readonly property string sessionScript: Directories.script("hyprland/workspace-session.sh")
 
     property bool _syncing: false
+    property bool _rebindPending: false
     property string _lastMode: "default"
     property bool _startupSyncDone: false
     property int _startupAttempts: 0
@@ -65,6 +66,11 @@ Singleton {
     property bool seenLoaded: false
     property bool _startupAutoRecreateDone: false
     property string _pendingRecreateMon: ""
+    // Session-scoped cache keeping each monitor's 10-workspace slice index stable
+    // across DisplayPort sleep/wake hotplugs (where Hyprland may assign new monitor IDs)
+    // and remembering each independent monitor's last logical workspace.
+    // Mutated ONLY from imperative handlers — never inside QML bindings.
+    readonly property var _sliceCache: ({ order: [], logicalByMon: ({}) })
 
     Timer {
         id: unlockSyncTimer
@@ -74,7 +80,23 @@ Singleton {
             root._syncing = false
             if (root.usesSlices && !root._startupSyncDone)
                 root.scheduleStartupVerify()
+            else if (root._rebindPending && root.usesSlices && !LockState.systemSleeping && !LockState.locked && !LockState.wakeSettling)
+                monitorRebindTimer.restart()
         }
+    }
+
+    Timer {
+        id: monitorRebindTimer
+        interval: 450
+        repeat: false
+        onTriggered: root.rebindMonitorSlices()
+    }
+
+    Timer {
+        id: postWakeVerifyTimer
+        interval: 1800
+        repeat: false
+        onTriggered: root.rebindMonitorSlices()
     }
 
     Timer {
@@ -178,9 +200,53 @@ Singleton {
         return a.startsWith("0x") ? a : "0x" + a
     }
 
+    function _rememberMonitors() {
+        const list = Hyprland.monitors?.values ? Array.from(Hyprland.monitors.values) : []
+        const byId = list.slice().sort((a, b) => (a?.id ?? 0) - (b?.id ?? 0))
+        const order = root._sliceCache.order
+        for (let i = 0; i < byId.length; i++) {
+            const name = String(byId[i]?.name || "").trim()
+            if (name !== "" && order.indexOf(name) < 0)
+                order.push(name)
+        }
+    }
+
+    function _recordMonitorLogical(monName, rawWsId) {
+        const name = String(monName || "").trim()
+        const id = Number(rawWsId)
+        if (name === "" || !Number.isFinite(id) || id <= 0)
+            return
+        const idx = root.monitorIndex(name)
+        if (Math.floor((id - 1) / 10) !== idx)
+            return
+        root._sliceCache.logicalByMon[name] = ((id - 1) % 10) + 1
+    }
+
     function sortedMonitors() {
         const list = Hyprland.monitors?.values ? Array.from(Hyprland.monitors.values) : []
-        return list.slice().sort((a, b) => (a.id ?? 0) - (b.id ?? 0))
+        const order = root._sliceCache.order
+        return list.slice().sort((a, b) => {
+            const ia = a && a.name ? order.indexOf(a.name) : -1
+            const ib = b && b.name ? order.indexOf(b.name) : -1
+            if (ia >= 0 && ib >= 0)
+                return ia - ib
+            if (ia >= 0)
+                return -1
+            if (ib >= 0)
+                return 1
+            return (a?.id ?? 0) - (b?.id ?? 0)
+        })
+    }
+
+    function monitorNameForSlice(sliceIdx) {
+        if (sliceIdx < 0)
+            return ""
+        const order = root._sliceCache.order
+        if (sliceIdx < order.length && order[sliceIdx])
+            return order[sliceIdx]
+        const mons = root.sortedMonitors()
+        const found = mons.find(m => m && root.monitorIndex(m) === sliceIdx)
+        return found ? String(found.name || "") : ""
     }
 
     function monitorNameOf(monOrNameOrId) {
@@ -205,23 +271,30 @@ Singleton {
     function monitorIndex(monOrNameOrId) {
         if (monOrNameOrId === null || monOrNameOrId === undefined)
             return 0
+        const order = root._sliceCache.order
+        const name = root.monitorNameOf(monOrNameOrId)
+        if (name !== "") {
+            const cached = order.indexOf(name)
+            if (cached >= 0)
+                return cached
+        }
         const mons = root.sortedMonitors()
-        if (mons.length <= 1)
+        if (mons.length <= 1 && order.length <= 1)
             return 0
+        let unseenRank = 0
         for (let i = 0; i < mons.length; i++) {
             const m = mons[i]
-            if (m === monOrNameOrId)
-                return i
-            if (typeof monOrNameOrId === "string" && m.name === monOrNameOrId)
-                return i
-            if (typeof monOrNameOrId === "number" && m.id === monOrNameOrId)
-                return i
-            if (typeof monOrNameOrId === "object") {
-                if (monOrNameOrId.name && m.name === monOrNameOrId.name)
-                    return i
-                if (monOrNameOrId.id !== undefined && m.id === monOrNameOrId.id)
-                    return i
-            }
+            const inCache = Boolean(m && m.name && order.indexOf(m.name) >= 0)
+            const match = (m === monOrNameOrId)
+                || (typeof monOrNameOrId === "string" && m.name === monOrNameOrId)
+                || (typeof monOrNameOrId === "number" && m.id === monOrNameOrId)
+                || (typeof monOrNameOrId === "object"
+                    && ((monOrNameOrId.name && m.name === monOrNameOrId.name)
+                        || (monOrNameOrId.id !== undefined && m.id === monOrNameOrId.id)))
+            if (match)
+                return inCache ? order.indexOf(m.name) : (order.length + unseenRank)
+            if (!inCache)
+                unseenRank++
         }
         return 0
     }
@@ -337,10 +410,10 @@ Singleton {
         if (root.mode === "partial") {
             if (!root.isMonitorCombined(monitor))
                 return sliceIdx === root.monitorIndex(monitor)
-            const mons = root.sortedMonitors()
-            if (sliceIdx < 0 || sliceIdx >= mons.length)
+            const ownerName = root.monitorNameForSlice(sliceIdx)
+            if (ownerName === "")
                 return false
-            return root.isMonitorCombined(mons[sliceIdx])
+            return root.isMonitorCombined(ownerName)
         }
         return true
     }
@@ -396,6 +469,7 @@ Singleton {
             return
         }
 
+        root._rememberMonitors()
         const mons = root.sortedMonitors()
         if (mons.length === 0)
             return
@@ -403,18 +477,20 @@ Singleton {
         const group = []
         for (let i = 0; i < mons.length; i++) {
             if (root.isMonitorCombined(mons[i]))
-                group.push({ mon: mons[i], idx: i })
+                group.push({ mon: mons[i], idx: root.monitorIndex(mons[i]) })
         }
         if (group.length === 0)
             return
+        group.sort((a, b) => a.idx - b.idx)
 
         if (mons.length === 1) {
-            if ((mons[0].activeWorkspace?.id ?? -1) !== k) {
+            const singlePhys = group[0].idx * 10 + k
+            if ((mons[0].activeWorkspace?.id ?? -1) !== singlePhys) {
                 root._syncing = true
                 unlockSyncTimer.restart()
                 root.dispatchBatch(
-                    ["hl.dsp.focus({ workspace = " + k + " })"],
-                    ["workspace " + k],
+                    ["hl.dsp.focus({ workspace = " + singlePhys + " })"],
+                    ["workspace " + singlePhys],
                     noWarp === true
                 )
             }
@@ -497,26 +573,31 @@ Singleton {
             return
         }
 
+        root._rememberMonitors()
         const mons = root.sortedMonitors()
         if (mons.length === 0)
             return
 
         if (mons.length === 1) {
-            if ((mons[0].activeWorkspace?.id ?? -1) !== k) {
+            const singlePhys = root.monitorIndex(mons[0]) * 10 + k
+            if ((mons[0].activeWorkspace?.id ?? -1) !== singlePhys) {
                 root._syncing = true
                 unlockSyncTimer.restart()
                 root.dispatch(
-                    "hl.dsp.focus({ workspace = " + k + " })",
-                    "workspace " + k
+                    "hl.dsp.focus({ workspace = " + singlePhys + " })",
+                    "workspace " + singlePhys
                 )
             }
             return
         }
 
         if (migrateSecondaryWindows === true) {
-            for (let i = 1; i < mons.length; i++) {
+            for (let i = 0; i < mons.length; i++) {
+                const idx = root.monitorIndex(mons[i])
+                if (idx === 0)
+                    continue
                 const curWs = mons[i].activeWorkspace?.id ?? -1
-                const targetPhys = i * 10 + k
+                const targetPhys = idx * 10 + k
                 root._migrateWorkspaceWindows(curWs, targetPhys)
             }
         }
@@ -524,7 +605,7 @@ Singleton {
         let needsSync = migrateSecondaryWindows === true
         if (!needsSync) {
             for (let i = 0; i < mons.length; i++) {
-                const targetPhys = i * 10 + k
+                const targetPhys = root.monitorIndex(mons[i]) * 10 + k
                 if ((mons[i].activeWorkspace?.id ?? -1) !== targetPhys) {
                     needsSync = true
                     break
@@ -546,7 +627,7 @@ Singleton {
             const m = mons[i]
             if (!m || !m.name)
                 continue
-            const phys = i * 10 + k
+            const phys = root.monitorIndex(m) * 10 + k
             root.dispatch("hl.dsp.focus({ monitor = \"" + m.name + "\" })", "focusmonitor " + m.name)
             root.dispatch("hl.dsp.workspace.move({ workspace = " + phys + ", monitor = \"" + m.name + "\" })", "moveworkspacetomonitor " + phys + " " + m.name)
             root.dispatch("hl.dsp.focus({ monitor = \"" + m.name + "\" })", "focusmonitor " + m.name)
@@ -560,6 +641,7 @@ Singleton {
     // monitor in "partial" mode) to its own slice workspace `idx * 10 + k`.
     function focusSingleMonitorLogical(monOrName, logicalWs, noWarp) {
         const k = ((Math.max(1, Math.round(Number(logicalWs) || 1)) - 1) % 10) + 1
+        root._rememberMonitors()
         const mons = root.sortedMonitors()
         if (mons.length === 0) {
             root.dispatchBatch(
@@ -569,9 +651,13 @@ Singleton {
             )
             return
         }
-        const idx = root.monitorIndex(monOrName)
-        const m = mons[idx] || mons[0]
+        const targetName = root.monitorNameOf(monOrName)
+        const m = (targetName !== "" ? mons.find(x => x && x.name === targetName) : null)
+            || mons.find(x => x === monOrName)
+            || mons[0]
+        const idx = root.monitorIndex(m || monOrName)
         const phys = idx * 10 + k
+        root._recordMonitorLogical(m ? m.name : targetName, phys)
 
         root._syncing = true
         unlockSyncTimer.restart()
@@ -603,6 +689,7 @@ Singleton {
             return
         }
 
+        root._rememberMonitors()
         const mons = root.sortedMonitors()
         if (mons.length === 0)
             return
@@ -630,11 +717,12 @@ Singleton {
             const m = mons[i]
             if (!m || !m.name)
                 continue
+            const idx = root.monitorIndex(m)
             const combined = (targetMode === "partial" && root.isMonitorCombined(m))
-            const targetK = combined ? focusedLogical : (i === 0 ? ((Math.max(1, m.activeWorkspace?.id ?? 1) - 1) % 10) + 1 : 1)
-            const targetPhys = i * 10 + targetK
+            const targetK = combined ? focusedLogical : (idx === 0 ? ((Math.max(1, m.activeWorkspace?.id ?? 1) - 1) % 10) + 1 : 1)
+            const targetPhys = idx * 10 + targetK
             const curWs = m.activeWorkspace?.id ?? -1
-            if (i > 0 && curWs > 0 && curWs !== targetPhys)
+            if (idx > 0 && curWs > 0 && curWs !== targetPhys)
                 root._migrateWorkspaceWindows(curWs, targetPhys)
             if (curWs !== targetPhys) {
                 root.dispatch("hl.dsp.focus({ monitor = \"" + m.name + "\" })", "focusmonitor " + m.name)
@@ -670,6 +758,7 @@ Singleton {
             const m = mons[i]
             if (!m || !m.name)
                 continue
+            const idx = root.monitorIndex(m)
             let targetWs = i + 1
             while (used.has(targetWs) && targetWs <= 10)
                 targetWs++
@@ -684,7 +773,7 @@ Singleton {
                 if (wId <= 10)
                     continue
                 const sliceIdx = Math.floor((wId - 1) / 10)
-                if (sliceIdx !== i)
+                if (sliceIdx !== idx)
                     continue
                 const destWs = (wId === curWs) ? targetWs : (((wId - 1) % 10) + 1)
                 const addr = root.addrKey(t)
@@ -714,12 +803,133 @@ Singleton {
         if (mons.length === 0)
             return false
         if (mons.length === 1)
-            return (mons[0].activeWorkspace?.id ?? -1) === k
+            return (mons[0].activeWorkspace?.id ?? -1) === root.monitorIndex(mons[0]) * 10 + k
         for (let i = 0; i < mons.length; i++) {
-            if ((mons[i].activeWorkspace?.id ?? -1) !== i * 10 + k)
+            if ((mons[i].activeWorkspace?.id ?? -1) !== root.monitorIndex(mons[i]) * 10 + k)
                 return false
         }
         return true
+    }
+
+    function scheduleMonitorRebind(alsoVerifyLater) {
+        if (NiriWorkspaces.running || !root.usesSlices)
+            return
+        root._rebindPending = true
+        if (LockState.systemSleeping || LockState.locked || LockState.wakeSettling)
+            return
+        monitorRebindTimer.restart()
+        if (alsoVerifyLater === true)
+            postWakeVerifyTimer.restart()
+    }
+
+    // Rebinds ALL existing sliced workspaces back onto their owning connected
+    // monitors and restores each monitor's active slice workspace (e.g. after
+    // sleep/wake or slow DisplayPort reconnect where Hyprland temporarily
+    // evacuated workspaces from a slow-waking monitor like an OLED onto another).
+    function rebindMonitorSlices() {
+        if (NiriWorkspaces.running || !root.usesSlices) {
+            root._rebindPending = false
+            return
+        }
+        if (!root._startupSyncDone) {
+            root.ensureStartupWorkspaceOne()
+            return
+        }
+        if (LockState.systemSleeping || LockState.locked || LockState.wakeSettling) {
+            root._rebindPending = true
+            return
+        }
+        if (root._syncing) {
+            root._rebindPending = true
+            monitorRebindTimer.restart()
+            return
+        }
+
+        root._rememberMonitors()
+        const mons = root.sortedMonitors()
+        if (mons.length === 0)
+            return
+
+        const ownerBySlice = {}
+        for (let i = 0; i < mons.length; i++) {
+            const m = mons[i]
+            if (!m || !m.name)
+                continue
+            ownerBySlice[root.monitorIndex(m)] = m
+        }
+
+        const luaStmts = []
+        const classicCmds = []
+
+        const workspaces = Hyprland.workspaces?.values ? Array.from(Hyprland.workspaces.values) : []
+        workspaces.sort((a, b) => (a?.id ?? 0) - (b?.id ?? 0))
+        for (let i = 0; i < workspaces.length; i++) {
+            const w = workspaces[i]
+            if (!w || !Number.isFinite(w.id) || w.id <= 0)
+                continue
+            const sliceIdx = Math.floor((w.id - 1) / 10)
+            const owner = ownerBySlice[sliceIdx]
+            if (!owner || !owner.name)
+                continue
+            const curMonName = w.monitor?.name ?? ""
+            if (curMonName !== owner.name) {
+                luaStmts.push("hl.dsp.workspace.move({ workspace = " + w.id + ", monitor = \"" + owner.name + "\" })")
+                classicCmds.push("moveworkspacetomonitor " + w.id + " " + owner.name)
+            }
+        }
+
+        const targetMonitors = mons.slice().sort((a, b) => root.monitorIndex(b) - root.monitorIndex(a))
+        let activeMismatch = false
+        for (let i = 0; i < targetMonitors.length; i++) {
+            const m = targetMonitors[i]
+            if (!m || !m.name)
+                continue
+            const idx = root.monitorIndex(m)
+            const curWs = m.activeWorkspace?.id ?? -1
+            const inOwnSlice = curWs > 0 && Math.floor((curWs - 1) / 10) === idx
+            let targetK = 1
+            if (root.isMonitorCombined(m)) {
+                targetK = root.currentLogicalWorkspace
+            } else if (inOwnSlice) {
+                targetK = ((curWs - 1) % 10) + 1
+                root._sliceCache.logicalByMon[m.name] = targetK
+            } else {
+                targetK = root._sliceCache.logicalByMon[m.name] || 1
+            }
+            const targetPhys = idx * 10 + targetK
+            if (curWs !== targetPhys) {
+                activeMismatch = true
+                luaStmts.push("hl.dsp.focus({ monitor = \"" + m.name + "\" })")
+                classicCmds.push("focusmonitor " + m.name)
+                luaStmts.push("hl.dsp.workspace.move({ workspace = " + targetPhys + ", monitor = \"" + m.name + "\" })")
+                classicCmds.push("moveworkspacetomonitor " + targetPhys + " " + m.name)
+                luaStmts.push("hl.dsp.focus({ monitor = \"" + m.name + "\" })")
+                classicCmds.push("focusmonitor " + m.name)
+                luaStmts.push("hl.dsp.focus({ workspace = " + targetPhys + " })")
+                classicCmds.push("workspace " + targetPhys)
+            }
+        }
+
+        root._rebindPending = false
+        if (luaStmts.length === 0)
+            return
+
+        if (activeMismatch) {
+            const preferredMain = String(SettingsService.get("displays.main") || "").trim()
+            const focusTarget = (root.lastFocusedMonitorName !== "" && mons.some(m => m && m.name === root.lastFocusedMonitorName))
+                ? root.lastFocusedMonitorName
+                : ((preferredMain !== "" && mons.some(m => m && m.name === preferredMain))
+                    ? preferredMain
+                    : (Hyprland.focusedMonitor?.name || mons[0].name))
+            if (focusTarget) {
+                luaStmts.push("hl.dsp.focus({ monitor = \"" + focusTarget + "\" })")
+                classicCmds.push("focusmonitor " + focusTarget)
+            }
+        }
+
+        root._syncing = true
+        unlockSyncTimer.restart()
+        root.dispatchBatch(luaStmts, classicCmds, true)
     }
 
     function scheduleStartupVerify() {
@@ -740,6 +950,7 @@ Singleton {
             root.syncAllToLogical(1, Hyprland.focusedMonitor?.name ?? "", true)
             return
         }
+        root._rememberMonitors()
         const mons = root.sortedMonitors()
         if (mons.length === 0) {
             root._startupAttempts++
@@ -880,7 +1091,7 @@ Singleton {
                 const m = mons[i]
                 if (!m || !m.name || !root.isMonitorCombined(m))
                     continue
-                const phys = i * 10 + k
+                const phys = root.monitorIndex(m) * 10 + k
                 entries.push({
                     monitor: m.name,
                     phys: phys,
@@ -992,6 +1203,8 @@ Singleton {
     function checkAutoRecreateFor(explicitMonitor) {
         if (NiriWorkspaces.running || !SettingsService.loaded || !root.seenLoaded)
             return
+        if (LockState.systemSleeping || LockState.locked || LockState.wakeSettling)
+            return
         if (!SettingsService.flag("workspaces.autoRecreate"))
             return
         const mon = explicitMonitor || Hyprland.focusedMonitor
@@ -1055,6 +1268,7 @@ Singleton {
     }
 
     Component.onCompleted: {
+        root._rememberMonitors()
         if (SettingsService.loaded) {
             root._lastMode = root.mode
             if (root.usesSlices) {
@@ -1070,6 +1284,7 @@ Singleton {
         function onLoadedChanged() {
             if (!SettingsService.loaded)
                 return
+            root._rememberMonitors()
             root._lastMode = root.mode
             if (root.usesSlices) {
                 root.ensureStartupWorkspaceOne()
@@ -1118,27 +1333,41 @@ Singleton {
     Connections {
         target: Hyprland.monitors
         function onValuesChanged() {
+            root._rememberMonitors()
             if (!root.usesSlices)
                 return
             if (!root._startupSyncDone) {
                 root.ensureStartupWorkspaceOne()
                 return
             }
-            if (root._syncing)
+            root.scheduleMonitorRebind(true)
+        }
+    }
+
+    Connections {
+        target: LockState
+        function onSystemSleepingChanged() {
+            if (!root.usesSlices)
                 return
-            const focusName = Hyprland.focusedMonitor?.name || root.lastFocusedMonitorName || ""
-            if (root.mode === "combined" || root.mode === "partial")
-                root.syncGroupToLogical(root.currentLogicalWorkspace, focusName, false)
-            // Ensure any newly plugged monitor in separate/partial starts inside its own slice.
-            const mons = root.sortedMonitors()
-            for (let i = 1; i < mons.length; i++) {
-                const m = mons[i]
-                if (!m || !m.name || root.isMonitorCombined(m))
-                    continue
-                const curWs = m.activeWorkspace?.id ?? -1
-                if (curWs > 0 && Math.floor((curWs - 1) / 10) !== i)
-                    root.focusSingleMonitorLogical(m, 1)
+            if (LockState.systemSleeping) {
+                root._rebindPending = true
+                monitorRebindTimer.stop()
+                postWakeVerifyTimer.stop()
+            } else {
+                root.scheduleMonitorRebind(true)
             }
+        }
+        function onWakeSettlingChanged() {
+            if (!root.usesSlices)
+                return
+            if (!LockState.wakeSettling && root._rebindPending)
+                root.scheduleMonitorRebind(true)
+        }
+        function onLockedChanged() {
+            if (!root.usesSlices)
+                return
+            if (!LockState.locked && root._rebindPending)
+                root.scheduleMonitorRebind(true)
         }
     }
 
@@ -1146,9 +1375,15 @@ Singleton {
         target: Hyprland
 
         function onRawEvent(event) {
+            if (event.name === "monitoradded" || event.name === "monitoraddedv2") {
+                root._rememberMonitors()
+                if (root.usesSlices && root._startupSyncDone)
+                    root.scheduleMonitorRebind(true)
+                return
+            }
             if (event.name === "focusedmon" || event.name === "focusedmonv2") {
                 const monName = String(event.data ?? "").split(",")[0].trim()
-                if (monName !== "")
+                if (monName !== "" && !LockState.systemSleeping && !LockState.locked && !LockState.wakeSettling)
                     root.lastFocusedMonitorName = monName
                 return
             }
@@ -1158,6 +1393,12 @@ Singleton {
             const rawId = parseInt(firstPart, 10)
             if (!Number.isFinite(rawId) || rawId <= 0)
                 return
+
+            if (LockState.systemSleeping || LockState.locked || LockState.wakeSettling) {
+                if (root.usesSlices)
+                    root._rebindPending = true
+                return
+            }
 
             const activeMonName = Hyprland.focusedMonitor?.name || root.lastFocusedMonitorName || ""
             if (!root.usesSlices) {
@@ -1186,6 +1427,8 @@ Singleton {
                     const idx = root.monitorIndex(activeMonName)
                     if (Math.floor((rawId - 1) / 10) !== idx)
                         root.focusSingleMonitorLogical(activeMonName, k)
+                    else
+                        root._recordMonitorLogical(activeMonName, rawId)
                 }
                 root.scheduleAutoRecreate(activeMonName)
                 return
@@ -1195,6 +1438,8 @@ Singleton {
                 const idx = root.monitorIndex(activeMonName)
                 if (Math.floor((rawId - 1) / 10) !== idx)
                     root.focusSingleMonitorLogical(activeMonName, k)
+                else
+                    root._recordMonitorLogical(activeMonName, rawId)
                 root.scheduleAutoRecreate(activeMonName)
             }
         }
