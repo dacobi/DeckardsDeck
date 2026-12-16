@@ -152,7 +152,7 @@ ok(/anchorHitZone/.test(clipSrc), "WorkspaceClip uses exact triangle hit testing
 ok(/windowEdgeInsets/.test(clipSrc) && /general\.gaps_out/.test(clipSrc), "WorkspaceClip aligns Main Clip square to Hyprland tiled window edges");
 ok(/anchorFrameShape/.test(clipSrc) && /Shape\.CurveRenderer/.test(clipSrc) && /anchorCut/.test(clipSrc), "WorkspaceClip renders cyberpunk 45-degree cut corners via CurveRenderer");
 ok(/cyanCol/.test(clipSrc) && /magCol/.test(clipSrc) && /magHot/.test(clipSrc) && /clickFlashTimer/.test(clipSrc), "WorkspaceClip styles Next/Prev triangles with cyan outline, dim->bright magenta hover, and cyan click flash");
-ok(/idleFadeTimer/.test(clipSrc) && /idleFadeTransparency/.test(clipSrc) && /duration:\s*clipWin\.idleFaded\s*\?\s*420\s*:\s*0/.test(clipSrc), "WorkspaceClip supports Never-hide idle fade with instant unfade on hover");
+ok(/idleFadeTimer/.test(clipSrc) && /idleFadeTransparency/.test(clipSrc) && /duration:\s*clipWin\.idleFaded\s*\?\s*420\s*:\s*0/.test(clipSrc) && /layer\.enabled:\s*pillBox\.opacity\s*<\s*0\.999/.test(clipSrc), "WorkspaceClip supports Never-hide hover fade with unified layer compositing and instant unfade");
 ok(/edgeRevealTimer/.test(clipSrc) && /hideDelayMs/.test(clipSrc) && /hideHoverDelayMs/.test(clipSrc), "WorkspaceClip uses configurable Smart Hide hover-appear and hide delays");
 ok(/stepWorkspaceFor\(clipWin\.screen,\s*clipWin\.hyprMonitor,\s*1,\s*true\)/.test(clipSrc), "WorkspaceClip disables cursor warp when stepping workspaces");
 ok(/saveWorkspaceFor/.test(clipSrc) && /restoreWorkspaceFor/.test(clipSrc), "WorkspaceClip wires Save/Restore Workspace");
@@ -161,7 +161,7 @@ ok(!/dragRemoveReady/.test(clipSrc) && !/actionSlot/.test(clipSrc), "WorkspaceCl
 ok(/WlrLayershell\.layer:\s*WlrLayer\.Top/.test(clipSrc), "WorkspaceClip stays on Top layer across all hiding modes");
 ok(/Save Workspace/.test(menuSrc) && /Restore Workspace/.test(menuSrc), "ClipAnchorMenu exposes Save & Restore Workspace");
 ok(/Never hide/.test(menuSrc) && !/Always on top/.test(menuSrc), "ClipAnchorMenu labels off mode as Never hide and removes redundant Always on top toggle");
-ok(/Fade when idle/.test(menuSrc) && /Fade delay/.test(menuSrc) && /Final transparency/.test(menuSrc) && /SliderRow/.test(menuSrc), "ClipAnchorMenu exposes Never-hide Fade toggle, Fade delay, and Transparency slider");
+ok(/Fade enabled/.test(menuSrc) && /Fade delay/.test(menuSrc) && /Final transparency/.test(menuSrc) && /SliderRow/.test(menuSrc), "ClipAnchorMenu exposes Never-hide Fade enabled toggle, Fade delay, and Transparency slider");
 ok(/Auto recreate on first create/.test(menuSrc) && /Hover appear/.test(menuSrc) && /Hide delay/.test(menuSrc), "ClipAnchorMenu exposes auto-recreate and Smart Hide timing controls");
 ok(/EditClipBoard/.test(traySrc) && /label:\s*"CLIP"/.test(traySrc), "EditTray adds dedicated CLIP tab");
 ok(/CornerPickKey/.test(boardSrc) && /workspaces\.autoRecreate/.test(boardSrc), "EditClipBoard provides visual corner picker and auto-recreate toggle");
@@ -169,7 +169,7 @@ ok(/property bool removable:\s*true/.test(chromeSrc) && /property bool snapToGri
 ok(/id\.indexOf\("clip:"\) === 0/.test(editSrc), "EditMode recognizes clip:<screen> targets");
 ok(/ClipService\.hidesDockAutoSlots/.test(dockSrc), "Dock suppresses unpinned autoSlots when Clip owns open apps");
 ok(/function stepWorkspaceFor\(/.test(wsSrc) && /function saveWorkspaceFor\(/.test(wsSrc) && /function restoreWorkspaceFor\(/.test(wsSrc) && /function dispatchBatch\(/.test(wsSrc) && /cursor:no_warps/.test(wsSrc), "WorkspaceSyncService exposes monitor-targeted step/save/restore and atomic no-warp dispatch");
-ok(/title:\s*"Workspace Clip"/.test(pageSrc) && /Hover appear delay/.test(pageSrc) && /Delay before hide/.test(pageSrc) && /Fade when idle/.test(pageSrc) && /Fade delay/.test(pageSrc) && /Final transparency/.test(pageSrc) && /workspaces\.autoRecreate/.test(pageSrc), "SettingsPageDesktop exposes Workspace Clip, Smart Hide timing, Never-hide idle fade & auto-recreate");
+ok(/title:\s*"Workspace Clip"/.test(pageSrc) && /Hover appear delay/.test(pageSrc) && /Delay before hide/.test(pageSrc) && /Fade enabled/.test(pageSrc) && /Fade delay/.test(pageSrc) && /Final transparency/.test(pageSrc) && /workspaces\.autoRecreate/.test(pageSrc), "SettingsPageDesktop exposes Workspace Clip, Smart Hide timing, Never-hide fade & auto-recreate");
 ok(/import qs\.modules\.sekai\.clip/.test(shellSrc) && /WorkspaceClip\s*\{\}/.test(shellSrc) && /target:\s*"clip"/.test(shellSrc), "shell.qml wires WorkspaceClip per monitor and clip IPC");
 
 console.log(`clip_unit: ${n} checks passed`);

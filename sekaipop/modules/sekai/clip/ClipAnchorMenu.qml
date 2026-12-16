@@ -583,7 +583,7 @@ DockCard {
         ToggleRow {
             visible: root.curHide === "off"
             icon: "opacity"
-            label: "Fade when idle"
+            label: "Fade enabled"
             checked: root.curIdleFade
             onToggled: root.patch({ idleFade: !root.curIdleFade })
         }

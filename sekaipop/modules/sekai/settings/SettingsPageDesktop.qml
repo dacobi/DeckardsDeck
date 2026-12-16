@@ -1177,8 +1177,8 @@ SettingsPage {
         SettingToggle {
             visible: SettingsService.get("clip.hideMode") === "off"
             icon: "opacity"
-            label: "Fade when idle"
-            detail: "Smoothly fade Clip transparency after inactivity; hovering unfades instantly"
+            label: "Fade enabled"
+            detail: "Fade the entire Clip and its icons after hover leaves; hovering unfades instantly"
             checked: SettingsService.flag("clip.idleFade")
             onToggled: {
                 const next = !SettingsService.flag("clip.idleFade")

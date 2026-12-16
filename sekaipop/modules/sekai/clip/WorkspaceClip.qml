@@ -261,7 +261,10 @@ PanelWindow {
     // ===== Auto-shrink & collapse behavior (no Lock prerequisite) =====
     property real anchorCharge: 0
     readonly property bool anchorHovered: anchorHover.hovered
-    readonly property bool barPointerInside: stripHover.hovered || anchorHover.hovered || anchorMenu.hovered || appMenu.hovered
+    readonly property bool barPointerInside: stripHover.hovered
+        || anchorHover.hovered
+        || (clipWin.anchorMenuOpen && anchorMenu.hovered)
+        || (clipWin.appMenuOpen && appMenu.hovered)
     readonly property bool shrinkHoverCharging: clipWin.autoShrink && clipWin.shrinkHoverOpen
         && clipWin.collapsed && clipWin.anchorHovered && !clipWin.editing && clipWin.shrinkHoverDelayMs > 0
     readonly property bool iconsHidden: clipWin.collapsed && !clipWin.editing
@@ -604,7 +607,7 @@ PanelWindow {
     }
     readonly property bool tucked: clipWin.autoHideOn && !clipWin.revealed && clipWin.hideSlide > 0.95
 
-    // ===== Never-hide Idle Fade (smooth fade out after delay, instant unfade on hover) =====
+    // ===== Never-hide Hover Fade (counts down the instant hover leaves; instant unfade on hover) =====
     readonly property bool idleFadeActive: clipWin.hideMode === "off"
         && clipWin.idleFade
         && clipWin.idleFadeTransparency > 0
@@ -1035,6 +1038,11 @@ PanelWindow {
                 width: clipWin.pillW
                 height: clipWin.pillH
                 opacity: clipWin.idleTargetOpacity
+                // Composite the entire Clip (anchor, tray, and all app icons) into a
+                // single layer while faded so transparency applies uniformly without
+                // inner frames/shadows/icons bleeding through one another.
+                layer.enabled: pillBox.opacity < 0.999
+                layer.smooth: true
 
                 Behavior on opacity {
                     enabled: clipWin.animReady
