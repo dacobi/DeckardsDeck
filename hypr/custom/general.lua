@@ -1,7 +1,10 @@
 -- Your own changes. Loaded after the defaults in hyprland/general.lua; never overwritten.
 
--- Place a 3rd tiled window in the right half whenever the active dwindle
--- workspace has 2 tiled windows stacked top-to-bottom.
+-- Orientation-aware 3rd-window placement on visible dwindle workspaces:
+--   Landscape monitor (eff_w >= eff_h): 2 windows stacked top-to-bottom [A / B]
+--     -> place 3rd window in the right half (50% width, full height), keeping [A / B] on the left.
+--   Portrait monitor (eff_h > eff_w, accounting for monitor.transform): 2 windows side-by-side [A | B]
+--     -> place 3rd window in the bottom half (full width, 50% height), keeping [A | B] on top.
 do
     local TOL = 8
     local busy = false
@@ -18,17 +21,45 @@ do
         return { x = x, y = y, w = w, h = h }
     end
 
+    local function is_portrait_monitor(mon)
+        if not mon or not mon.width or not mon.height then return false end
+        local w, h = mon.width, mon.height
+        if mon.transform and (mon.transform % 2 == 1) then
+            w, h = h, w
+        end
+        return h > w
+    end
+
     local function is_stacked_vertically(ba, bb)
         local no_y_overlap = (ba.y + ba.h <= bb.y + TOL) or (bb.y + bb.h <= ba.y + TOL)
         local x_overlap = math.min(ba.x + ba.w, bb.x + bb.w) > math.max(ba.x, bb.x) + TOL
         return no_y_overlap and x_overlap
     end
 
-    local function is_right_half(ba, bb, bc)
+    local function is_side_by_side(ba, bb)
+        local no_x_overlap = (ba.x + ba.w <= bb.x + TOL) or (bb.x + bb.w <= ba.x + TOL)
+        local y_overlap = math.min(ba.y + ba.h, bb.y + bb.h) > math.max(ba.y, bb.y) + TOL
+        return no_x_overlap and y_overlap
+    end
+
+    local function is_pair_aligned(ba, bb, portrait)
+        if portrait then
+            return is_side_by_side(ba, bb)
+        end
+        return is_stacked_vertically(ba, bb)
+    end
+
+    local function is_in_target_half(ba, bb, bc, portrait)
+        if portrait then
+            local top_bottom_edge = math.max(ba.y + ba.h, bb.y + bb.h)
+            local total_w = math.max(ba.x + ba.w, bb.x + bb.w, bc.x + bc.w)
+                          - math.min(ba.x, bb.x, bc.x)
+            return bc.y >= top_bottom_edge - TOL and bc.w >= total_w * 0.75
+        end
         local left_right_edge = math.max(ba.x + ba.w, bb.x + bb.w)
-        local min_y = math.min(ba.y, bb.y, bc.y)
-        local max_y = math.max(ba.y + ba.h, bb.y + bb.h, bc.y + bc.h)
-        return bc.x >= left_right_edge - TOL and bc.h >= (max_y - min_y) * 0.75
+        local total_h = math.max(ba.y + ba.h, bb.y + bb.h, bc.y + bc.h)
+                      - math.min(ba.y, bb.y, bc.y)
+        return bc.x >= left_right_edge - TOL and bc.h >= total_h * 0.75
     end
 
     local function focus_addr(addr)
@@ -38,24 +69,29 @@ do
     local function rearrange(win_addr, ws_id)
         if busy then return end
 
-        local active_ws = hl.get_active_workspace()
-        if not active_ws or active_ws.special or not active_ws.id or active_ws.id < 0 then
-            return
-        end
-        if ws_id and active_ws.id ~= ws_id then return end
-        if active_ws.tiled_layout ~= "dwindle" then return end
-
         local target = hl.get_window("address:" .. win_addr)
         if not target or target.floating or target.pinned or not target.mapped or target.hidden then
             return
         end
-        if not target.workspace or target.workspace.id ~= active_ws.id then
-            return
+
+        local ws = target.workspace
+        if not ws or ws.special or not ws.id or ws.id < 0 then return end
+        if ws_id and ws.id ~= ws_id then return end
+        if ws.tiled_layout ~= "dwindle" then return end
+
+        -- Trigger on any visible workspace across monitors; skip hidden/background workspaces.
+        local is_visible = ws.visible
+        if is_visible == nil then
+            local active_ws = hl.get_active_workspace()
+            is_visible = active_ws ~= nil and active_ws.id == ws.id
         end
+        if not is_visible then return end
+
+        local portrait = is_portrait_monitor(ws.monitor or target.monitor)
 
         -- Collect tiled (non-floating, non-pinned, mapped) windows on this workspace.
         local others = {}
-        for _, w in ipairs(hl.get_workspace_windows(active_ws) or {}) do
+        for _, w in ipairs(hl.get_workspace_windows(ws) or {}) do
             if w.mapped and not w.hidden and not w.floating and not w.pinned then
                 if w.address ~= target.address then
                     table.insert(others, w)
@@ -68,10 +104,14 @@ do
         local ba, bb, bc = get_box(others[1]), get_box(others[2]), get_box(target)
         if not (ba and bb and bc) then return end
 
-        -- Only fire if the other two windows are stacked top-to-bottom and C isn't already on the right half.
-        if not is_stacked_vertically(ba, bb) or is_right_half(ba, bb, bc) then
+        if not is_pair_aligned(ba, bb, portrait) or is_in_target_half(ba, bb, bc, portrait) then
             return
         end
+
+        -- Remember prior focus so silent moves onto another monitor's visible workspace don't steal focus.
+        local prev_win = hl.get_active_window()
+        local prev_addr = prev_win and prev_win.address or nil
+        local same_ws = prev_win and prev_win.workspace and prev_win.workspace.id == ws.id
 
         busy = true
         pcall(function()
@@ -79,40 +119,56 @@ do
             focus_addr(addr_c)
             hl.dispatch(hl.dsp.layout("movetoroot"))
 
-            -- 2. Flip root split to left/right if C does not span full height yet.
+            -- 2. Flip root split if C does not span the full cross-axis (height on landscape, width on portrait).
             local wa = hl.get_window("address:" .. addr_a)
             local wb = hl.get_window("address:" .. addr_b)
             local wc = hl.get_window("address:" .. addr_c)
             ba, bb, bc = get_box(wa), get_box(wb), get_box(wc)
             if ba and bb and bc then
-                local total_h = math.max(ba.y + ba.h, bb.y + bb.h, bc.y + bc.h)
-                              - math.min(ba.y, bb.y, bc.y)
-                if bc.h < total_h * 0.75 then
-                    focus_addr(addr_c)
-                    hl.dispatch(hl.dsp.layout("togglesplit"))
+                if portrait then
+                    local total_w = math.max(ba.x + ba.w, bb.x + bb.w, bc.x + bc.w)
+                                  - math.min(ba.x, bb.x, bc.x)
+                    if bc.w < total_w * 0.75 then
+                        focus_addr(addr_c)
+                        hl.dispatch(hl.dsp.layout("togglesplit"))
+                    end
+                else
+                    local total_h = math.max(ba.y + ba.h, bb.y + bb.h, bc.y + bc.h)
+                                  - math.min(ba.y, bb.y, bc.y)
+                    if bc.h < total_h * 0.75 then
+                        focus_addr(addr_c)
+                        hl.dispatch(hl.dsp.layout("togglesplit"))
+                    end
                 end
             end
 
-            -- 3. Ensure C sits on the right half.
+            -- 3. Ensure C sits on the far half (right on landscape, bottom on portrait).
             wa = hl.get_window("address:" .. addr_a)
             wc = hl.get_window("address:" .. addr_c)
             ba, bc = get_box(wa), get_box(wc)
-            if ba and bc and bc.x < ba.x then
-                focus_addr(addr_c)
-                hl.dispatch(hl.dsp.layout("swapsplit"))
+            if ba and bc then
+                local on_wrong_side = portrait and (bc.y < ba.y) or (not portrait and (bc.x < ba.x))
+                if on_wrong_side then
+                    focus_addr(addr_c)
+                    hl.dispatch(hl.dsp.layout("swapsplit"))
+                end
             end
 
-            -- 4. Ensure A and B remain stacked top-to-bottom on the left half.
+            -- 4. Ensure A and B keep their original pair orientation (stacked on landscape, side-by-side on portrait).
             wa = hl.get_window("address:" .. addr_a)
             wb = hl.get_window("address:" .. addr_b)
             ba, bb = get_box(wa), get_box(wb)
-            if ba and bb and not is_stacked_vertically(ba, bb) then
+            if ba and bb and not is_pair_aligned(ba, bb, portrait) then
                 focus_addr(addr_a)
                 hl.dispatch(hl.dsp.layout("togglesplit"))
             end
 
-            -- 5. Keep focus on the newly placed 3rd window.
-            focus_addr(addr_c)
+            -- 5. Keep focus on C on the active workspace, or restore prior focus if rearranged on another monitor.
+            if same_ws or not prev_addr then
+                focus_addr(addr_c)
+            else
+                focus_addr(prev_addr)
+            end
         end)
         busy = false
     end
