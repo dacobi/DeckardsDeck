@@ -107,7 +107,48 @@ PanelWindow {
 
     // Monitor reserved insets from other layer surfaces (subtracting Clip's own
     // exclusiveZone on its docked edge to avoid feedback loops when reserveSpace is on).
+    // Quickshell's HyprlandMonitor.lastIpcObject.reserved is not pushed on layer-shell
+    // exclusiveZone changes (e.g. pinning/unpinning the Dock), so `layoutWatchKey`
+    // triggers a debounced `Hyprland.refreshMonitors()` whenever Dock/Bar layout changes.
+    property int reservedRev: 0
+    property int reservedFollowUp: 0
+    readonly property string layoutWatchKey: String(PinnedAppsService.dockPinned)
+        + "|" + String(SettingsService.get("dock.position") || "")
+        + "|" + String(SettingsService.get("dock.iconSize") || "")
+        + "|" + String(SettingsService.get("dock.style") || "")
+        + "|" + String(SettingsService.flag("dock.everyMonitor"))
+        + "|" + String(SettingsService.flag("bar.visible"))
+        + "|" + String(BarPositionService.position)
+        + "|" + String(BarPositionService.reserved)
+
+    Timer {
+        id: reservedRefreshTimer
+        interval: 90
+        repeat: false
+        onTriggered: {
+            if (!NiriWorkspaces.running)
+                Hyprland.refreshMonitors()
+            clipWin.reservedRev++
+            if (clipWin.reservedFollowUp > 0) {
+                clipWin.reservedFollowUp--
+                reservedRefreshTimer.interval = 240
+                reservedRefreshTimer.restart()
+            }
+        }
+    }
+
+    function scheduleReservedRefresh() {
+        clipWin.reservedFollowUp = 1
+        reservedRefreshTimer.interval = 90
+        reservedRefreshTimer.restart()
+    }
+
+    onLayoutWatchKeyChanged: clipWin.scheduleReservedRefresh()
+    onWidthChanged: clipWin.scheduleReservedRefresh()
+    onHeightChanged: clipWin.scheduleReservedRefresh()
+
     readonly property var otherReserved: {
+        const _rev = clipWin.reservedRev
         const rawRes = clipWin.hyprMonitor?.lastIpcObject?.reserved
         if (!rawRes || rawRes.length < 4)
             return null
@@ -890,6 +931,7 @@ PanelWindow {
         clipWin.refreshOpenApps()
         clipWin.syncPillPosition()
         clipWin.updateAutoShrink()
+        clipWin.scheduleReservedRefresh()
     }
     Component.onDestruction: {
         if (clipWin.holdKey !== "")
@@ -1205,7 +1247,7 @@ PanelWindow {
                         onTriggered: anchorStrip.clickedZone = ""
                     }
 
-                    readonly property real anchorCut: (mt.edgy && !clipWin.fullBar)
+                    readonly property real anchorCut: mt.edgy
                         ? Math.max(8, Math.round(clipWin.anchorLength * 0.17))
                         : 0
                     readonly property bool anchorCenterHot: anchorStrip.hoveredZone === "center" || clipWin.anchorMenuOpen

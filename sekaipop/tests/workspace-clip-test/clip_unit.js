@@ -198,7 +198,8 @@ ok(/anchorHoverFill:\s*Qt\.tint\(mt\.hudSurface/.test(clipSrc) && !/anchorFillCo
 ok(/if \(centerHot\)/.test(clipSrc), "WorkspaceClip draws inner cyan highlight rim on anchor center hover");
 ok(/win\.windowOffsetX !== undefined && win\.windowOffsetY !== undefined/.test(barTipSrc), "BarTip accounts for host PanelWindow compositor origin offsets");
 ok(/Math\.abs\(px - root\.lastMoveX\) >= 1 \|\| Math\.abs\(py - root\.lastMoveY\) >= 1/.test(barTipSrc), "BarTip filters stationary synthetic pointer events to prevent tooltip blink loops");
-ok(/anchorFrameShape/.test(clipSrc) && /Shape\.CurveRenderer/.test(clipSrc) && /anchorCut/.test(clipSrc), "WorkspaceClip renders cyberpunk 45-degree cut corners via CurveRenderer");
+ok(/anchorFrameShape/.test(clipSrc) && /Shape\.CurveRenderer/.test(clipSrc) && /readonly property real anchorCut:\s*mt\.edgy\s*\?/.test(clipSrc), "WorkspaceClip retains cyberpunk 45-degree cut corners via CurveRenderer in all styles including Bar mode");
+ok(/PinnedAppsService\.dockPinned/.test(clipSrc) && /Hyprland\.refreshMonitors\(\)/.test(clipSrc) && /scheduleReservedRefresh/.test(clipSrc), "WorkspaceClip refreshes Hyprland monitor reserved insets when Dock pin or Bar/Dock layout changes");
 ok(/cyanCol/.test(clipSrc) && /magCol/.test(clipSrc) && /magHot/.test(clipSrc) && /clickFlashTimer/.test(clipSrc), "WorkspaceClip styles Next/Prev triangles with cyan outline, dim->bright magenta hover, and cyan click flash");
 ok(/idleFadeTimer/.test(clipSrc) && /idleFadeTransparency/.test(clipSrc) && /duration:\s*clipWin\.idleFaded\s*\?\s*420\s*:\s*0/.test(clipSrc) && /layer\.enabled:\s*pillBox\.opacity\s*<\s*0\.999/.test(clipSrc), "WorkspaceClip supports Never-hide hover fade with unified layer compositing and instant unfade");
 ok(/edgeRevealTimer/.test(clipSrc) && /hideDelayMs/.test(clipSrc) && /hideHoverDelayMs/.test(clipSrc), "WorkspaceClip uses configurable Smart Hide hover-appear and hide delays");
