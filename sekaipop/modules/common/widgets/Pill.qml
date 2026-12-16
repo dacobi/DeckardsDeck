@@ -129,6 +129,7 @@ Item {
     // Cyberpunk 2077 chamfered wireframe ghost shadow (when root.edgy is true).
     Shape {
         id: hudShadow
+        preferredRendererType: Shape.CurveRenderer
         visible: root.edgy && !root.capsule && !root.bare && !root.flat && root.capWidth > 4 && root.capHeight > 4
         x: root.shadowDx
         y: root.shadowDy
@@ -215,8 +216,11 @@ Item {
         }
 
         // Cyberpunk 2077 45° chamfered HUD polygon body (when root.edgy is true).
+        // CurveRenderer passes fill/stroke colors as shader uniforms so dynamic color
+        // flips (e.g. WorkspaceBadges active state) never leave stale vertex colors.
         Shape {
             id: hudFace
+            preferredRendererType: Shape.CurveRenderer
             visible: root.edgy && !root.capsule && !root.bare && surface.width > 4 && surface.height > 4
             anchors.fill: parent
 
@@ -228,10 +232,36 @@ Item {
                     : (hudFace.customRing ? root.ringColorTop
                         : (root.fillGradient !== null ? mt.accentCyan
                             : (root.isHudCard ? mt.surfaceRing : mt.line))))
-            readonly property color gradStart: (root.fillGradient && root.fillGradient.stops.length > 0)
-                ? root.fillGradient.stops[0].color : hudFace.baseFill
-            readonly property color gradEnd: (root.fillGradient && root.fillGradient.stops.length > 0)
-                ? root.fillGradient.stops[root.fillGradient.stops.length - 1].color : hudFace.baseFill
+            property color gradStart: hudFace.baseFill
+            property color gradEnd: hudFace.baseFill
+
+            function syncGradient() {
+                const g = root.fillGradient
+                if (g && g.stops && g.stops.length > 0) {
+                    hudFace.gradStart = g.stops[0].color
+                    hudFace.gradEnd = g.stops[g.stops.length - 1].color
+                } else {
+                    hudFace.gradStart = hudFace.baseFill
+                    hudFace.gradEnd = hudFace.baseFill
+                }
+            }
+
+            Component.onCompleted: hudFace.syncGradient()
+            onBaseFillChanged: hudFace.syncGradient()
+
+            Connections {
+                target: root
+                function onFillGradientChanged() { hudFace.syncGradient() }
+            }
+
+            Connections {
+                target: root.mt
+                function onAccentCyanChanged() { hudFace.syncGradient() }
+                function onAccentMintChanged() { hudFace.syncGradient() }
+                function onAccentPinkChanged() { hudFace.syncGradient() }
+                function onAccentYellowChanged() { hudFace.syncGradient() }
+                function onDarkChanged() { hudFace.syncGradient() }
+            }
 
             readonly property LinearGradient hudGrad: LinearGradient {
                 x1: 0

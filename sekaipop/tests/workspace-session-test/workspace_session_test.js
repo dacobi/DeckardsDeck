@@ -272,6 +272,45 @@ exit 0
         && seqLines[2] === "BEGIN:" + second && seqLines[3] === "END:" + second
         && first !== second,
         "concurrent auto-restores are strictly serialized without interleaving: " + JSON.stringify(seqLines));
+
+    // 8h. Spawned background GUI children must NOT inherit FD 9 or hold the flock after hyprflow exits
+    const lockFile2 = path.join(tmp, "restore-fd-leak.lock");
+    const childPidFile = path.join(tmp, "spawned-app.pid");
+    const spawningHyprflow = path.join(tmp, "mock-hyprflow-spawner");
+    fs.writeFileSync(spawningHyprflow, `#!/usr/bin/env bash
+if [ "$2" = "--help" ]; then
+    echo "Usage: hyprflow $1 [--workspace <MONITOR:ID>]"
+    exit 0
+fi
+if [ "$1" = "restore" ]; then
+    sleep 10 </dev/null >/dev/null 2>&1 &
+    echo $! > "${childPidFile}"
+fi
+exit 0
+`, { mode: 0o755 });
+
+    const env4 = Object.assign({}, process.env, {
+        HYPRFLOW_BIN: spawningHyprflow,
+        HYPRFLOW_SESSIONS_DIR: sessionsDir,
+        HYPRCTL_BIN: mockHyprctl,
+        NOTIFY_BIN: mockNotify,
+        SEKAIPOP_RESTORE_LOCK: lockFile2
+    });
+    const rFirst = spawnSync("bash", [script, "restore-workspace", "--label", "WS 1 (DP-3)", "DP-3:11:1"], {
+        env: env4, encoding: "utf8", timeout: 3000
+    });
+    ok(rFirst.status === 0, "first restore with detached child app exits 0");
+    const t0 = Date.now();
+    const rSecond = spawnSync("bash", [script, "restore-workspace", "--label", "WS 1 (DP-2)", "DP-2:1:1"], {
+        env: env4, encoding: "utf8", timeout: 3000
+    });
+    const elapsed = Date.now() - t0;
+    try {
+        const pid = parseInt(fs.readFileSync(childPidFile, "utf8").trim(), 10);
+        if (Number.isFinite(pid) && pid > 0) process.kill(pid, "SIGTERM");
+    } catch (_) {}
+    ok(rSecond.status === 0 && elapsed < 2000,
+        "second restore does not block on detached child process (elapsed=" + elapsed + "ms)");
 } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
 }

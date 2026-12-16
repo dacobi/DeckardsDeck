@@ -44,7 +44,14 @@ acquire_restore_lock() {
     command -v flock >/dev/null 2>&1 || return 0
     mkdir -p "$(dirname "$RESTORE_LOCK_FILE")" >/dev/null 2>&1 || true
     exec 9>"$RESTORE_LOCK_FILE" || return 0
-    flock 9 || true
+    trap 'flock -u 9 2>/dev/null || true; exec 9>&- 2>/dev/null || true' EXIT
+    flock -w 60 9 || true
+}
+
+# Close FD 9 before spawning hyprflow so detached GUI apps (kgx, chrome, herdr, etc.)
+# never inherit the flock file descriptor and hold the restore lock indefinitely.
+run_hyprflow() {
+    "$HYPRFLOW" "$@" 9>&-
 }
 
 seen_has() {
@@ -110,7 +117,7 @@ esac
 notify() {
     local icon=$1 title=$2 body=${3:-}
     if command -v "$NOTIFY" >/dev/null 2>&1; then
-        "$NOTIFY" -a "Deckard's Deck" -r 94831 -t 2800 -i "$icon" "$title" "$body" >/dev/null 2>&1 || true
+        "$NOTIFY" -a "Deckard's Deck" -r 94831 -t 2800 -i "$icon" "$title" "$body" >/dev/null 2>&1 9>&- || true
     fi
 }
 
@@ -271,7 +278,7 @@ case "$ACTION" in
             phys="${WS_PHYS[$i]}"
             logical="${WS_LOGICAL[$i]}"
             sname="ws-${mon}-${logical}"
-            if out=$("$HYPRFLOW" restore -w "${mon}:${phys}" "$sname" 2>&1); then
+            if out=$(run_hyprflow restore -w "${mon}:${phys}" "$sname" 2>&1); then
                 restored+=("$sname")
             else
                 case "$out" in
@@ -331,7 +338,7 @@ case "$ACTION" in
             phys="${WS_PHYS[$i]}"
             logical="${WS_LOGICAL[$i]}"
             sname="ws-${mon}-${logical}"
-            if out=$("$HYPRFLOW" restore -w "${mon}:${phys}" "$sname" 2>&1); then
+            if out=$(run_hyprflow restore -w "${mon}:${phys}" "$sname" 2>&1); then
                 restored+=("$sname")
             else
                 failed=$((failed + 1))
@@ -368,7 +375,7 @@ case "$ACTION" in
     restore-session)
         name="${1:-latest}"
         acquire_restore_lock
-        if out=$("$HYPRFLOW" restore "$name" 2>&1); then
+        if out=$(run_hyprflow restore "$name" 2>&1); then
             notify "material:settings_backup_restore" "Full session restored" "Restored session '$name'"
             exit 0
         fi
