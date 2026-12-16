@@ -24,7 +24,7 @@ Singleton {
     readonly property var paths: [
         "general.gaps_in", "general.gaps_out", "general.border_size", "general.layout",
         "general.resize_on_border", "general.allow_tearing", "animation.workspaces",
-        "decoration.rounding", "decoration.active_opacity", "decoration.inactive_opacity",
+        "decoration.rounding", "decoration.rounding_power", "decoration.active_opacity", "decoration.inactive_opacity",
         "decoration.blur.enabled", "decoration.blur.size", "decoration.blur.passes",
         "decoration.shadow.enabled", "decoration.dim_inactive",
         "animations.enabled",
@@ -76,6 +76,17 @@ Singleton {
     function str(path, fallback) {
         const v = root.values[path]
         return v === undefined ? (fallback || "") : v
+    }
+
+    // "cut" when rounding_power <= 1.25 (Hyprland 1.0 = exact 45° chamfer cut),
+    // otherwise "round" (default 2.5 in hypr/hyprland/general.lua).
+    readonly property string windowCornerStyle: root.num("decoration.rounding_power", 2.5) <= 1.25 ? "cut" : "round"
+
+    function setWindowCornerStyle(style) {
+        const cut = style === "cut"
+        root.set("decoration.rounding_power", "float", cut ? "1.0" : "2.5")
+        if (root.num("decoration.rounding", 0) <= 0)
+            root.set("decoration.rounding", "int", cut ? 16 : 22)
     }
 
     // ===== reading =====

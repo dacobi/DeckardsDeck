@@ -113,10 +113,12 @@ PanelWindow {
     property int reservedRev: 0
     property int reservedFollowUp: 0
     readonly property string layoutWatchKey: String(PinnedAppsService.dockPinned)
+        + "|" + String(SettingsService.flag("dock.visible"))
+        + "|" + String(SettingsService.flag("dock.perMonitor"))
+        + "|" + String(SettingsService.get("dock.screen") || "")
         + "|" + String(SettingsService.get("dock.position") || "")
         + "|" + String(SettingsService.get("dock.iconSize") || "")
         + "|" + String(SettingsService.get("dock.style") || "")
-        + "|" + String(SettingsService.flag("dock.everyMonitor"))
         + "|" + String(SettingsService.flag("bar.visible"))
         + "|" + String(BarPositionService.position)
         + "|" + String(BarPositionService.reserved)

@@ -204,7 +204,7 @@ SettingsPage {
         SettingSlider {
             width: page.halfWidth
             icon: "rounded_corner"
-            label: "Corner rounding"
+            label: HyprlandSettings.windowCornerStyle === "cut" ? "Corner cut size" : "Corner rounding"
             from: 0
             to: 40
             step: 1
@@ -213,6 +213,17 @@ SettingsPage {
             specialText: "Square"
             value: HyprlandSettings.num("decoration.rounding")
             onMoved: v => page.setInt("decoration.rounding", v)
+        }
+
+        SettingChoice {
+            label: "Window corners"
+            sublabel: "Smooth rounded corners or 45° cyberpunk cut corners"
+            current: HyprlandSettings.windowCornerStyle
+            options: [
+                { id: "round", label: "Round", icon: "rounded_corner" },
+                { id: "cut", label: "Cyberpunk cut", icon: "hexagon" }
+            ]
+            onPicked: id => HyprlandSettings.setWindowCornerStyle(id)
         }
     }
 

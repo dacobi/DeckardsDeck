@@ -35,6 +35,18 @@ SettingsPage {
         }
 
         SettingChoice {
+            visible: !NiriWorkspaces.running
+            label: "Window corners"
+            sublabel: "Smooth rounded corners or 45° cyberpunk cut corners"
+            current: HyprlandSettings.windowCornerStyle
+            options: [
+                { id: "round", label: "Round", icon: "rounded_corner" },
+                { id: "cut", label: "Cyberpunk cut", icon: "hexagon" }
+            ]
+            onPicked: id => HyprlandSettings.setWindowCornerStyle(id)
+        }
+
+        SettingChoice {
             label: "Mode"
             sublabel: "Light, dark, or near-black"
             current: ThemeService.mode
