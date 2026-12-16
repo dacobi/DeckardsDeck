@@ -256,7 +256,7 @@ PanelWindow {
         const val = next === true
         if (clipWin.collapsed === val)
             return
-        ClipService.updateScreen(clipWin.screenName, { collapsed: val }, false)
+        Qt.callLater(() => ClipService.updateScreen(clipWin.screenName, { collapsed: val }, false))
     }
 
     NumberAnimation {

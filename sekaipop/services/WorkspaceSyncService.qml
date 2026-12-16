@@ -150,8 +150,14 @@ Singleton {
             return
         if (noWarp === true) {
             if (root.usingLua) {
-                const body = luaStmts.join("; ")
-                Hyprland.dispatch("local _nw = hl.get_config(\"cursor:no_warps\"); hl.config({ cursor = { no_warps = true } }); " + body + "; hl.config({ cursor = { no_warps = _nw } })")
+                const calls = []
+                for (let i = 0; i < luaStmts.length; i++)
+                    calls.push("pcall(hl.dispatch, " + luaStmts[i] + ")")
+                const script = "local _nw = hl.get_config(\"cursor:no_warps\"); "
+                    + "hl.config({ cursor = { no_warps = true } }); "
+                    + calls.join("; ") + "; "
+                    + "hl.config({ cursor = { no_warps = _nw } })"
+                Quickshell.execDetached(["hyprctl", "eval", script])
             } else {
                 const parts = ["keyword cursor:no_warps true"]
                 for (let i = 0; i < classicCmds.length; i++)
