@@ -19,6 +19,11 @@ var POST_SUBTITLE_HOLD_MS = 1500;
 var EXIT_RING_MS = 2200;
 var EXIT_FLAME_SCALE = 2.35;
 
+var PAGE2_FHD_W = 1920;
+var PAGE2_FHD_H = 1080;
+var PAGE2_BOOT_DELAY_MS = 1500;
+var PAGE2_WALLPAPER_FADE_MS = 350;
+
 var FAST_DIGRAPHS = {
     "DE": true, "EC": true, "CK": true, "KA": true, "AR": true, "RD": true, "DS": true,
     "WE": true, "EL": true, "CO": true, "OM": true, "ME": true, "TO": true, "YO": true,
@@ -173,4 +178,38 @@ function maxRadiusFor(screenW, screenH, cx, cy, extraPad) {
     var dx = Math.max(x, w - x);
     var dy = Math.max(y, h - y);
     return Math.ceil(Math.sqrt(dx * dx + dy * dy) + (extraPad || 0));
+}
+
+// Page 2 centered cyberpunk display bezel geometry housing a pixel-exact
+// 1920x1080 FullHD interior viewport (`scale === 1.0` whenever the host monitor
+// fits outerW x outerH + breathing margin; uniformly scaled down ONLY on smaller
+// monitors so internal 1920x1080 coordinates remain invariant).
+function bezelLayout(screenW, screenH, bezelSide, bezelTop, bezelBottom) {
+    var w = (screenW > 0 && isFinite(screenW)) ? screenW : 2560;
+    var h = (screenH > 0 && isFinite(screenH)) ? screenH : 1440;
+    var side = (bezelSide >= 0 && isFinite(bezelSide)) ? bezelSide : 26;
+    var top = (bezelTop >= 0 && isFinite(bezelTop)) ? bezelTop : 26;
+    var bottom = (bezelBottom >= 0 && isFinite(bezelBottom)) ? bezelBottom : 42;
+
+    var outerW = PAGE2_FHD_W + 2 * side;
+    var outerH = PAGE2_FHD_H + top + bottom;
+    var pad = 24;
+
+    var scale = 1.0;
+    if (w < outerW + pad || h < outerH + pad) {
+        var availW = Math.max(160, w - pad);
+        var availH = Math.max(90, h - pad);
+        scale = Math.min(availW / outerW, availH / outerH);
+    }
+
+    return {
+        innerWidth: PAGE2_FHD_W,
+        innerHeight: PAGE2_FHD_H,
+        outerWidth: outerW,
+        outerHeight: outerH,
+        bezelSide: side,
+        bezelTop: top,
+        bezelBottom: bottom,
+        scale: scale
+    };
 }

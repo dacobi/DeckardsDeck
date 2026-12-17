@@ -63,11 +63,13 @@ Item {
     readonly property real uiScale: Math.max(0.75, root.height / 1080)
     readonly property bool isPageOneActive: root.showContent
         ? (root.index === 0 || root.incineratingPageOne)
-        : (root.externalIndex === 0)
-    // Hide base slides/chrome only while genuinely on Page 1; during Page 1 -> Page 2
-    // incineration (`index === 1 && incineratingPageOne`), Page 2 renders live underneath
-    // so the expanding fire circle reveals it directly!
-    readonly property bool hideBaseSlide: root.showContent ? (root.index === 0) : (root.externalIndex === 0)
+        : (root.externalIndex <= 1)
+    readonly property bool isPageTwoActive: root.showContent && root.index === 1
+    // Hide legacy base slides/chrome on redesigned Pages 1 & 2 (index 0 and 1);
+    // Pages 3-5 continue using the base slide layer seamlessly.
+    readonly property bool hideBaseSlide: root.showContent
+        ? (root.index === 0 || root.index === 1)
+        : (root.externalIndex <= 1)
 
     // ---- the page's own sizes ----
     readonly property real u: WM.unitFor(root.width, root.height)
@@ -114,7 +116,7 @@ Item {
                                  || openRingAnim.running || incinerateRingAnim.running
     // The hero moves a little for as long as nothing else does; a slide with
     // nothing that moves (the picture, the credits) lets the screen go still.
-    readonly property bool idleWanted: root.showContent && !root.closing && !root.isPageOneActive && root.heroIn >= 1
+    readonly property bool idleWanted: root.showContent && !root.closing && !root.hideBaseSlide && root.heroIn >= 1
                                        && (root.slide.kind === "logo" || root.slide.kind === "glyph" || root.slide.kind === "units")
 
     readonly property var keys: ({
@@ -129,15 +131,17 @@ Item {
             return;
         pageOne.stopTypingAndAudio();
         root.incineratingPageOne = true;
-        // Prepare Page 2 live underneath the incinerating Page 1 layer so the
-        // expanding fire portal reveals Page 2 cleanly with zero blank gap.
+        // Prepare Page 2 (WelcomePageTwo: black + charcoal ghost + dark FullHD
+        // cyberpunk display bezel) live underneath the incinerating Page 1 layer
+        // so the expanding fire portal reveals it cleanly with zero blank gap.
         root.leaving = false;
+        pageTwo.stopAll();
         root.index = 1;
         root.pageIn = 1;
-        root.chromeIn = 1;
-        root.ghostIn = WS.SLIDES[1].ghost ? 1 : 0;
-        root.heroIn = 1;
-        root.textIn = 1;
+        root.chromeIn = 0;
+        root.ghostIn = 0;
+        root.heroIn = 0;
+        root.textIn = 0;
 
         root.ringMode = 2;
         root.ringHasSource = 1.0;
@@ -172,6 +176,7 @@ Item {
             return;
         // Going back to Page 1 from Page 2 restarts Page 1's theatrical sequence cleanly.
         if (s.index === 0) {
+            pageTwo.stopAll();
             root.leaving = false;
             root.index = 0;
             root.heroIn = 0;
@@ -179,6 +184,23 @@ Item {
             root.chromeIn = 0;
             pageOne.startSequence();
             return;
+        }
+        // Navigating directly to Page 2 (e.g. Back from Page 3) starts Page 2 cleanly.
+        if (s.index === 1) {
+            root.leaving = false;
+            root.index = 1;
+            root.heroIn = 0;
+            root.textIn = 0;
+            root.chromeIn = 0;
+            pageTwo.startSequence();
+            return;
+        }
+        // Leaving Page 2 forward to Page 3 stops video/audio immediately and brings HUD chrome in.
+        if (root.index === 1) {
+            pageTwo.stopAll();
+            root.leaveMs = 120;
+            root.leaveLinear = false;
+            root.chromeIn = 1;
         }
         root.pending = s.index;
         const from = root.slide;
@@ -216,7 +238,8 @@ Item {
         openRingAnim.stop();
         incinerateRingAnim.stop();
         pageOne.stopAll();
-        if (root.isPageOneActive) {
+        pageTwo.stopAll();
+        if (root.isPageOneActive || root.isPageTwoActive) {
             root.ringMode = 0;
             root.incineratingPageOne = false;
             root.leaveMs = 180;
@@ -327,6 +350,8 @@ Item {
                 root.ringMode = 0;
                 root.incineratingPageOne = false;
                 pageOne.stopAll();
+                if (root.showContent && root.index === 1 && !root.closing)
+                    pageTwo.startSequence();
             }
         }
     }
@@ -636,6 +661,16 @@ Item {
         together: root.leaving
         ink: root.ink
         align: isCredits ? Text.AlignLeft : Text.AlignHCenter
+    }
+
+    // ================= Page 2 Cyberpunk Display Layer =================
+    WelcomePageTwo {
+        id: pageTwo
+        anchors.fill: parent
+        z: 15
+        visible: root.isPageTwoActive
+        opacity: root.pageIn
+        showContent: root.showContent
     }
 
     // ================= Page 1 Cinematic Layer & Fire-Ring Transitions =================

@@ -1,0 +1,375 @@
+import QtQuick
+import QtQuick.Shapes
+import QtMultimedia
+import qs.modules.common
+import "../../common/functions/WelcomeTypewriter.js" as WT
+
+// Page 2 of the Deckard's Deck Welcome Tour:
+//   - Continues Page 1's pure black + semi-transparent charcoal DECKARDS DECK
+//     ghost background (zero reliance on active desktop color scheme).
+//   - Displays a centered cyberpunk monitor bezel whose inner viewport is
+//     precisely 1920x1080 (FullHD at 1:1 on >1080p monitors; uniformly scaled
+//     only if the host screen is smaller so internal 1080p layout stays exact).
+//   - After 1.5s on the powered-off dark screen, plays tyrell-boot-sequence.mp4
+//     with its stereo audio track.
+//   - Just as the video finishes, smoothly fills the FullHD display with the
+//     default Blade Runner wallpaper (`default-wallpaper.png`), ready for
+//     upcoming virtual desktop tour overlays inside `desktopOverlayLayer`.
+//
+// Knows nothing about Quickshell or qs.services (stays standalone-testable).
+Item {
+    id: root
+
+    property bool showContent: true
+
+    readonly property int bezelSide: 28
+    readonly property int bezelTop: 26
+    readonly property int bezelBottom: 44
+    readonly property var layout: WT.bezelLayout(
+        root.width, root.height,
+        root.bezelSide, root.bezelTop, root.bezelBottom
+    )
+
+    // 0 = idle/dark, 1 = standby (1.5s countdown), 2 = booting video, 3 = wallpaper online
+    property int phase: 0
+    property bool wallpaperShown: false
+
+    readonly property color ledColor: {
+        if (root.phase === 3) return "#2dd4bf"; // steady mint-cyan online
+        if (root.phase === 2) return "#22d3ee"; // active cyan boot
+        return "#d97706";                       // dim amber standby
+    }
+    readonly property string statusText: {
+        if (root.phase === 3) return "ONLINE // 1920x1080 // 60HZ";
+        if (root.phase === 2) return "BOOTING // TYRELL OS";
+        return "STANDBY // SIGNAL LOCK";
+    }
+
+    function startSequence() {
+        stopAll();
+        if (!root.showContent)
+            return;
+        root.wallpaperShown = false;
+        root.phase = 1;
+        bootDelayTimer.restart();
+    }
+
+    function beginVideoPlayback() {
+        if (!root.showContent || root.phase !== 1)
+            return;
+        root.phase = 2;
+        bootPlayer.position = 0;
+        bootPlayer.play();
+    }
+
+    function revealWallpaper() {
+        if (root.wallpaperShown)
+            return;
+        root.wallpaperShown = true;
+        root.phase = 3;
+    }
+
+    function stopAll() {
+        bootDelayTimer.stop();
+        if (bootPlayer.playbackState !== MediaPlayer.StoppedState) {
+            bootPlayer.stop();
+        }
+        bootPlayer.position = 0;
+        root.wallpaperShown = false;
+        root.phase = 0;
+    }
+
+    Component.onDestruction: stopAll()
+
+    Timer {
+        id: bootDelayTimer
+        interval: WT.PAGE2_BOOT_DELAY_MS
+        repeat: false
+        onTriggered: root.beginVideoPlayback()
+    }
+
+    AudioOutput {
+        id: bootAudio
+        volume: 0.85
+        muted: !root.showContent || root.phase === 0
+    }
+
+    MediaPlayer {
+        id: bootPlayer
+        source: root.showContent ? Qt.resolvedUrl(Directories.asset("video/tyrell-boot-sequence.mp4")) : ""
+        audioOutput: bootAudio
+        videoOutput: bootVideo
+
+        onPositionChanged: {
+            if (root.phase === 2 && duration > 0 && position >= duration - 180 && !root.wallpaperShown) {
+                root.revealWallpaper();
+            }
+        }
+
+        onMediaStatusChanged: {
+            if (root.phase === 2 && mediaStatus === MediaPlayer.EndOfMedia) {
+                root.revealWallpaper();
+            }
+        }
+
+        onErrorOccurred: (error, errorString) => {
+            if (root.phase === 2)
+                root.revealWallpaper();
+        }
+    }
+
+    // ---- Layer 0: Pure Black Background + Semi-Transparent Charcoal Ghost (matches Page 1) ----
+    Rectangle {
+        anchors.fill: parent
+        color: "#000000"
+    }
+
+    WelcomeGhost {
+        anchors.fill: parent
+        page: "#000000"
+        rim: Qt.rgba(0.24, 0.24, 0.27, 0.34)
+        inside: Qt.rgba(0.14, 0.14, 0.16, 0.22)
+        shown: 1
+    }
+
+    // ---- Layer 1: Centered Cyberpunk Display Bezel (exact 1920x1080 interior) ----
+    Item {
+        id: displayRig
+
+        visible: root.showContent
+        anchors.centerIn: parent
+        width: root.layout.outerWidth
+        height: root.layout.outerHeight
+        scale: root.layout.scale
+        transformOrigin: Item.Center
+
+        readonly property real cutBig: 24
+        readonly property real cutSmall: 8
+
+        // Soft ambient obsidian shadow + subtle cyan/magenta rim bleed behind bezel
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -14
+            color: Qt.rgba(0, 0, 0, 0.58)
+            radius: 4
+        }
+
+        // Main chamfered cyberpunk chassis shell (asymmetric cut corners: TR & BL 24px, TL & BR 8px)
+        Shape {
+            id: chassisShape
+            anchors.fill: parent
+            preferredRendererType: Shape.CurveRenderer
+            antialiasing: true
+
+            ShapePath {
+                strokeWidth: 2
+                strokeColor: "#22d3ee"
+                fillGradient: LinearGradient {
+                    x1: 0; y1: 0
+                    x2: displayRig.width; y2: displayRig.height
+                    GradientStop { position: 0.0; color: "#111621" }
+                    GradientStop { position: 0.45; color: "#0b0f17" }
+                    GradientStop { position: 1.0; color: "#080b12" }
+                }
+
+                startX: displayRig.cutSmall
+                startY: 0
+                PathLine { x: displayRig.width - displayRig.cutBig; y: 0 }
+                PathLine { x: displayRig.width; y: displayRig.cutBig }
+                PathLine { x: displayRig.width; y: displayRig.height - displayRig.cutSmall }
+                PathLine { x: displayRig.width - displayRig.cutSmall; y: displayRig.height }
+                PathLine { x: displayRig.cutBig; y: displayRig.height }
+                PathLine { x: 0; y: displayRig.height - displayRig.cutBig }
+                PathLine { x: 0; y: displayRig.cutSmall }
+                PathLine { x: displayRig.cutSmall; y: 0 }
+            }
+        }
+
+        // Top glowing cyan telemetry bar
+        Rectangle {
+            x: displayRig.cutSmall + 26
+            y: 7
+            width: 240
+            height: 3
+            color: "#22d3ee"
+            opacity: 0.85
+        }
+
+        // Top-right dark magenta trim segment
+        Rectangle {
+            x: displayRig.width - displayRig.cutBig - 170
+            y: 7
+            width: 148
+            height: 3
+            color: "#c0268a"
+            opacity: 0.88
+        }
+
+        // Left & right industrial side cooling-vent slits
+        Column {
+            x: 9
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: -8
+            spacing: 7
+            Repeater {
+                model: 10
+                Rectangle {
+                    width: 8
+                    height: 2
+                    color: Qt.rgba(0.13, 0.83, 0.93, 0.35)
+                }
+            }
+        }
+
+        Column {
+            x: displayRig.width - 17
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: -8
+            spacing: 7
+            Repeater {
+                model: 10
+                Rectangle {
+                    width: 8
+                    height: 2
+                    color: Qt.rgba(0.75, 0.15, 0.54, 0.42)
+                }
+            }
+        }
+
+        // Recessed inner bezel trough around the exact 1920x1080 FullHD display
+        Rectangle {
+            x: root.bezelSide - 3
+            y: root.bezelTop - 3
+            width: WT.PAGE2_FHD_W + 6
+            height: WT.PAGE2_FHD_H + 6
+            color: "#020306"
+            border.width: 1.5
+            border.color: Qt.rgba(0.13, 0.83, 0.93, 0.42)
+        }
+
+        // Tactical corner L-brackets framing the FullHD screen opening
+        // Top-Left
+        Rectangle { x: root.bezelSide - 7; y: root.bezelTop - 7; width: 18; height: 2; color: "#22d3ee" }
+        Rectangle { x: root.bezelSide - 7; y: root.bezelTop - 7; width: 2; height: 18; color: "#22d3ee" }
+        // Top-Right
+        Rectangle { x: root.bezelSide + WT.PAGE2_FHD_W - 11; y: root.bezelTop - 7; width: 18; height: 2; color: "#c0268a" }
+        Rectangle { x: root.bezelSide + WT.PAGE2_FHD_W + 5; y: root.bezelTop - 7; width: 2; height: 18; color: "#c0268a" }
+        // Bottom-Left
+        Rectangle { x: root.bezelSide - 7; y: root.bezelTop + WT.PAGE2_FHD_H + 5; width: 18; height: 2; color: "#c0268a" }
+        Rectangle { x: root.bezelSide - 7; y: root.bezelTop + WT.PAGE2_FHD_H - 11; width: 2; height: 18; color: "#c0268a" }
+        // Bottom-Right
+        Rectangle { x: root.bezelSide + WT.PAGE2_FHD_W - 11; y: root.bezelTop + WT.PAGE2_FHD_H + 5; width: 18; height: 2; color: "#22d3ee" }
+        Rectangle { x: root.bezelSide + WT.PAGE2_FHD_W + 5; y: root.bezelTop + WT.PAGE2_FHD_H - 11; width: 2; height: 18; color: "#22d3ee" }
+
+        // ---- Pixel-Exact 1920x1080 FullHD Interior Viewport ----
+        Item {
+            id: displayViewport
+
+            x: root.bezelSide
+            y: root.bezelTop
+            width: WT.PAGE2_FHD_W
+            height: WT.PAGE2_FHD_H
+            clip: true
+
+            // Powered-off OLED/CRT dark screen during 1.5s standby
+            Rectangle {
+                anchors.fill: parent
+                color: "#020306"
+            }
+
+            // Tyrell OS boot sequence (1920x1080@60fps)
+            VideoOutput {
+                id: bootVideo
+                anchors.fill: parent
+                fillMode: VideoOutput.PreserveAspectFit
+                opacity: root.phase >= 2 ? 1.0 : 0.0
+                Behavior on opacity {
+                    NumberAnimation { duration: 120; easing.type: Easing.OutQuad }
+                }
+            }
+
+            // Default Blade Runner wallpaper fading in cleanly just as the boot video ends
+            Image {
+                id: defaultWallpaperImg
+                anchors.fill: parent
+                source: Qt.resolvedUrl(Directories.asset("images/default-wallpaper.png"))
+                fillMode: Image.PreserveAspectCrop
+                smooth: true
+                mipmap: true
+                asynchronous: false
+                opacity: root.wallpaperShown ? 1.0 : 0.0
+                Behavior on opacity {
+                    NumberAnimation { duration: WT.PAGE2_WALLPAPER_FADE_MS; easing.type: Easing.OutCubic }
+                }
+            }
+
+            // Dedicated exact 1920x1080 overlay container reserved for upcoming
+            // simulated desktop tour features (Bar, Dock, Clip, windows, etc.).
+            Item {
+                id: desktopOverlayLayer
+                anchors.fill: parent
+            }
+        }
+
+        // ---- Lower Bezel Chin Telemetry Stencil & Status LED ----
+        Item {
+            id: bezelChin
+            x: root.bezelSide
+            y: root.bezelTop + WT.PAGE2_FHD_H + 6
+            width: WT.PAGE2_FHD_W
+            height: root.bezelBottom - 10
+
+            Text {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                text: "TYRELL CORP // VK-1080P DISPLAY UNIT"
+                color: Qt.rgba(0.68, 0.78, 0.86, 0.72)
+                font.family: Theme.monoFontFamily
+                font.pixelSize: 12
+                font.weight: Font.Bold
+                font.letterSpacing: 1.4
+            }
+
+            // Center dual-tone cyberpunk trim divider
+            Row {
+                anchors.centerIn: parent
+                spacing: 6
+                Rectangle { width: 84; height: 2; color: "#c0268a"; opacity: 0.78 }
+                Rectangle { width: 12; height: 2; color: "#e2e8f0"; opacity: 0.55 }
+                Rectangle { width: 84; height: 2; color: "#22d3ee"; opacity: 0.78 }
+            }
+
+            Row {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 10
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.statusText
+                    color: root.ledColor
+                    font.family: Theme.monoFontFamily
+                    font.pixelSize: 12
+                    font.weight: Font.Bold
+                    font.letterSpacing: 1.2
+                }
+
+                Rectangle {
+                    id: statusLed
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 8
+                    height: 8
+                    radius: 4
+                    color: root.ledColor
+
+                    SequentialAnimation on opacity {
+                        running: root.showContent && root.visible && (root.phase === 1 || root.phase === 2)
+                        loops: Animation.Infinite
+                        NumberAnimation { from: 0.35; to: 1.0; duration: 480; easing.type: Easing.InOutSine }
+                        NumberAnimation { from: 1.0; to: 0.35; duration: 480; easing.type: Easing.InOutSine }
+                    }
+                }
+            }
+        }
+    }
+}

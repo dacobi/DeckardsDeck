@@ -15,7 +15,7 @@ const M = load("modules/common/functions/WelcomeMath.js",
     "unitFor, clamp01, stagger, easeOutBack, easeOutCubic, splitLines, wordCount, firstWordOf, pageLabel, step, keyDirection, wobble, hintFor, DESIGN_W, DESIGN_H, spring, captionMs, subStepMs, wordProgress, CAPTION, LOGO_RUN_MS, LOGO_LEAVE_MS, seg, springEx, BURST, burstOf, burstSpring, LETTER_REST, letterProgress, letterRest, squash, POP_ZETA, POP_OMEGA, POP_SECONDS, popSpring, layerRun, STROKE_AT, STROKE_MS, HALFTONE_AT, HALFTONE_MS, DECOR_AT, DECOR_GAP, DECOR_MS, SQUIGGLE_AT, SQUIGGLE_MS, WARP_AT, WARP_MS, SWEEP_AT, SWEEP_MS, IGNITION_MS, strokeRun, halftoneRun, decorRun, squiggleRun, ignitionRun, FX_WAVE_AT, FX_WAVE_MS, FX_DOTS_AT, FX_DOTS_MS, FX_MATTE_AT, FX_MATTE_MS, FX_SHINE_AT, FX_SHINE_MS, fxWaveRun, fxDotsRun, fxMatteRun, fxShineRun, warpRun, warpAmount, warpPhase, sweepRun, sweepPos, leaveStart, LEAVE_LETTER_MS, LEAVE_KANA_MS, leaveProgress, easeInBack, collapse, leaveDecor, leaveStroke, leaveFlash")
 const S = load("modules/common/functions/WelcomeSlides.js", "SLIDES, heroMs, HERO_MS, LEAVE_MS, leaveMs, subOf, heroCenter, heroPose, HERO_POSE")
 const WT = load("modules/common/functions/WelcomeTypewriter.js",
-    "LETTER_ASPECT, TITLE_TEXT, SUBTITLE_TEXT, OPEN_RING_MS, TITLE_START_DELAY_MS, TITLE_BASE_MS, SUBTITLE_BASE_MS, SUBTITLE_LEAD_MS, POST_SUBTITLE_HOLD_MS, EXIT_RING_MS, EXIT_FLAME_SCALE, letterGeometry, buildSchedule, totalDurationMs, maxRadiusFor")
+    "LETTER_ASPECT, TITLE_TEXT, SUBTITLE_TEXT, OPEN_RING_MS, TITLE_START_DELAY_MS, TITLE_BASE_MS, SUBTITLE_BASE_MS, SUBTITLE_LEAD_MS, POST_SUBTITLE_HOLD_MS, EXIT_RING_MS, EXIT_FLAME_SCALE, PAGE2_FHD_W, PAGE2_FHD_H, PAGE2_BOOT_DELAY_MS, PAGE2_WALLPAPER_FADE_MS, letterGeometry, buildSchedule, totalDurationMs, maxRadiusFor, bezelLayout")
 
 let fails = 0
 function ok(c, m) { if (!c) { fails++; console.log("FAIL", m) } else console.log("ok  ", m) }
@@ -261,7 +261,7 @@ const read = rel => fs.readFileSync(path.join(top, rel), "utf8")
 const dir = path.join(top, "modules", "sekai", "welcome")
 const files = fs.readdirSync(dir).filter(f => f.endsWith(".qml"))
 const types = new Set(files.map(f => f.replace(".qml", "")))
-ok(files.length === 15, "the welcome folder has its 15 components (" + files.length + ")")
+ok(files.length === 16, "the welcome folder has its 16 components (" + files.length + ")")
 for (const f of files.concat(["../../../services/WelcomeService.qml"])) {
     const src = fs.readFileSync(path.join(dir, f), "utf8")
     // strings first (a "file://" would otherwise look like the start of a comment), then comments
@@ -412,6 +412,30 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
     ok(!/import Quickshell/.test(p1) && !/import qs\.services/.test(p1), "WelcomePageOne knows nothing about Quickshell or services")
     ok(/welcome-letter\.jpeg/.test(read("modules/sekai/welcome/WelcomePageOne.qml")) && /welcome_title_dilate\.frag\.qsb/.test(read("modules/sekai/welcome/WelcomePageOne.qml")) && /welcome_title_field\.frag\.qsb/.test(read("modules/sekai/welcome/WelcomePageOne.qml")) && /welcome_ember_rain\.frag\.qsb/.test(read("modules/sekai/welcome/WelcomePageOne.qml")) && /id: titleDilateSource/.test(p1) && /id: titleFieldSource/.test(p1) && /id: letterBaseSource/.test(p1) && /blending: false/.test(p1) && /SoundEffect/.test(p1), "WelcomePageOne wires unified letterBaseSource, morphological closing titleDilateSource + titleFieldSource, ember rain/coal shader, and SoundEffect pool")
     ok(/WelcomePageOne/.test(page) && /welcome_fire_ring\.frag\.qsb/.test(page) && /id: openRingAnim/.test(page) && /id: incinerateRingAnim/.test(page), "WelcomePage wires WelcomePageOne and both opening and Page 1->2 fire-ring transitions")
+}
+// ---- Page 2 complete redesign: FullHD cyberpunk display bezel, Tyrell boot video & default wallpaper ----
+{
+    ok(WT.PAGE2_FHD_W === 1920 && WT.PAGE2_FHD_H === 1080, "Page 2 interior display viewport is precisely FullHD (1920x1080)")
+    ok(WT.PAGE2_BOOT_DELAY_MS === 1500, "Page 2 waits 1.5s before starting boot video")
+
+    const bUltrawide = WT.bezelLayout(3440, 1440, 28, 26, 44)
+    ok(bUltrawide.scale === 1.0 && bUltrawide.innerWidth === 1920 && bUltrawide.innerHeight === 1080, "bezelLayout keeps exact 1:1 1920x1080 interior on 3440x1440 ultrawide")
+    const b4k = WT.bezelLayout(3840, 2160, 28, 26, 44)
+    ok(b4k.scale === 1.0 && b4k.outerWidth === 1920 + 56 && b4k.outerHeight === 1080 + 70, "bezelLayout keeps exact 1:1 1920x1080 interior on 4K")
+    const bSmall = WT.bezelLayout(1920, 1080, 28, 26, 44)
+    ok(bSmall.scale > 0.8 && bSmall.scale < 1.0 && bSmall.innerWidth === 1920 && bSmall.innerHeight === 1080 && bSmall.outerWidth * bSmall.scale <= 1920 - 20 && bSmall.outerHeight * bSmall.scale <= 1080 - 20, "bezelLayout uniformly scales down on 1080p monitors while keeping exact 1920x1080 inner coordinates")
+    const bPortrait = WT.bezelLayout(1440, 2560, 28, 26, 44)
+    ok(bPortrait.scale > 0.5 && bPortrait.scale < 0.8 && bPortrait.outerWidth * bPortrait.scale <= 1440 - 20, "bezelLayout fits cleanly on portrait monitors without clipping")
+
+    ok(fs.existsSync(path.join(top, "assets", "video", "tyrell-boot-sequence.mp4")), "tyrell-boot-sequence.mp4 is bundled in assets/video/")
+    ok(fs.existsSync(path.join(top, "assets", "images", "default-wallpaper.png")), "default-wallpaper.png exists in assets/images/")
+
+    const p2Raw = read("modules/sekai/welcome/WelcomePageTwo.qml")
+    const p2 = codeOf("modules/sekai/welcome/WelcomePageTwo.qml")
+    ok(!/import Quickshell/.test(p2) && !/import qs\.services/.test(p2), "WelcomePageTwo knows nothing about Quickshell or services")
+    ok(/import QtMultimedia/.test(p2) && /MediaPlayer/.test(p2) && /VideoOutput/.test(p2) && /AudioOutput/.test(p2), "WelcomePageTwo uses QtMultimedia MediaPlayer, VideoOutput, and AudioOutput")
+    ok(/tyrell-boot-sequence\.mp4/.test(p2Raw) && /default-wallpaper\.png/.test(p2Raw) && /id: desktopOverlayLayer/.test(p2), "WelcomePageTwo plays tyrell-boot-sequence.mp4, fills with default-wallpaper.png, and reserves desktopOverlayLayer")
+    ok(/WelcomePageTwo/.test(page) && /pageTwo\.startSequence\(\)/.test(page) && /pageTwo\.stopAll\(\)/.test(page), "WelcomePage mounts WelcomePageTwo and manages its startSequence/stopAll lifecycle")
 }
 // ---- welcome-state.sh, the real script, in a throwaway state folder ----
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "welcome-test-"))
