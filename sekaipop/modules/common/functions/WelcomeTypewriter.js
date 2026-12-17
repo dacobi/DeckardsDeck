@@ -12,7 +12,9 @@ var SUBTITLE_TEXT = "WELCOME TO YOUR BLADE/NOIR CYBERPUNK DESKTOP SHELL";
 
 var OPEN_RING_MS = 1250;
 var TITLE_START_DELAY_MS = 1000;
-var SUBTITLE_LEAD_MS = 220;
+var TITLE_BASE_MS = 180;
+var SUBTITLE_BASE_MS = 155;
+var SUBTITLE_LEAD_MS = 280;
 var POST_SUBTITLE_HOLD_MS = 1500;
 var EXIT_RING_MS = 2200;
 var EXIT_FLAME_SCALE = 2.35;
@@ -78,7 +80,7 @@ function buildSchedule(text, opts) {
         return [];
 
     var o = opts || {};
-    var baseMs = (o.baseMs > 0) ? o.baseMs : 112;
+    var baseMs = (o.baseMs > 0) ? o.baseMs : SUBTITLE_BASE_MS;
     var seed = (o.seed !== undefined && o.seed !== null) ? o.seed : 201911;
     var rng = makeRng(seed);
 
@@ -93,41 +95,41 @@ function buildSchedule(text, opts) {
 
         if (ch === "\n") {
             soundKind = "return";
-            delay = Math.round(290 + rng() * 85);
+            delay = Math.round(360 + rng() * 110);
         } else if (ch === " ") {
             soundKind = "space";
-            delay = Math.round(baseMs + 55 + rng() * 65);
+            delay = Math.round(baseMs + 70 + rng() * 85);
         } else {
-            // Core medium-speed human typing cadence with organic jitter
-            var jitter = (rng() - 0.48) * 68;
+            // Deliberate noir human typing cadence with organic jitter scaled to baseMs
+            var jitter = (rng() - 0.48) * (baseMs * 0.60);
             delay = baseMs + jitter;
 
             // Slightly faster roll on common adjacent digraphs
             var pair = (prev + ch).toUpperCase();
             if (FAST_DIGRAPHS[pair]) {
-                delay -= 18;
+                delay -= Math.round(baseMs * 0.16);
             }
 
             // Slight mechanical finger reset on doubled letters or punctuation/slashes
             if (ch === prev) {
-                delay += 42 + rng() * 26;
+                delay += 52 + rng() * 34;
             } else if (ch === "/" || ch === "-" || ch === "." || ch === ",") {
-                delay += 52 + rng() * 44;
+                delay += 65 + rng() * 55;
             } else if (prev === " " || prev === "\n") {
                 // Slight beat after starting a new word/line
-                delay += 28 + rng() * 34;
+                delay += 36 + rng() * 44;
             }
 
             // Occasional natural human micro-hesitation (~13% of characters)
             if (i > 1 && rng() < 0.13) {
-                delay += 85 + rng() * 75;
+                delay += 105 + rng() * 95;
             }
 
             // First character fires promptly after the lead pause
             if (i === 0) {
                 delay = (o.leadMs !== undefined) ? Math.max(0, Math.round(o.leadMs)) : 0;
             } else {
-                delay = Math.max(58, Math.round(delay));
+                delay = Math.max(Math.round(baseMs * 0.52), Math.round(delay));
             }
         }
 

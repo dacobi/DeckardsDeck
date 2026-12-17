@@ -123,7 +123,7 @@ Item {
     function beginTitleTyping() {
         root.phase = 2;
         const seed = (201911 + root.runCounter * 7919) >>> 0;
-        root.activeSchedule = WT.buildSchedule(WT.TITLE_TEXT, { baseMs: 118, leadMs: 0, seed: seed });
+        root.activeSchedule = WT.buildSchedule(WT.TITLE_TEXT, { baseMs: WT.TITLE_BASE_MS, leadMs: 0, seed: seed });
         root.scheduleCursor = 0;
         scheduleNextChar();
     }
@@ -137,7 +137,7 @@ Item {
         root.phase = 3;
         const seed = (492107 + root.runCounter * 6151) >>> 0;
         root.activeSchedule = WT.buildSchedule(WT.SUBTITLE_TEXT, {
-            baseMs: 102,
+            baseMs: WT.SUBTITLE_BASE_MS,
             leadMs: WT.SUBTITLE_LEAD_MS,
             seed: seed
         });
@@ -227,24 +227,24 @@ Item {
             easing.type: Easing.OutCubic
         }
         SequentialAnimation {
-            PauseAnimation { duration: 420 }
+            PauseAnimation { duration: 520 }
             NumberAnimation {
                 target: root
                 property: "accumProgress"
                 from: 0
                 to: 1
-                duration: 2800
+                duration: 3600
                 easing.type: Easing.InOutQuad
             }
         }
         SequentialAnimation {
-            PauseAnimation { duration: 950 }
+            PauseAnimation { duration: 1150 }
             NumberAnimation {
                 target: root
                 property: "igniteProgress"
                 from: 0
                 to: 1
-                duration: 4400
+                duration: 6200
                 easing.type: Easing.InOutSine
             }
         }

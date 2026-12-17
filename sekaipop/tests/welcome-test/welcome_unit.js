@@ -15,7 +15,7 @@ const M = load("modules/common/functions/WelcomeMath.js",
     "unitFor, clamp01, stagger, easeOutBack, easeOutCubic, splitLines, wordCount, firstWordOf, pageLabel, step, keyDirection, wobble, hintFor, DESIGN_W, DESIGN_H, spring, captionMs, subStepMs, wordProgress, CAPTION, LOGO_RUN_MS, LOGO_LEAVE_MS, seg, springEx, BURST, burstOf, burstSpring, LETTER_REST, letterProgress, letterRest, squash, POP_ZETA, POP_OMEGA, POP_SECONDS, popSpring, layerRun, STROKE_AT, STROKE_MS, HALFTONE_AT, HALFTONE_MS, DECOR_AT, DECOR_GAP, DECOR_MS, SQUIGGLE_AT, SQUIGGLE_MS, WARP_AT, WARP_MS, SWEEP_AT, SWEEP_MS, IGNITION_MS, strokeRun, halftoneRun, decorRun, squiggleRun, ignitionRun, FX_WAVE_AT, FX_WAVE_MS, FX_DOTS_AT, FX_DOTS_MS, FX_MATTE_AT, FX_MATTE_MS, FX_SHINE_AT, FX_SHINE_MS, fxWaveRun, fxDotsRun, fxMatteRun, fxShineRun, warpRun, warpAmount, warpPhase, sweepRun, sweepPos, leaveStart, LEAVE_LETTER_MS, LEAVE_KANA_MS, leaveProgress, easeInBack, collapse, leaveDecor, leaveStroke, leaveFlash")
 const S = load("modules/common/functions/WelcomeSlides.js", "SLIDES, heroMs, HERO_MS, LEAVE_MS, leaveMs, subOf, heroCenter, heroPose, HERO_POSE")
 const WT = load("modules/common/functions/WelcomeTypewriter.js",
-    "LETTER_ASPECT, TITLE_TEXT, SUBTITLE_TEXT, OPEN_RING_MS, TITLE_START_DELAY_MS, SUBTITLE_LEAD_MS, POST_SUBTITLE_HOLD_MS, EXIT_RING_MS, EXIT_FLAME_SCALE, letterGeometry, buildSchedule, totalDurationMs, maxRadiusFor")
+    "LETTER_ASPECT, TITLE_TEXT, SUBTITLE_TEXT, OPEN_RING_MS, TITLE_START_DELAY_MS, TITLE_BASE_MS, SUBTITLE_BASE_MS, SUBTITLE_LEAD_MS, POST_SUBTITLE_HOLD_MS, EXIT_RING_MS, EXIT_FLAME_SCALE, letterGeometry, buildSchedule, totalDurationMs, maxRadiusFor")
 
 let fails = 0
 function ok(c, m) { if (!c) { fails++; console.log("FAIL", m) } else console.log("ok  ", m) }
@@ -375,12 +375,12 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
     const gNarrow = WT.letterGeometry(500, 1600, 38)
     ok(gNarrow.width <= 500 - 2 * gNarrow.margin && Math.abs((gNarrow.width / gNarrow.height) - WT.LETTER_ASPECT) < 0.01, "letterGeometry clamps cleanly on narrow portrait screens")
 
-    const tSched = WT.buildSchedule(WT.TITLE_TEXT, { baseMs: 118, leadMs: 0, seed: 201911 })
+    const tSched = WT.buildSchedule(WT.TITLE_TEXT, { baseMs: WT.TITLE_BASE_MS, leadMs: 0, seed: 201911 })
     ok(tSched.length === WT.TITLE_TEXT.length, "title schedule has one entry per character")
     const retStep = tSched.find(s => s.ch === "\n")
-    ok(retStep && retStep.soundKind === "return" && retStep.delayMs >= 290, "newline uses carriage-return sound and pause")
+    ok(retStep && retStep.soundKind === "return" && retStep.delayMs >= 360, "newline uses carriage-return sound and pause")
     const keyDelays = tSched.filter(s => s.index > 0 && s.soundKind === "key").map(s => s.delayMs)
-    ok(new Set(keyDelays).size >= 4 && keyDelays.every(d => d >= 58 && d <= 360), "human typing cadence has natural jitter in medium speed range")
+    ok(new Set(keyDelays).size >= 4 && keyDelays.every(d => d >= 80 && d <= 480), "human typing cadence has natural jitter in deliberate noir range")
     let noDoubleVariant = true, prevV = -1
     for (const s of tSched) {
         if (s.soundKind === "key") {
@@ -390,9 +390,9 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
     }
     ok(noDoubleVariant, "consecutive keystrokes never repeat the exact same sound variant")
 
-    const sSched = WT.buildSchedule(WT.SUBTITLE_TEXT, { baseMs: 102, leadMs: 220, seed: 492107 })
+    const sSched = WT.buildSchedule(WT.SUBTITLE_TEXT, { baseMs: WT.SUBTITLE_BASE_MS, leadMs: WT.SUBTITLE_LEAD_MS, seed: 492107 })
     ok(sSched.length === WT.SUBTITLE_TEXT.length && sSched.filter(s => s.ch === " ").every(s => s.soundKind === "space"), "subtitle spaces map to mechanical spacebar sound")
-    ok(WT.totalDurationMs(sSched) > 4000 && WT.totalDurationMs(sSched) < 12000, "subtitle total typing time matches realistic medium human typing speed (" + WT.totalDurationMs(sSched) + " ms)")
+    ok(WT.totalDurationMs(sSched) > 7500 && WT.totalDurationMs(sSched) < 13000, "subtitle total typing time matches deliberate noir human typing speed (" + WT.totalDurationMs(sSched) + " ms)")
     ok(WT.maxRadiusFor(1920, 1080, 960, 540, 110) > Math.hypot(960, 540) + 100, "maxRadiusFor clears every screen corner plus flame tail")
 
     // Bundled assets & compiled Qt6 shaders
