@@ -46,6 +46,9 @@ Item {
     property int externalIndex: 0
     // Deterministic per-monitor seed for fire-ring & ember sparks.
     property real screenSeed: 1.73
+    // Monitor name and injected Defaults cyberpad component (from WelcomeScreen.qml).
+    property string screenName: ""
+    property Component defaultsOverlayComponent: null
 
     signal leaveRequested(bool skipped)
     signal exited()
@@ -167,6 +170,12 @@ Item {
             root.beginPageOneIncineration();
             return;
         }
+        // On Page 2 during the Tyrell boot video (before wallpaper), clicking or
+        // advancing skips cleanly to the default wallpaper so Defaults can open.
+        if (root.index === 1 && dir > 0 && !pageTwo.interactiveActive) {
+            pageTwo.skipToWallpaper();
+            return;
+        }
         const s = WM.step(root.index, root.count, dir);
         if (s.finish) {
             root.leaveRequested(false);
@@ -220,6 +229,11 @@ Item {
 
     focus: root.showContent
     Keys.onPressed: event => {
+        // Yield keyboard events to Page 2's Defaults cyberpad / confirm popup / Baseline terminal first.
+        if (root.isPageTwoActive && pageTwo.handleKey(event)) {
+            event.accepted = true;
+            return;
+        }
         const d = WM.keyDirection(event.key, root.keys);
         if (d === null)
             return;
@@ -440,12 +454,13 @@ Item {
         shown: root.ghostIn * root.pageIn
     }
 
-    // Anything that takes clicks sits above the layers, so a click anywhere
-    // moves on (the video has no buttons: the whole page is the control).
+    // Anything that takes clicks sits above non-interactive slides, yielding
+    // pointer events completely while Page 2's interactive Defaults / Terminal is active.
     MouseArea {
         anchors.fill: parent
         z: 40
-        enabled: root.showContent
+        enabled: root.showContent && !(root.isPageTwoActive && pageTwo.interactiveActive)
+        visible: enabled
         onClicked: root.go(1)
     }
 
@@ -671,6 +686,9 @@ Item {
         visible: root.isPageTwoActive
         opacity: root.pageIn
         showContent: root.showContent
+        screenName: root.screenName
+        defaultsOverlayComponent: root.defaultsOverlayComponent
+        onFinishRequested: root.leaveRequested(false)
     }
 
     // ================= Page 1 Cinematic Layer & Fire-Ring Transitions =================

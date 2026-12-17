@@ -15,7 +15,7 @@ const M = load("modules/common/functions/WelcomeMath.js",
     "unitFor, clamp01, stagger, easeOutBack, easeOutCubic, splitLines, wordCount, firstWordOf, pageLabel, step, keyDirection, wobble, hintFor, DESIGN_W, DESIGN_H, spring, captionMs, subStepMs, wordProgress, CAPTION, LOGO_RUN_MS, LOGO_LEAVE_MS, seg, springEx, BURST, burstOf, burstSpring, LETTER_REST, letterProgress, letterRest, squash, POP_ZETA, POP_OMEGA, POP_SECONDS, popSpring, layerRun, STROKE_AT, STROKE_MS, HALFTONE_AT, HALFTONE_MS, DECOR_AT, DECOR_GAP, DECOR_MS, SQUIGGLE_AT, SQUIGGLE_MS, WARP_AT, WARP_MS, SWEEP_AT, SWEEP_MS, IGNITION_MS, strokeRun, halftoneRun, decorRun, squiggleRun, ignitionRun, FX_WAVE_AT, FX_WAVE_MS, FX_DOTS_AT, FX_DOTS_MS, FX_MATTE_AT, FX_MATTE_MS, FX_SHINE_AT, FX_SHINE_MS, fxWaveRun, fxDotsRun, fxMatteRun, fxShineRun, warpRun, warpAmount, warpPhase, sweepRun, sweepPos, leaveStart, LEAVE_LETTER_MS, LEAVE_KANA_MS, leaveProgress, easeInBack, collapse, leaveDecor, leaveStroke, leaveFlash")
 const S = load("modules/common/functions/WelcomeSlides.js", "SLIDES, heroMs, HERO_MS, LEAVE_MS, leaveMs, subOf, heroCenter, heroPose, HERO_POSE")
 const WT = load("modules/common/functions/WelcomeTypewriter.js",
-    "LETTER_ASPECT, TITLE_TEXT, SUBTITLE_TEXT, OPEN_RING_MS, TITLE_START_DELAY_MS, TITLE_BASE_MS, SUBTITLE_BASE_MS, SUBTITLE_LEAD_MS, POST_SUBTITLE_HOLD_MS, EXIT_RING_MS, EXIT_FLAME_SCALE, PAGE2_FHD_W, PAGE2_FHD_H, PAGE2_BOOT_DELAY_MS, PAGE2_WALLPAPER_FADE_MS, letterGeometry, buildSchedule, totalDurationMs, maxRadiusFor, bezelLayout")
+    "LETTER_ASPECT, TITLE_TEXT, SUBTITLE_TEXT, OPEN_RING_MS, TITLE_START_DELAY_MS, TITLE_BASE_MS, SUBTITLE_BASE_MS, SUBTITLE_LEAD_MS, POST_SUBTITLE_HOLD_MS, EXIT_RING_MS, EXIT_FLAME_SCALE, PAGE2_FHD_W, PAGE2_FHD_H, PAGE2_BOOT_DELAY_MS, PAGE2_WALLPAPER_FADE_MS, PAGE2_DEFAULTS_DELAY_MS, PAGE2_TERMINAL_GUARD_MS, letterGeometry, buildSchedule, totalDurationMs, maxRadiusFor, bezelLayout, buildDefaultsSummaryLines")
 
 let fails = 0
 function ok(c, m) { if (!c) { fails++; console.log("FAIL", m) } else console.log("ok  ", m) }
@@ -436,6 +436,31 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
     ok(/import QtMultimedia/.test(p2) && /MediaPlayer/.test(p2) && /VideoOutput/.test(p2) && /AudioOutput/.test(p2), "WelcomePageTwo uses QtMultimedia MediaPlayer, VideoOutput, and AudioOutput")
     ok(/tyrell-boot-sequence\.mp4/.test(p2Raw) && /default-wallpaper\.png/.test(p2Raw) && /id: desktopOverlayLayer/.test(p2), "WelcomePageTwo plays tyrell-boot-sequence.mp4, fills with default-wallpaper.png, and reserves desktopOverlayLayer")
     ok(/WelcomePageTwo/.test(page) && /pageTwo\.startSequence\(\)/.test(page) && /pageTwo\.stopAll\(\)/.test(page), "WelcomePage mounts WelcomePageTwo and manages its startSequence/stopAll lifecycle")
+
+    // ---- Page 2 interactive Defaults cyberpad, confirm popup & black/green Baseline terminal ----
+    ok(WT.PAGE2_DEFAULTS_DELAY_MS === 5000 && WT.PAGE2_TERMINAL_GUARD_MS >= 300, "Page 2 opens Defaults cyberpad after 5s idle (or input) and guards Baseline terminal against Apply key bounce")
+    const summary = WT.buildDefaultsSummaryLines({
+        use24h: true, secondLayout: "dk", use25D: true, themeName: "LAPD 2019",
+        useClip: true, windowCorners: "cyberpunk", matrixScreensaver: true,
+        idleScreensaver: 3, idleLock: 5, idleScreenOff: 10, idleSleep: 15, sleepAction: "suspend"
+    })
+    ok(summary.length === 8 && summary.some(l => /24-HOUR/.test(l)) && summary.some(l => /EN \+ DK/.test(l)) && summary.some(l => /2\.5D CYBERDECK/.test(l)) && summary.some(l => /CYBERPUNK CUT/.test(l)) && summary.some(l => /MATRIX RAIN/.test(l)), "buildDefaultsSummaryLines formats all applied defaults cleanly for Baseline terminal")
+
+    const defPageRaw = read("modules/sekai/settings/SettingsPageDefaults.qml")
+    const defStageRaw = read("modules/sekai/settings/SettingsDefaultsStage.qml")
+    for (const [label, src] of [["SettingsPageDefaults.qml", defPageRaw], ["SettingsDefaultsStage.qml", defStageRaw]]) {
+        const clean = src.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/\/\/.*$/gm, "")
+        const cnt = c => clean.split(c).length - 1
+        ok(cnt("{") === cnt("}") && cnt("(") === cnt(")") && cnt("[") === cnt("]"), label + ": brackets balance")
+    }
+    ok(!/SearchPill/.test(defStageRaw) && !/SekaiNavKey/.test(defStageRaw) && /text: "DEFAULTS"/.test(defStageRaw), "SettingsDefaultsStage has single 'DEFAULTS' page without Search or Menu widgets")
+    ok(/DONE CONFIGURING DEFAULTS\?/.test(defStageRaw) && /APPLY/.test(defStageRaw) && /CANCEL/.test(defStageRaw), "SettingsDefaultsStage includes Apply (default) / Cancel confirmation popup")
+    ok(/BASELINE CALIBRATION COMPLETE/.test(defStageRaw) && /qs -c sekaipop ipc call/.test(defStageRaw) && /ENTER DESKTOP/.test(defStageRaw), "SettingsDefaultsStage includes black/green Baseline terminal with qs IPC examples and Enter Desktop button")
+    ok(["time.use24h", "KeyboardLayoutService", "quick.flat", "settings.flat", "ThemeService.groups", "matugen", "clip.visible", "setWindowCornerStyle", "screensaver.enabled", "idle.lock", "idle.screenOff", "idle.sleep"].every(k => defPageRaw.indexOf(k) >= 0), "SettingsPageDefaults wires all requested default settings")
+    const ssRaw = read("services/SettingsService.qml")
+    ok(/"time\.use24h": true/.test(ssRaw) && /"quick\.flat": false/.test(ssRaw) && /"settings\.flat": false/.test(ssRaw) && /"clip\.visible": true/.test(ssRaw), "SettingsService shipped defaults match 24H, 2.5D pose, and Clip ON")
+    const scrRaw = read("modules/sekai/welcome/WelcomeScreen.qml")
+    ok(/SettingsDefaultsStage/.test(scrRaw) && /defaultsOverlayComponent/.test(scrRaw) && /defaultsOverlayComponent/.test(p2), "WelcomeScreen injects SettingsDefaultsStage into WelcomePageTwo while keeping WelcomePage/WelcomePageTwo service-free")
 }
 // ---- welcome-state.sh, the real script, in a throwaway state folder ----
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "welcome-test-"))

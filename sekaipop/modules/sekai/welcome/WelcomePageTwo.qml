@@ -21,6 +21,10 @@ Item {
     id: root
 
     property bool showContent: true
+    property Component defaultsOverlayComponent: null
+    property string screenName: ""
+
+    signal finishRequested()
 
     readonly property int bezelSide: 28
     readonly property int bezelTop: 26
@@ -30,9 +34,14 @@ Item {
         root.bezelSide, root.bezelTop, root.bezelBottom
     )
 
-    // 0 = idle/dark, 1 = standby (1.5s countdown), 2 = booting video, 3 = wallpaper online
+    // 0 = idle/dark, 1 = standby (1.5s countdown), 2 = booting video, 3 = wallpaper + interactive defaults/terminal
     property int phase: 0
     property bool wallpaperShown: false
+    property bool defaultsOpened: false
+    property bool triggerArmed: false
+    property real triggerStartX: -1
+    property real triggerStartY: -1
+    readonly property bool interactiveActive: root.phase >= 3
 
     readonly property color ledColor: {
         if (root.phase === 3) return "#2dd4bf"; // steady mint-cyan online
@@ -50,6 +59,7 @@ Item {
         if (!root.showContent)
             return;
         root.wallpaperShown = false;
+        root.defaultsOpened = false;
         root.phase = 1;
         bootDelayTimer.restart();
     }
@@ -62,20 +72,65 @@ Item {
         bootPlayer.play();
     }
 
+    function skipToWallpaper() {
+        if (!root.showContent || root.phase >= 3)
+            return;
+        bootDelayTimer.stop();
+        if (bootPlayer.playbackState !== MediaPlayer.StoppedState)
+            bootPlayer.stop();
+        root.revealWallpaper();
+    }
+
     function revealWallpaper() {
         if (root.wallpaperShown)
             return;
         root.wallpaperShown = true;
         root.phase = 3;
+        root.triggerArmed = false;
+        root.triggerStartX = -1;
+        root.triggerStartY = -1;
+        triggerArmTimer.restart();
+        defaultsDelayTimer.restart();
+    }
+
+    function openDefaultsPanel() {
+        if (!root.showContent || root.defaultsOpened || root.phase < 3)
+            return;
+        defaultsDelayTimer.stop();
+        triggerArmTimer.stop();
+        root.defaultsOpened = true;
+        if (defaultsLoader.item && defaultsLoader.item.open)
+            defaultsLoader.item.open();
+    }
+
+    // Returns true if Page 2 consumed the key event.
+    function handleKey(event) {
+        if (!root.showContent || root.phase < 3)
+            return false;
+        if (!root.defaultsOpened) {
+            if (event.key === Qt.Key_Escape)
+                return false;
+            root.openDefaultsPanel();
+            return true;
+        }
+        if (defaultsLoader.item && defaultsLoader.item.handleKey)
+            return defaultsLoader.item.handleKey(event);
+        return false;
     }
 
     function stopAll() {
         bootDelayTimer.stop();
+        defaultsDelayTimer.stop();
+        triggerArmTimer.stop();
         if (bootPlayer.playbackState !== MediaPlayer.StoppedState) {
             bootPlayer.stop();
         }
         bootPlayer.position = 0;
+        if (defaultsLoader.item && defaultsLoader.item.reset)
+            defaultsLoader.item.reset();
         root.wallpaperShown = false;
+        root.defaultsOpened = false;
+        root.triggerArmed = false;
         root.phase = 0;
     }
 
@@ -86,6 +141,20 @@ Item {
         interval: WT.PAGE2_BOOT_DELAY_MS
         repeat: false
         onTriggered: root.beginVideoPlayback()
+    }
+
+    Timer {
+        id: triggerArmTimer
+        interval: 220
+        repeat: false
+        onTriggered: root.triggerArmed = true
+    }
+
+    Timer {
+        id: defaultsDelayTimer
+        interval: WT.PAGE2_DEFAULTS_DELAY_MS
+        repeat: false
+        onTriggered: root.openDefaultsPanel()
     }
 
     AudioOutput {
@@ -303,11 +372,26 @@ Item {
                 }
             }
 
-            // Dedicated exact 1920x1080 overlay container reserved for upcoming
-            // simulated desktop tour features (Bar, Dock, Clip, windows, etc.).
+            // Dedicated exact 1920x1080 overlay container holding the rotated
+            // Defaults cyberpad, Apply/Cancel popup, and Baseline terminal.
             Item {
                 id: desktopOverlayLayer
                 anchors.fill: parent
+
+                Loader {
+                    id: defaultsLoader
+                    anchors.fill: parent
+                    active: root.showContent && root.defaultsOverlayComponent !== null && root.phase >= 2
+                    sourceComponent: root.defaultsOverlayComponent
+                    onLoaded: {
+                        if (item) {
+                            item.screenName = root.screenName;
+                            item.tourFinished.connect(root.finishRequested);
+                            if (root.defaultsOpened && item.open)
+                                item.open();
+                        }
+                    }
+                }
             }
         }
 
@@ -370,6 +454,28 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    // Detects mouse touch/click on the default wallpaper to open the Defaults cyberpad immediately
+    MouseArea {
+        id: wallpaperTriggerArea
+        anchors.fill: parent
+        z: 25
+        hoverEnabled: true
+        enabled: root.showContent && root.phase === 3 && !root.defaultsOpened
+        visible: enabled
+        onClicked: root.openDefaultsPanel()
+        onPositionChanged: mouse => {
+            if (!root.triggerArmed)
+                return;
+            if (root.triggerStartX < 0) {
+                root.triggerStartX = mouse.x;
+                root.triggerStartY = mouse.y;
+                return;
+            }
+            if (Math.hypot(mouse.x - root.triggerStartX, mouse.y - root.triggerStartY) > 6)
+                root.openDefaultsPanel();
         }
     }
 }

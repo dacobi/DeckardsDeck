@@ -23,6 +23,8 @@ var PAGE2_FHD_W = 1920;
 var PAGE2_FHD_H = 1080;
 var PAGE2_BOOT_DELAY_MS = 1500;
 var PAGE2_WALLPAPER_FADE_MS = 350;
+var PAGE2_DEFAULTS_DELAY_MS = 5000;
+var PAGE2_TERMINAL_GUARD_MS = 400;
 
 var FAST_DIGRAPHS = {
     "DE": true, "EC": true, "CK": true, "KA": true, "AR": true, "RD": true, "DS": true,
@@ -212,4 +214,36 @@ function bezelLayout(screenW, screenH, bezelSide, bezelTop, bezelBottom) {
         bezelBottom: bottom,
         scale: scale
     };
+}
+
+// Pure formatter for the Page 2 black/green Baseline Complete terminal lines.
+function buildDefaultsSummaryLines(cfg) {
+    var c = cfg || {};
+    var timeLabel = c.use24h === false ? "12-HOUR" : "24-HOUR";
+    var langLabel = (c.secondLayout && String(c.secondLayout).trim() !== "")
+        ? ("EN + " + String(c.secondLayout).trim().toUpperCase())
+        : "EN (DEFAULT)";
+    var poseLabel = c.use25D === false ? "2D FLAT" : "2.5D CYBERDECK";
+    var themeLabel = c.themeName ? String(c.themeName).toUpperCase() : "LAPD 2019";
+    var clipLabel = c.useClip === false ? "DISABLED" : "ENABLED (PER-MONITOR)";
+    var cornerMap = { round: "ROUND", cut: "CUT (45 DEG)", cyberpunk: "CYBERPUNK CUT" };
+    var cornerLabel = cornerMap[c.windowCorners] || "CYBERPUNK CUT";
+    var ssLabel = c.matrixScreensaver === false
+        ? "OFF"
+        : ("MATRIX RAIN (" + (c.idleScreensaver > 0 ? c.idleScreensaver + "M" : "MANUAL") + ")");
+    var lockLabel = (c.idleLock > 0 ? c.idleLock + "M" : "OFF")
+        + " / BLANK " + (c.idleScreenOff > 0 ? c.idleScreenOff + "M" : "OFF")
+        + " / " + (c.sleepAction === "hibernate" ? "HIBERNATE " : "SLEEP ")
+        + (c.idleSleep > 0 ? c.idleSleep + "M" : "OFF");
+
+    return [
+        "[OK] TIME FORMAT        : " + timeLabel,
+        "[OK] KEYBOARD LAYOUT    : " + langLabel,
+        "[OK] DECK / PANEL POSE  : " + poseLabel,
+        "[OK] COLOR SCHEME       : " + themeLabel,
+        "[OK] WORKSPACE CLIP     : " + clipLabel,
+        "[OK] WINDOW CORNERS     : " + cornerLabel,
+        "[OK] SCREENSAVER        : " + ssLabel,
+        "[OK] LOCK / BLANK / PWR : " + lockLabel
+    ];
 }

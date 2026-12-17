@@ -3,6 +3,7 @@ import Quickshell.Wayland
 import Quickshell.Hyprland
 import QtQuick
 import qs.services
+import qs.modules.sekai.settings
 
 // The welcome screen's windows (the page itself is WelcomePage.qml; when it
 // shows up is WelcomeService.qml).
@@ -22,6 +23,11 @@ Scope {
 
     readonly property string focusedName: Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
     property int sharedSlideIndex: 0
+
+    Component {
+        id: defaultsStageComp
+        SettingsDefaultsStage {}
+    }
 
     Loader {
         active: WelcomeService.active
@@ -65,6 +71,8 @@ Scope {
                     anchors.fill: parent
                     showContent: win.isTarget
                     externalIndex: root.sharedSlideIndex
+                    screenName: win.modelData ? win.modelData.name : ""
+                    defaultsOverlayComponent: win.isTarget ? defaultsStageComp : null
                     screenSeed: 1.73 + (modelData ? modelData.name.length * 0.61 : 0)
                     closing: WelcomeService.closing
                     wallpaper: WallpaperService.imagePath

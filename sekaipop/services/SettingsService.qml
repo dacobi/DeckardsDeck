@@ -78,8 +78,8 @@ Singleton {
         // Rotate-out Settings Panel style override: "auto" (follows appearance.style) | "cyberpunk" | "sekaipop".
         "settings.style": "auto",
         // Rotate-out Settings Panel drawn flat (2D) instead of the 2.5D tilted landscape pose.
-        "settings.flat": true,
-        "time.use24h": false,
+        "settings.flat": false,
+        "time.use24h": true,
         "weather.fahrenheit": false,
         // How a new notification announces itself: phone (the Quick Panel's phone rises and buzzes; the default) | popups (a stack of cards in the corner).
         "notify.style": "phone",
@@ -96,7 +96,7 @@ Singleton {
         "panel.hotPeek": false,
         "panel.peek": 76,
         // The Quick Panel phone drawn flat (2D: no tilt, no side wall, buttons cast their shadow straight down like the bar's pills) instead of the 2.5D pose.
-        "quick.flat": true,
+        "quick.flat": false,
         // The soft shadow under every phone (Quick Panel, Apps, Wallpapers, Settings). Off = no shadow at all.
         "quick.phoneShadow": true,
         // A plain letter typed while the phone is up on Quick starts a search on the Apps screen.
@@ -256,7 +256,7 @@ Singleton {
         "launcherbar.iconSize": 36,      // size of an app icon key, design pixels
         "launcherbar.addButton": true,   // show the "+" button on the Launcher bar to open the Apps drawer
         // ===== Workspace Clip (modules/sekai/clip/WorkspaceClip.qml, services/ClipService.qml) =====
-        "clip.visible": false,           // built-in per-monitor workspace Clip (one on every monitor when enabled)
+        "clip.visible": true,           // built-in per-monitor workspace Clip (one on every monitor when enabled)
         "clip.defaultCorner": "top-right", // initial & snap corner: top-left | top-right | bottom-left | bottom-right
         "clip.splitCombined": true,      // on combined workspaces, each monitor's Clip shows only its own open apps
         "clip.hideFromDock": true,       // hide unpinned running apps from the Dock while Clip is enabled
