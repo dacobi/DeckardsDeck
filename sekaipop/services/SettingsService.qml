@@ -279,7 +279,7 @@ Singleton {
         "theme.screens": "",            // with theme.perMonitor: { monitor: theme id } as JSON (ScreenThemes.js); the main monitor has none
         "wallpaper.separateLock": false, // the lockscreen has a wallpaper of its own (off = it shows the desktop's)
         "wallpaper.folder": "",         // the folder the picker lists ("" = ~/Pictures/Wallpapers)
-        "wallpaper.transition": "sekaiRing",
+        "wallpaper.transition": "fireFront",
         "wallpaper.duration": 1300,
         "wallpaper.themedTransition": true, // the transitions wear the theme's colours (off = the classic white / pink / cyan)
         "wallpaper.thumbs": true,       // cache small thumbnails for the picker

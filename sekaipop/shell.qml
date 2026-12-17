@@ -200,6 +200,11 @@ ShellRoot {
     // never opens while Game Mode is on.
     WelcomeScreen {}
 
+    // Fullscreen palette-tinted wide fire-front wallpaper transition overlay:
+    // built only during a wallpaper switch, silently captures each target screen
+    // and burns away the frozen frame to reveal the live new desktop.
+    WallpaperFireOverlay {}
+
     // The volume/mic/brightness OSD (services/OSDSource.qml /
     // OSDPopup.qml): a small flash under the bar whenever one of those
     // changes. Volume/mic react live to PipeWire itself, so hardware

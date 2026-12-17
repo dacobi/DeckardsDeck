@@ -3,8 +3,10 @@ import QtQuick
 import Qt.labs.folderlistmodel
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import qs.services
 import qs.modules.common
+import "../modules/common/functions/WallpaperFireColors.js" as WFC
 
 // The system side of the wallpaper switcher (same role as
 // TraySource.qml for the tray, MediaSource.qml for MPRIS): pure
@@ -356,7 +358,252 @@ Singleton {
     // Wallpaper changes do not read this: each WallpaperLayer.qml keeps the
     // style it was handed for its own change (see styleForSwitch).
     property string transitionStyle: root.transitionSetting === "random"
-        ? root.lockStyleRolled : root.transitionSetting
+        ? root.lockStyleRolled
+        : (root.transitionSetting === "fireFront" ? "sekaiRing" : root.transitionSetting)
+
+    // ===== fullscreen wide fire-front wallpaper transition (WallpaperFireOverlay.qml) =====
+    // Orchestrates silent per-screen ScreencopyView capture -> instant wallpaper commit
+    // underneath -> palette-tinted wide fire-front reveal expanding from the active monitor.
+    property bool fireTransitionActive: false
+    property int fireGeneration: 0
+    // "idle" | "capturing" | "applying" | "revealing"
+    property string firePhase: "idle"
+    property var fireTargetScreens: []
+    property string fireOriginScreen: ""
+    property string fireImagePath: ""
+    property string firePendingPath: ""
+    property string firePendingTarget: ""
+    property bool fireCommitting: false
+    property bool fireColorsReady: false
+    property bool fireWaitingMatugen: false
+    property var fireCapturedMap: ({})
+    property var fireDecodedMap: ({})
+    property var fireColors: WFC.defaultColors()
+    property string fireQueuedPath: ""
+    property string fireQueuedTarget: ""
+
+    function fireInstantSwapFor(screenName) {
+        if (!root.fireTransitionActive || root.firePhase === "idle")
+            return false;
+        return root.fireTargetScreens.indexOf(screenName) >= 0;
+    }
+
+    function wouldWallpaperChange(path, target) {
+        if (!root.perMonitor)
+            target = "";
+        if (target === "") {
+            if (!root.perMonitor)
+                return path !== root.defaultPath;
+            return !(path === root.defaultPath
+                && Quickshell.screens.every(s => root.screenPaths[s.name] === path));
+        }
+        return root.pathFor(target) !== path;
+    }
+
+    function shouldUseFireFront(path, target) {
+        if (root.fireCommitting || root.restoring)
+            return false;
+        if (root.transitionSetting !== "fireFront")
+            return false;
+        if (!SettingsService.flag("wallpaper.enabled"))
+            return false;
+        if (root.defaultPath === "" || Quickshell.screens.length === 0)
+            return false;
+        if (EditMode.active || WelcomeService.active || LockState.phase !== "idle")
+            return false;
+        if (!root.wouldWallpaperChange(path, target))
+            return false;
+        return true;
+    }
+
+    function beginFireTransition(path, target) {
+        if (!root.perMonitor)
+            target = "";
+
+        // If a reveal is already mid-flight, tear down the old overlay first so the
+        // fresh silent capture never grabs an in-progress flame ring.
+        if (root.fireTransitionActive && root.firePhase === "revealing") {
+            root.fireQueuedPath = path;
+            root.fireQueuedTarget = target;
+            root.cancelFireTransition();
+            fireRestartTimer.restart();
+            return;
+        }
+
+        // If already capturing/applying and another pick arrives quickly, restart cleanly.
+        fireRestartTimer.stop();
+        fireCaptureTimeout.stop();
+        fireReadyTimeout.stop();
+
+        const targets = (root.perMonitor && target !== "")
+            ? [target]
+            : Quickshell.screens.map(s => s.name);
+        if (targets.length === 0) {
+            root.fireCommitting = true;
+            try {
+                root.applyWallpaper(path, target);
+            } finally {
+                root.fireCommitting = false;
+            }
+            return;
+        }
+
+        const focusedName = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "";
+        const origin = (root.perMonitor && target !== "")
+            ? target
+            : (focusedName !== "" && targets.indexOf(focusedName) >= 0 ? focusedName : targets[0]);
+
+        root.fireGeneration = root.fireGeneration + 1;
+        root.firePendingPath = path;
+        root.firePendingTarget = target;
+        root.fireImagePath = root.imageFor(path);
+        root.fireTargetScreens = targets;
+        root.fireOriginScreen = origin;
+        root.fireCapturedMap = ({});
+        root.fireDecodedMap = ({});
+        root.fireColorsReady = false;
+        root.fireWaitingMatugen = false;
+        root.fireColors = WFC.fromThemePalette(ThemeService.palette);
+        root.firePhase = "capturing";
+        root.fireTransitionActive = true;
+        fireCaptureTimeout.restart();
+    }
+
+    function markFireCaptureReady(screenName, gen) {
+        if (!root.fireTransitionActive || gen !== root.fireGeneration || root.firePhase !== "capturing")
+            return;
+        const next = Object.assign({}, root.fireCapturedMap);
+        next[screenName] = true;
+        root.fireCapturedMap = next;
+        const allCaptured = root.fireTargetScreens.every(n => root.fireCapturedMap[n] === true);
+        if (allCaptured) {
+            fireCaptureTimeout.stop();
+            root.commitFireWallpaper();
+        }
+    }
+
+    function commitFireWallpaper() {
+        if (!root.fireTransitionActive || root.firePhase !== "capturing")
+            return;
+        const anyCaptured = root.fireTargetScreens.some(n => root.fireCapturedMap[n] === true);
+        const path = root.firePendingPath;
+        const target = root.firePendingTarget;
+
+        // If screencopy failed on every monitor, still apply the wallpaper cleanly without overlay.
+        if (!anyCaptured) {
+            root.cancelFireTransition();
+            root.fireCommitting = true;
+            try {
+                root.applyWallpaper(path, target);
+            } finally {
+                root.fireCommitting = false;
+            }
+            return;
+        }
+
+        root.firePhase = "applying";
+        root.fireDecodedMap = ({});
+        root.fireWaitingMatugen = (ThemeService.current === "matugen");
+        root.fireCommitting = true;
+        try {
+            root.applyWallpaper(path, target);
+        } finally {
+            root.fireCommitting = false;
+        }
+        fireReadyTimeout.restart();
+        root.maybeBeginFireReveal();
+    }
+
+    function setFireColors(colorsObj, gen) {
+        if (!root.fireTransitionActive || gen !== root.fireGeneration)
+            return;
+        if (colorsObj && colorsObj.colMid)
+            root.fireColors = colorsObj;
+        root.fireColorsReady = true;
+        root.maybeBeginFireReveal();
+    }
+
+    function markFireWallpaperReady(screenName) {
+        if (!root.fireTransitionActive || root.firePhase !== "applying")
+            return;
+        const next = Object.assign({}, root.fireDecodedMap);
+        next[screenName] = true;
+        root.fireDecodedMap = next;
+        root.maybeBeginFireReveal();
+    }
+
+    function maybeBeginFireReveal() {
+        if (!root.fireTransitionActive || root.firePhase !== "applying")
+            return;
+        const allDecoded = root.fireTargetScreens.every(n => root.fireDecodedMap[n] === true);
+        if (!allDecoded || !root.fireColorsReady || root.fireWaitingMatugen)
+            return;
+        fireReadyTimeout.stop();
+        root.firePhase = "revealing";
+    }
+
+    function finishFireTransition(gen) {
+        if (gen !== undefined && gen !== root.fireGeneration)
+            return;
+        fireCaptureTimeout.stop();
+        fireReadyTimeout.stop();
+        root.firePhase = "idle";
+        root.fireTransitionActive = false;
+        root.firePendingPath = "";
+        root.firePendingTarget = "";
+        root.fireTargetScreens = [];
+        root.fireCapturedMap = ({});
+        root.fireDecodedMap = ({});
+        root.fireWaitingMatugen = false;
+    }
+
+    function cancelFireTransition() {
+        root.fireGeneration = root.fireGeneration + 1;
+        root.finishFireTransition(root.fireGeneration);
+    }
+
+    Timer {
+        id: fireCaptureTimeout
+        interval: WFC.FIRE_CAPTURE_TIMEOUT_MS
+        repeat: false
+        onTriggered: root.commitFireWallpaper()
+    }
+
+    Timer {
+        id: fireReadyTimeout
+        interval: WFC.FIRE_READY_TIMEOUT_MS
+        repeat: false
+        onTriggered: {
+            if (root.fireTransitionActive && root.firePhase === "applying") {
+                root.fireWaitingMatugen = false;
+                root.firePhase = "revealing";
+            }
+        }
+    }
+
+    Timer {
+        id: fireRestartTimer
+        interval: 32
+        repeat: false
+        onTriggered: {
+            const p = root.fireQueuedPath;
+            const t = root.fireQueuedTarget;
+            root.fireQueuedPath = "";
+            root.fireQueuedTarget = "";
+            if (p !== "")
+                root.applyWallpaper(p, t);
+        }
+    }
+
+    Connections {
+        target: ThemeService
+        function onMatugenPaletteChanged() {
+            if (root.fireTransitionActive && root.firePhase === "applying" && root.fireWaitingMatugen) {
+                root.fireWaitingMatugen = false;
+                root.maybeBeginFireReveal();
+            }
+        }
+    }
 
     // A random style that is not `avoid` (the one played last).
     function pickRandomStyle(avoid) {
@@ -727,6 +974,10 @@ Singleton {
         // can land after the mode was turned off).
         if (!root.perMonitor)
             target = "";
+        if (root.shouldUseFireFront && root.shouldUseFireFront(path, target)) {
+            root.beginFireTransition(path, target);
+            return;
+        }
         if (target === "") {
             if (!root.perMonitor) {
                 if (path === root.defaultPath)

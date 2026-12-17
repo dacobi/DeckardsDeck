@@ -56,6 +56,7 @@ SettingsPage {
             sublabel: "How one wallpaper replaces another (Random: a different one each time)"
             current: WallpaperService.transitionSetting
             options: [
+                { id: "fireFront", label: "Fire Front", icon: "local_fire_department" },
                 { id: "sekaiRing", label: "Ring", icon: "radio_button_unchecked" },
                 { id: "star", label: "Star", icon: "star" },
                 { id: "sekaiIris", label: "Iris", icon: "lens_blur" },

@@ -409,8 +409,13 @@ onWallpaperEnabledChanged: {
     function show(image) {
     if (!win.wallpaperEnabled)
             return;
-        if (image === "" || image === win.shownImage)
+        if (image === "")
             return;
+        if (image === win.shownImage) {
+            if (WallpaperService.fireInstantSwapFor(win.screenName))
+                WallpaperService.markFireWallpaperReady(win.screenName);
+            return;
+        }
         win.shownImage = image;
         win.activeStyle = WallpaperService.styleForSwitch();
         win.dropFresh();
@@ -433,6 +438,14 @@ onWallpaperEnabledChanged: {
 
     function slotReady() {
         readyTimeout.stop();
+        // When the fullscreen wide fire-front overlay is orchestrating the switch,
+        // swap directly behind the frozen capture (no duplicate Background shader)
+        // and signal the overlay that this monitor's new wallpaper is decoded.
+        if (WallpaperService.fireInstantSwapFor(win.screenName)) {
+            win.finishLocalTransition();
+            WallpaperService.markFireWallpaperReady(win.screenName);
+            return;
+        }
         // One short beat so the first texture upload / mipmap pass
         // of the new wallpaper lands while progress is still 0
         // instead of stuttering the first frames of the wipe.
