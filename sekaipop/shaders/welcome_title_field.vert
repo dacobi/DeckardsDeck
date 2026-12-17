@@ -1,7 +1,8 @@
 #version 440
 
-// Vertex shader for Pass 1 of Welcome Page 1: bakes the 4-channel charcoal
-// surface & top-exposure field texture (`titleFieldTex`) from `titleMaskTex`.
+// Vertex shader for Pass 1 of Welcome Page 1: completes morphological closing
+// on `titleDilateTex` and bakes the 4-channel charcoal surface & top-exposure
+// field texture (`titleFieldTex`).
 // Shares the exact std140 uniform block with welcome_title_field.frag.
 // Compile with: ./shaders/compile-shaders.sh
 
@@ -16,6 +17,7 @@ layout(std140, binding = 0) uniform buf {
     float lineSplitUv;
     float maxStrokePx;
     float ledgeHeightPx;
+    float closeRadiusPx;
 } ubuf;
 
 out gl_PerVertex { vec4 gl_Position; };

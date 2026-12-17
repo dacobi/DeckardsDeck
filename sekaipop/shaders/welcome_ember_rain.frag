@@ -254,13 +254,17 @@ void main() {
         ? (px - ubuf.letterRect.xy) / ubuf.letterRect.zw
         : vec2(-1.0);
 
-    // Pre-baked charcoal field: R=depthFromTop, G=topLedgeProx, B=skyOpen, A=letterAlpha
+    // Pre-baked charcoal field:
+    //   R = depthFromTop, G = topLedgeProx,
+    //   B = rawInk (when A >= 0.35) or skyOpen (when A < 0.35),
+    //   A = closedAlpha (solid morphologically-closed DECKARDS DECK mask)
     vec4 field = inLetter ? texture(titleFieldTex, clamp(letterUv, vec2(0.001), vec2(0.999)))
                           : vec4(1.0, 0.0, 1.0, 0.0);
     float depthFromTop = field.r;
     float topLedgeProx = field.g;
-    float skyOpen      = field.b;
     float titleAlpha   = field.a;
+    float rawInk       = (titleAlpha >= 0.35) ? field.b : 0.0;
+    float skyOpen      = (titleAlpha < 0.35)  ? field.b : 0.0;
 
     // Live rain column impact heat over this X coordinate
     float colHeat = 0.0;
@@ -308,15 +312,22 @@ void main() {
         outA   = farL.a * 0.85;
     }
 
-    // 2. Direct-rendered DEEP CARBON-BLACK CHARCOAL "DECKARDS DECK" + strict top-down coal ignition!
+    // 2. Direct-rendered ALMOST-OPAQUE BLACK / DARK-GRAY CHARCOAL "DECKARDS DECK"
+    //    + strict top-down burning coal ignition!
     if (inLetter && titleAlpha > 0.005) {
-        // Rough porous dark charcoal texture (very dark internally: RGB ~0.018..0.052)
+        // Rough porous charcoal grain across the solid filled letter interior
         float coarseCoal = fbm(px * (0.095 / scale));
         float fineCoal   = valueNoise(px * (0.42 / scale));
         float coalTex    = coarseCoal * 0.65 + fineCoal * 0.35;
-        vec3 charcoal = vec3(0.016, 0.015, 0.018) + vec3(0.032, 0.030, 0.035) * pow(coalTex, 1.5);
-        // Subtle charcoal-into-parchment grip right at anti-aliased edges
-        vec3 letterCol = mix(outRgb * charcoal * 1.4, charcoal, smoothstep(0.05, 0.45, titleAlpha));
+
+        // Filled interior: rich dark charcoal gray (#151519..#212026) with subtle coal relief
+        vec3 charcoalInterior = vec3(0.078, 0.076, 0.086) + vec3(0.048, 0.046, 0.052) * pow(coalTex, 1.35);
+        // Original Cyberpunk.otf brush rim & diagonal hatch strokes: deep carbon-black (#050507..#0b0b0e)
+        vec3 charcoalInk = vec3(0.016, 0.015, 0.019) + vec3(0.024, 0.023, 0.028) * pow(coalTex, 1.5);
+        vec3 letterCol = mix(charcoalInterior, charcoalInk, smoothstep(0.15, 0.85, rawInk));
+
+        // Almost-opaque coverage (~95% on filled charcoal interior, 100% on original jet-black strokes)
+        float coalOpacity = clamp(max(titleAlpha * 0.95, rawInk), 0.0, 1.0);
 
         if (ubuf.igniteProgress > 0.005) {
             float ig = clamp(ubuf.igniteProgress, 0.0, 1.0);
@@ -326,7 +337,7 @@ void main() {
             float veinNoise  = fbm(px * (0.095 / scale) - vec2(0.0, ubuf.time * 0.95));
             float microCrack = valueNoise(px * (0.24 / scale) + vec2(ubuf.time * 0.4, -ubuf.time * 1.2));
 
-            // Creeps strictly downward from top edge to ~42-56% of letter height, keeping lower half pure dark coal
+            // Creeps strictly downward from top edge to ~42-56% of letter height, keeping lower half deep dark coal
             float burnFrontier = ig * (0.44 + colHeat * 0.10) + (frontNoise - 0.50) * (0.26 * ig);
             float distInsideBurn = burnFrontier - depthFromTop;
 
@@ -343,14 +354,15 @@ void main() {
                 float flicker = 0.84 + 0.16 * sin(ubuf.time * 9.5 + px.x * 0.11 + frontNoise * 7.0);
                 vec3 glowingCoal = coalGradient(heat) * flicker * (1.0 + topRim * 0.22);
 
-                // Un-cracked islands inside the burn zone char even blacker (#020203)
-                vec3 blackenedCoal = letterCol * 0.55;
+                // Un-cracked islands inside the burn zone char even blacker (#030304)
+                vec3 blackenedCoal = letterCol * 0.48;
                 letterCol = mix(blackenedCoal, glowingCoal, emberCoverage);
+                coalOpacity = mix(coalOpacity, 1.0, emberCoverage * 0.9);
             }
         }
 
-        outRgb = letterCol * titleAlpha + outRgb * (1.0 - titleAlpha);
-        outA   = max(outA, titleAlpha);
+        outRgb = letterCol * coalOpacity + outRgb * (1.0 - coalOpacity);
+        outA   = max(outA, coalOpacity);
     }
 
     // 3. Glowing ember accumulation & rising micro-sparks STRICTLY on sky-exposed TOP edges!

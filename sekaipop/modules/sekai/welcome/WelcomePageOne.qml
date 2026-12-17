@@ -378,6 +378,7 @@ Item {
             font.family: Theme.displayFontFamily
             font.pixelSize: 100
             font.weight: Font.Black
+            font.letterSpacing: 4
             text: "DECKARDS"
         }
 
@@ -386,6 +387,7 @@ Item {
             font.family: Theme.displayFontFamily
             font.pixelSize: 100
             font.weight: Font.Black
+            font.letterSpacing: 4
             text: "DECK"
         }
 
@@ -402,6 +404,7 @@ Item {
             font.family: Theme.displayFontFamily
             font.pixelSize: Math.max(16, Math.round(letterFrame.l1ScalePx))
             font.weight: Font.Black
+            font.letterSpacing: Math.round(4 * root.u)
             text: "DECKARDS"
         }
 
@@ -410,11 +413,13 @@ Item {
             font.family: Theme.displayFontFamily
             font.pixelSize: Math.max(16, Math.round(letterFrame.l2ScalePx))
             font.weight: Font.Black
+            font.letterSpacing: Math.round(4 * root.u)
             text: "DECK"
         }
 
-        // Direct offscreen mask buffer for "DECKARDS" / "DECK" fed into Pass 1
-        // (`welcome_title_field.frag`) to bake exact top-surface exposure & depth.
+        // Direct offscreen mask buffer for "DECKARDS" / "DECK" fed into Pass 0.5/1
+        // to close Cyberpunk.otf's internal diagonal hatch gaps and bake exact
+        // top-surface exposure & depth.
         Item {
             id: titleMaskItem
             anchors.fill: parent
@@ -438,6 +443,7 @@ Item {
                 font.family: Theme.displayFontFamily
                 font.pixelSize: l1FullMetrics.font.pixelSize
                 font.weight: Font.Black
+                font.letterSpacing: l1FullMetrics.font.letterSpacing
                 horizontalAlignment: Text.AlignLeft
                 renderType: Text.QtRendering
             }
@@ -450,6 +456,7 @@ Item {
                 font.family: Theme.displayFontFamily
                 font.pixelSize: l2FullMetrics.font.pixelSize
                 font.weight: Font.Black
+                font.letterSpacing: l2FullMetrics.font.letterSpacing
                 horizontalAlignment: Text.AlignLeft
                 renderType: Text.QtRendering
             }
@@ -501,7 +508,38 @@ Item {
                              Math.max(64, Math.round(letterFrame.height)))
     }
 
-    // Pass 1 GPU shader: bakes raw 4-channel (depthFromTop, topLedgeProx, skyOpen, letterAlpha).
+    // Pass 0.5 GPU shader: circular disk dilation closing Cyberpunk.otf's internal
+    // diagonal hatch gaps (~4px at 110px font size, scaled proportionally with font size).
+    readonly property real closeRadiusPx: Math.max(2.5, Math.min(8.5, l1FullMetrics.font.pixelSize * (4.2 / 110.0)))
+
+    ShaderEffect {
+        id: titleDilateEffect
+        x: letterFrame.x
+        y: letterFrame.y
+        width: letterFrame.width
+        height: letterFrame.height
+        blending: false
+
+        property variant titleMaskTex: titleMaskSource
+        property vector2d resolution: Qt.vector2d(Math.max(1, width), Math.max(1, height))
+        property real closeRadiusPx: root.closeRadiusPx
+
+        vertexShader: Directories.shader("welcome_title_dilate.vert.qsb")
+        fragmentShader: Directories.shader("welcome_title_dilate.frag.qsb")
+    }
+
+    ShaderEffectSource {
+        id: titleDilateSource
+        sourceItem: titleDilateEffect
+        hideSource: true
+        live: root.showContent && root.visible && (root.phase <= 2 || root.fieldBakeHold)
+        smooth: false
+        textureSize: Qt.size(Math.max(64, Math.round(letterFrame.width)),
+                             Math.max(64, Math.round(letterFrame.height)))
+    }
+
+    // Pass 1 GPU shader: completes morphological closing (disk erosion) and bakes
+    // raw 4-channel (depthFromTop, topLedgeProx, rawInk/skyOpen, closedAlpha).
     // `blending: false` preserves un-premultiplied R/G/B data channels where alpha == 0.
     ShaderEffect {
         id: titleFieldEffect
@@ -511,11 +549,12 @@ Item {
         height: letterFrame.height
         blending: false
 
-        property variant titleMaskTex: titleMaskSource
+        property variant titleDilateTex: titleDilateSource
         property vector2d resolution: Qt.vector2d(Math.max(1, width), Math.max(1, height))
         property real lineSplitUv: titleMaskItem.lineSplitUv
         property real maxStrokePx: Math.max(36, l1FullMetrics.height * 0.82)
         property real ledgeHeightPx: 22.0 * root.uiScale
+        property real closeRadiusPx: root.closeRadiusPx
 
         vertexShader: Directories.shader("welcome_title_field.vert.qsb")
         fragmentShader: Directories.shader("welcome_title_field.frag.qsb")
