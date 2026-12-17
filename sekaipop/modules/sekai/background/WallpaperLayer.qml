@@ -270,6 +270,7 @@ onWallpaperEnabledChanged: {
         freshTimer.stop();
         readyTimeout.stop();
         warmup.stop();
+        fireSettleTimer.stop();
         blendAnim.stop();
 
         // Destroy any temporary image being decoded.
@@ -424,6 +425,7 @@ onWallpaperEnabledChanged: {
         // transition by accident.)
         blendAnim.stop();
         warmup.stop();
+        fireSettleTimer.stop();
         win.progress = 0.0;
         win.swapTo(image);
         // Nothing more happens here: the blend starts from slotReady()
@@ -443,7 +445,7 @@ onWallpaperEnabledChanged: {
         // and signal the overlay that this monitor's new wallpaper is decoded.
         if (WallpaperService.fireInstantSwapFor(win.screenName)) {
             win.finishLocalTransition();
-            WallpaperService.markFireWallpaperReady(win.screenName);
+            fireSettleTimer.restart();
             return;
         }
         // One short beat so the first texture upload / mipmap pass
@@ -467,6 +469,16 @@ onWallpaperEnabledChanged: {
         id: readyTimeout
         interval: 5000
         onTriggered: win.slotReady()
+    }
+
+    // Brief Wayland presentation settle after swapping to the new wallpaper underneath
+    // the frozen Fire Front overlay so Hyprland has already painted the new background
+    // before the transparent fire portal begins opening.
+    Timer {
+        id: fireSettleTimer
+        interval: 60
+        repeat: false
+        onTriggered: WallpaperService.markFireWallpaperReady(win.screenName)
     }
 
     Timer {

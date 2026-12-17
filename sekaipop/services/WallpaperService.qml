@@ -362,11 +362,15 @@ Singleton {
         : (root.transitionSetting === "fireFront" ? "sekaiRing" : root.transitionSetting)
 
     // ===== fullscreen wide fire-front wallpaper transition (WallpaperFireOverlay.qml) =====
-    // Orchestrates silent per-screen ScreencopyView capture -> instant wallpaper commit
-    // underneath -> palette-tinted wide fire-front reveal expanding from the active monitor.
+    // Orchestrates pre-map parallel `grim -t ppm` capture -> frozen Overlay cover ->
+    // instant wallpaper commit underneath (with Wayland present settle) -> palette-tinted
+    // wide fire-front reveal expanding from the active monitor to reveal the live desktop.
     property bool fireTransitionActive: false
+    // Overlay PanelWindows stay unmapped while `grim` is capturing (0% self-capture risk).
+    readonly property bool fireOverlayMapped: root.fireTransitionActive
+        && (root.firePhase === "freezing" || root.firePhase === "applying" || root.firePhase === "revealing")
     property int fireGeneration: 0
-    // "idle" | "capturing" | "applying" | "revealing"
+    // "idle" | "capturing" | "freezing" | "applying" | "revealing"
     property string firePhase: "idle"
     property var fireTargetScreens: []
     property string fireOriginScreen: ""
@@ -376,16 +380,34 @@ Singleton {
     property bool fireCommitting: false
     property bool fireColorsReady: false
     property bool fireWaitingMatugen: false
-    property var fireCapturedMap: ({})
+    property var fireShotPaths: ({})
+    property var fireCoverMap: ({})
     property var fireDecodedMap: ({})
     property var fireColors: WFC.defaultColors()
     property string fireQueuedPath: ""
     property string fireQueuedTarget: ""
 
+    function fireShotPathFor(screenName) {
+        return (root.fireShotPaths && root.fireShotPaths[screenName]) ? root.fireShotPaths[screenName] : "";
+    }
+
     function fireInstantSwapFor(screenName) {
         if (!root.fireTransitionActive || root.firePhase === "idle")
             return false;
         return root.fireTargetScreens.indexOf(screenName) >= 0;
+    }
+
+    function cleanupFireShots(pathsObj) {
+        const files = [];
+        if (pathsObj) {
+            for (const k in pathsObj) {
+                if (pathsObj[k])
+                    files.push(pathsObj[k]);
+            }
+        }
+        if (files.length === 0)
+            return;
+        Quickshell.execDetached(["rm", "-f"].concat(files));
     }
 
     function wouldWallpaperChange(path, target) {
@@ -420,9 +442,9 @@ Singleton {
         if (!root.perMonitor)
             target = "";
 
-        // If a reveal is already mid-flight, tear down the old overlay first so the
-        // fresh silent capture never grabs an in-progress flame ring.
-        if (root.fireTransitionActive && root.firePhase === "revealing") {
+        // If an overlay window is already mapped (freezing/applying/revealing), unmap it
+        // first and wait ~32ms so the fresh pre-map `grim` capture never grabs the old overlay.
+        if (root.fireOverlayMapped) {
             root.fireQueuedPath = path;
             root.fireQueuedTarget = target;
             root.cancelFireTransition();
@@ -430,10 +452,12 @@ Singleton {
             return;
         }
 
-        // If already capturing/applying and another pick arrives quickly, restart cleanly.
+        // If already capturing (unmapped) and another pick arrives quickly, restart cleanly.
         fireRestartTimer.stop();
         fireCaptureTimeout.stop();
+        fireCoverTimeout.stop();
         fireReadyTimeout.stop();
+        root.cleanupFireShots(root.fireShotPaths);
 
         const targets = (root.perMonitor && target !== "")
             ? [target]
@@ -453,44 +477,88 @@ Singleton {
             ? target
             : (focusedName !== "" && targets.indexOf(focusedName) >= 0 ? focusedName : targets[0]);
 
-        root.fireGeneration = root.fireGeneration + 1;
+        const nextGen = root.fireGeneration + 1;
+        const shots = {};
+        const cmd = [
+            "sh", "-c",
+            "ok=0; pids=''; while [ \"$#\" -ge 2 ]; do grim -t ppm -o \"$1\" \"$2\" & pids=\"$pids $!\"; shift 2; done; for p in $pids; do wait \"$p\" || ok=1; done; exit \"$ok\"",
+            "sh"
+        ];
+        for (let i = 0; i < targets.length; i++) {
+            const name = targets[i];
+            const safe = name.replace(/[^A-Za-z0-9._-]/g, "_");
+            const outPath = "/tmp/sekaipop-fire-" + nextGen + "-" + safe + ".ppm";
+            shots[name] = outPath;
+            cmd.push(name);
+            cmd.push(outPath);
+        }
+
+        root.fireGeneration = nextGen;
         root.firePendingPath = path;
         root.firePendingTarget = target;
         root.fireImagePath = root.imageFor(path);
         root.fireTargetScreens = targets;
         root.fireOriginScreen = origin;
-        root.fireCapturedMap = ({});
+        root.fireShotPaths = shots;
+        root.fireCoverMap = ({});
         root.fireDecodedMap = ({});
         root.fireColorsReady = false;
         root.fireWaitingMatugen = false;
         root.fireColors = WFC.fromThemePalette(ThemeService.palette);
         root.firePhase = "capturing";
         root.fireTransitionActive = true;
+
+        fireCaptureProc.captureGen = nextGen;
+        if (fireCaptureProc.running)
+            fireCaptureProc.running = false;
+        fireCaptureProc.exec(cmd);
         fireCaptureTimeout.restart();
     }
 
-    function markFireCaptureReady(screenName, gen) {
+    function onFireCaptureDone(exitCode, gen) {
         if (!root.fireTransitionActive || gen !== root.fireGeneration || root.firePhase !== "capturing")
             return;
-        const next = Object.assign({}, root.fireCapturedMap);
+        fireCaptureTimeout.stop();
+        if (exitCode !== 0) {
+            const path = root.firePendingPath;
+            const target = root.firePendingTarget;
+            root.cancelFireTransition();
+            root.fireCommitting = true;
+            try {
+                root.applyWallpaper(path, target);
+            } finally {
+                root.fireCommitting = false;
+            }
+            return;
+        }
+        // All screenshots are on tmpfs: map the Overlay windows with frozen PPM covers.
+        root.fireCoverMap = ({});
+        root.firePhase = "freezing";
+        fireCoverTimeout.restart();
+    }
+
+    function markFireCoverPresented(screenName, gen) {
+        if (!root.fireTransitionActive || gen !== root.fireGeneration || root.firePhase !== "freezing")
+            return;
+        const next = Object.assign({}, root.fireCoverMap);
         next[screenName] = true;
-        root.fireCapturedMap = next;
-        const allCaptured = root.fireTargetScreens.every(n => root.fireCapturedMap[n] === true);
-        if (allCaptured) {
-            fireCaptureTimeout.stop();
+        root.fireCoverMap = next;
+        const allCovered = root.fireTargetScreens.every(n => root.fireCoverMap[n] === true);
+        if (allCovered) {
+            fireCoverTimeout.stop();
             root.commitFireWallpaper();
         }
     }
 
     function commitFireWallpaper() {
-        if (!root.fireTransitionActive || root.firePhase !== "capturing")
+        if (!root.fireTransitionActive || root.firePhase !== "freezing")
             return;
-        const anyCaptured = root.fireTargetScreens.some(n => root.fireCapturedMap[n] === true);
+        const anyCovered = root.fireTargetScreens.some(n => root.fireCoverMap[n] === true);
         const path = root.firePendingPath;
         const target = root.firePendingTarget;
 
-        // If screencopy failed on every monitor, still apply the wallpaper cleanly without overlay.
-        if (!anyCaptured) {
+        // If the frozen cover failed to decode/present, still commit the wallpaper cleanly.
+        if (!anyCovered) {
             root.cancelFireTransition();
             root.fireCommitting = true;
             try {
@@ -546,15 +614,19 @@ Singleton {
         if (gen !== undefined && gen !== root.fireGeneration)
             return;
         fireCaptureTimeout.stop();
+        fireCoverTimeout.stop();
         fireReadyTimeout.stop();
+        const oldShots = root.fireShotPaths;
         root.firePhase = "idle";
         root.fireTransitionActive = false;
         root.firePendingPath = "";
         root.firePendingTarget = "";
         root.fireTargetScreens = [];
-        root.fireCapturedMap = ({});
+        root.fireShotPaths = ({});
+        root.fireCoverMap = ({});
         root.fireDecodedMap = ({});
         root.fireWaitingMatugen = false;
+        root.cleanupFireShots(oldShots);
     }
 
     function cancelFireTransition() {
@@ -562,11 +634,30 @@ Singleton {
         root.finishFireTransition(root.fireGeneration);
     }
 
+    Process {
+        id: fireCaptureProc
+        property int captureGen: 0
+        onExited: code => root.onFireCaptureDone(code, fireCaptureProc.captureGen)
+    }
+
     Timer {
         id: fireCaptureTimeout
-        interval: WFC.FIRE_CAPTURE_TIMEOUT_MS
+        interval: 750
         repeat: false
-        onTriggered: root.commitFireWallpaper()
+        onTriggered: {
+            if (root.fireTransitionActive && root.firePhase === "capturing")
+                root.onFireCaptureDone(1, root.fireGeneration);
+        }
+    }
+
+    Timer {
+        id: fireCoverTimeout
+        interval: 450
+        repeat: false
+        onTriggered: {
+            if (root.fireTransitionActive && root.firePhase === "freezing")
+                root.commitFireWallpaper();
+        }
     }
 
     Timer {

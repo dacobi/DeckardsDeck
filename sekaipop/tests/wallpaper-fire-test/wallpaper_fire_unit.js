@@ -103,7 +103,7 @@ ok("wallpaper_fire_ring vert/frag exist, compiled .qsb exist, and std140 blocks 
         assert.ok(f.includes("ubuf." + c), "frag uses ubuf." + c);
 });
 
-ok("WallpaperFireOverlay supplies every declared shader uniform and uses silent ScreencopyView + ColorQuantizer", () => {
+ok("WallpaperFireOverlay supplies every declared shader uniform and uses frozen PPM Image + ColorQuantizer", () => {
     const ov = stripComments(read("modules/sekai/background/WallpaperFireOverlay.qml"));
     const f = read("shaders/wallpaper_fire_ring.frag");
     const effect = ov.slice(ov.indexOf("ShaderEffect {"));
@@ -114,7 +114,9 @@ ok("WallpaperFireOverlay supplies every declared shader uniform and uses silent 
             continue;
         assert.ok(supplied.has(name), "ShaderEffect supplies uniform " + name);
     }
-    assert.ok(/ScreencopyView\s*\{[\s\S]{0,200}live:\s*false[\s\S]{0,120}paintCursor:\s*false/.test(ov), "silent frozen ScreencopyView without cursor");
+    assert.ok(/active:\s*root\.overlayMapped/.test(ov), "overlay only maps AFTER pre-map grim capture completes");
+    assert.ok(/Image\s*\{[\s\S]{0,220}id:\s*shotImage[\s\S]{0,220}cache:\s*false[\s\S]{0,220}layer\.enabled:\s*true/.test(ov), "direct frozen PPM Image texture provider");
+    assert.ok(/id:\s*presentSettle[\s\S]{0,320}WallpaperService\.markFireCoverPresented/.test(ov), "settles frozen cover on Wayland before committing wallpaper");
     assert.ok(/WlrLayershell\.layer:\s*WlrLayer\.Overlay/.test(ov), "Overlay layer");
     assert.ok(/WlrLayershell\.keyboardFocus:\s*WlrKeyboardFocus\.None/.test(ov), "no keyboard steal");
     assert.ok(/mask:\s*Region\s*\{\s*\}/.test(ov), "click-through empty input mask");
@@ -122,12 +124,14 @@ ok("WallpaperFireOverlay supplies every declared shader uniform and uses silent 
 });
 
 // ===== 4. Service, Layer, Settings & Shell wiring =====
-ok("WallpaperService captures before committing, skips during restoring/EditMode/Welcome/Lock, and coordinates instant swap", () => {
+ok("WallpaperService runs pre-map grim capture, freezes cover, commits underneath, and cleans up temp shots", () => {
     const svc = stripComments(read("services/WallpaperService.qml"));
     assert.ok(/function shouldUseFireFront/.test(svc) && /EditMode\.active/.test(svc) && /WelcomeService\.active/.test(svc) && /LockState\.phase !== "idle"/.test(svc));
-    assert.ok(/function beginFireTransition/.test(svc) && /function markFireCaptureReady/.test(svc) && /function commitFireWallpaper/.test(svc));
-    assert.ok(/WallpaperService\.fireInstantSwapFor/.test(read("modules/sekai/background/WallpaperLayer.qml")));
-    assert.ok(/WallpaperService\.markFireWallpaperReady/.test(read("modules/sekai/background/WallpaperLayer.qml")));
+    assert.ok(/grim -t ppm -o/.test(svc), "captures monitors in parallel with uncompressed grim -t ppm");
+    assert.ok(/fireOverlayMapped:/.test(svc) && /function onFireCaptureDone/.test(svc) && /function markFireCoverPresented/.test(svc) && /function commitFireWallpaper/.test(svc) && /function cleanupFireShots/.test(svc));
+    const wl = read("modules/sekai/background/WallpaperLayer.qml");
+    assert.ok(/WallpaperService\.fireInstantSwapFor/.test(wl));
+    assert.ok(/id:\s*fireSettleTimer[\s\S]{0,160}WallpaperService\.markFireWallpaperReady/.test(wl), "WallpaperLayer settles new background on Wayland before signaling ready");
     assert.ok(/"wallpaper\.transition":\s*"fireFront"/.test(read("services/SettingsService.qml")), "fireFront is the new default transition");
     assert.ok(/id:\s*"fireFront"[\s\S]{0,80}label:\s*"Fire Front"/.test(read("modules/sekai/settings/SettingsPageDesktop.qml")), "Fire Front option present in Settings -> Desktop -> Wallpaper");
     assert.ok(/WallpaperFireOverlay\s*\{\s*\}/.test(read("shell.qml")), "WallpaperFireOverlay mounted in shell.qml");

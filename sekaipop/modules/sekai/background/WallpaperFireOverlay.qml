@@ -7,24 +7,26 @@ import "../../common/functions/PaletteMath.js" as PM
 import "../../common/functions/WallpaperFireColors.js" as WFC
 
 // Fullscreen WlrLayer.Overlay wide fire-front wallpaper transition:
-//   1. Overlay PanelWindows are built on demand ONLY while
-//      WallpaperService.fireTransitionActive is true (zero idle windows, zero
-//      GPU/VRAM overhead when not switching).
-//   2. Silently captures a single frozen GPU frame of each target monitor via
-//      ScreencopyView (live: false, paintCursor: false) while fully transparent.
-//   3. Extracts the incoming wallpaper's palette via Quickshell's ColorQuantizer
-//      + PaletteMath (the exact pipeline used by PaletteExtractor).
-//   4. Holds the frozen screen capture while WallpaperLayer swaps the real
-//      wallpaper (and matugen theme, if active) underneath immediately.
+//   1. Overlay PanelWindows stay unmapped while WallpaperService captures all
+//      target monitors in parallel via `grim -t ppm` (0% self-capture risk,
+//      no cursor baked in, ~15-25ms in RAM-backed /tmp).
+//   2. Meanwhile, Quickshell's ColorQuantizer + PaletteMath extracts the
+//      incoming wallpaper's palette colors in parallel.
+//   3. Once captured, maps click-through Overlay windows displaying each
+//      monitor's frozen PPM screenshot (`ringActive: 0`) and settles 50ms so
+//      Wayland presents the frozen cover cleanly.
+//   4. WallpaperService commits the real wallpaper underneath (`WallpaperLayer`
+//      swaps directly and settles 60ms so the new real desktop is presented).
 //   5. Expands a wide turbulent fire front (derived from Welcome Page 1 -> 2,
 //      flameScale = 2.35, duration = 2200ms) from the active monitor's center
 //      across every target monitor in global desktop coordinates, colored with
-//      the new wallpaper's extracted palette and revealing the real live desktop
-//      transparently inside the ring.
+//      the new wallpaper's extracted palette and opening a 100% transparent
+//      portal (`vec4(0.0)`) revealing the real live desktop underneath.
 Scope {
     id: root
 
     readonly property bool active: WallpaperService.fireTransitionActive
+    readonly property bool overlayMapped: WallpaperService.fireOverlayMapped
     readonly property int gen: WallpaperService.fireGeneration
     readonly property bool revealing: WallpaperService.firePhase === "revealing"
 
@@ -163,7 +165,7 @@ Scope {
 
     Loader {
         id: overlayLoader
-        active: root.active
+        active: root.overlayMapped
 
         sourceComponent: Variants {
             model: root.targetScreens
@@ -179,9 +181,10 @@ Scope {
                 readonly property real screenY: win.modelData ? (Number(win.modelData.y) || 0) : 0
                 readonly property real uiScale: ShellScale.forScreen(win.modelData)
                 readonly property real screenSeed: 1.73 + (win.screenName.length * 0.61)
+                readonly property string shotPath: WallpaperService.fireShotPathFor(win.screenName)
+                readonly property string shotUrl: win.shotPath !== "" ? ("file://" + win.shotPath) : ""
 
-                property bool shotReady: false
-                property int capturedGen: -1
+                property bool coverReported: false
 
                 anchors {
                     top: true
@@ -196,79 +199,55 @@ Scope {
                 WlrLayershell.namespace: "sekaipop-wallpaper-fire"
                 WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-                // Click-through: never blocks pointer interaction while capturing or burning.
+                // Click-through: never blocks pointer interaction while burning.
                 mask: Region {}
 
-                function requestFreshCapture() {
-                    win.shotReady = false;
-                    win.capturedGen = root.gen;
-                    Qt.callLater(() => {
-                        if (!captureView || win.capturedGen !== root.gen)
-                            return;
-                        if (captureView.hasContent) {
-                            shotSource.scheduleUpdate();
-                            Qt.callLater(() => {
-                                if (!win.shotReady && win.capturedGen === root.gen) {
-                                    win.shotReady = true;
-                                    WallpaperService.markFireCaptureReady(win.screenName, root.gen);
-                                }
-                            });
-                        } else {
-                            captureView.captureFrame();
-                        }
-                    });
+                function maybeSchedulePresent() {
+                    if (win.coverReported)
+                        return;
+                    if (shotImage.status === Image.Ready)
+                        presentSettle.restart();
                 }
 
-                Component.onCompleted: win.requestFreshCapture()
+                Component.onCompleted: win.maybeSchedulePresent()
 
-                Connections {
-                    target: root
-                    function onGenChanged() {
-                        if (WallpaperService.firePhase === "capturing")
-                            win.requestFreshCapture();
-                    }
-                }
-
-                // Silent single-frame GPU capture of this monitor (no disk I/O, no cursor baked in).
-                ScreencopyView {
-                    id: captureView
-                    anchors.fill: parent
-                    captureSource: win.screen
-                    live: false
-                    paintCursor: false
-
-                    onHasContentChanged: {
-                        if (hasContent && !win.shotReady && win.capturedGen === root.gen) {
-                            shotSource.scheduleUpdate();
-                            Qt.callLater(() => {
-                                if (!win.shotReady && win.capturedGen === root.gen) {
-                                    win.shotReady = true;
-                                    WallpaperService.markFireCaptureReady(win.screenName, root.gen);
-                                }
-                            });
+                // 50ms settle guarantees Wayland has composited the frozen cover on screen
+                // before WallpaperService swaps the real wallpaper underneath.
+                Timer {
+                    id: presentSettle
+                    interval: 50
+                    repeat: false
+                    onTriggered: {
+                        if (!win.coverReported) {
+                            win.coverReported = true;
+                            WallpaperService.markFireCoverPresented(win.screenName, root.gen);
                         }
                     }
                 }
 
-                // Freezes the captured frame into an FBO once ready while keeping the raw
-                // ScreencopyView hidden so the Overlay window is 100% transparent during capture.
-                ShaderEffectSource {
-                    id: shotSource
+                // Frozen pre-switch screenshot (uncompressed PPM written by grim in /tmp).
+                Image {
+                    id: shotImage
                     anchors.fill: parent
-                    sourceItem: captureView
-                    hideSource: true
-                    live: !win.shotReady
+                    source: win.shotUrl
+                    cache: false
+                    asynchronous: false
+                    fillMode: Image.Stretch
                     smooth: true
+                    visible: false
+                    layer.enabled: true
+                    layer.smooth: true
+                    onStatusChanged: win.maybeSchedulePresent()
                 }
 
-                // Palette-tinted wide fire-front shader burning away the frozen capture
-                // to reveal the real live desktop underneath.
+                // Palette-tinted wide fire-front shader burning away the frozen screenshot
+                // to transparently reveal the real live desktop underneath.
                 ShaderEffect {
                     id: fireEffect
                     anchors.fill: parent
-                    visible: win.shotReady && width > 0 && height > 0
+                    visible: shotImage.status === Image.Ready && width > 0 && height > 0
 
-                    property variant source: shotSource
+                    property variant source: shotImage
                     property vector2d resolution: Qt.vector2d(Math.max(1, width), Math.max(1, height))
                     property vector2d center: Qt.vector2d(
                         root.blast.originX - win.screenX,
