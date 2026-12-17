@@ -102,6 +102,7 @@ Singleton {
             if (root.num("decoration.rounding", 0) <= 0)
                 root.set("decoration.rounding", "int", 22)
         }
+        SettingsService.set("window.corners", (style === "cyberpunk" || style === "cut") ? style : "round")
     }
 
     // ===== reading =====

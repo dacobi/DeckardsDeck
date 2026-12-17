@@ -27,7 +27,7 @@ Singleton {
     property bool loaded: false
 
     property bool shown: true        // ipc: clock toggle / show / hide
-    property bool use24h: false      // double-click on the card / ipc: clock toggleFormat
+    property bool use24h: true       // double-click on the card / ipc: clock toggleFormat
     // Which look the clock has: 0 Keys, 1 Tower, 2 Sticker, 3 Stack (see
     // ClockWidget.qml). The button that shows when you hover the clock, and
     // ipc: clock nextDesign / setDesign <n>, change it. A first run starts on
@@ -117,7 +117,7 @@ Singleton {
             if (typeof s.screen === "string")
                 root.screenName = s.screen
             root.shown = s.shown !== false
-            root.use24h = s.use24h === true
+            root.use24h = s.use24h !== false
             if (typeof s.design === "number")
                 root.design = Math.max(0, Math.min(root.designCount - 1, Math.round(s.design)))
         } catch (e) {

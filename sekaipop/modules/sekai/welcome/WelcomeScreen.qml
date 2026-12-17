@@ -72,6 +72,7 @@ Scope {
                     showContent: win.isTarget
                     externalIndex: root.sharedSlideIndex
                     screenName: win.modelData ? win.modelData.name : ""
+                    isFirstRun: WelcomeService.automatic
                     defaultsOverlayComponent: win.isTarget ? defaultsStageComp : null
                     screenSeed: 1.73 + (modelData ? modelData.name.length * 0.61 : 0)
                     closing: WelcomeService.closing

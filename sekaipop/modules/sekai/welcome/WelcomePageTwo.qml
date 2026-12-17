@@ -23,6 +23,7 @@ Item {
     property bool showContent: true
     property Component defaultsOverlayComponent: null
     property string screenName: ""
+    property bool isFirstRun: false
 
     signal finishRequested()
 
@@ -99,8 +100,10 @@ Item {
         defaultsDelayTimer.stop();
         triggerArmTimer.stop();
         root.defaultsOpened = true;
-        if (defaultsLoader.item && defaultsLoader.item.open)
+        if (defaultsLoader.item && defaultsLoader.item.open) {
+            defaultsLoader.item.isFirstRun = root.isFirstRun;
             defaultsLoader.item.open();
+        }
     }
 
     // Returns true if Page 2 consumed the key event.
@@ -386,6 +389,7 @@ Item {
                     onLoaded: {
                         if (item) {
                             item.screenName = root.screenName;
+                            item.isFirstRun = root.isFirstRun;
                             item.tourFinished.connect(root.finishRequested);
                             if (root.defaultsOpened && item.open)
                                 item.open();

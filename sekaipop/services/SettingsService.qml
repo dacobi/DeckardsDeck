@@ -77,6 +77,8 @@ Singleton {
         "quick.style": "auto",
         // Rotate-out Settings Panel style override: "auto" (follows appearance.style) | "cyberpunk" | "sekaipop".
         "settings.style": "auto",
+        // Hyprland window corner style default: "round" | "cut" | "cyberpunk" (mirrored with HyprlandSettings).
+        "window.corners": "cyberpunk",
         // Rotate-out Settings Panel drawn flat (2D) instead of the 2.5D tilted landscape pose.
         "settings.flat": false,
         "time.use24h": true,

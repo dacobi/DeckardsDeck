@@ -3,24 +3,32 @@ import Quickshell
 import qs.services
 import qs.modules.common
 
-// Single-page first-boot Defaults setup for Welcome Tour Page 2.
-// Uses the shell's standard settings widgets (`SectionCard`, `SettingToggle`,
-// `SettingChoice`, `SettingStepper`, `SettingText`), previews 2.5D pose, 24H
-// clock, and color scheme / wallpaper colors (matugen) in realtime, and commits
-// all selections cleanly via `applyAll()`.
+// Single-page first-boot & replay-safe Defaults setup for Welcome Tour Page 2.
+// Single source of truth:
+//   - `initFromCurrent(firstRun)` reads live values from SettingsService,
+//     KeyboardLayoutService, ThemeService, and HyprlandSettings so replaying
+//     the tour never conflicts with or overwrites already-customized settings.
+//   - Only fields the user actually touches (`touched` map) are persisted by
+//     `applyAll()`.
+//   - `restoreRecommendedDefaults()` pulls every recommended value straight
+//     from `SettingsService.defaults` (zero duplicated default constants).
+//   - `revertUnapplied()` rolls back live color-scheme previews if aborted
+//     without clicking Apply.
 SettingsPage {
     id: page
 
     property string screenName: QsWindow.window && QsWindow.window.screen
         ? String(QsWindow.window.screen.name) : ""
+    property bool isFirstRun: false
 
-    // ---- Draft default values ----
+    // ---- Draft values (initialized from live services in initFromCurrent) ----
     property bool use24h: true
     property string secondLayout: ""
     property string secondLayoutDraft: ""
     property bool use25D: true
     property string colorScheme: "vs"
     property string lastSectorScheme: "vs"
+    property string initialColorScheme: ""
     property bool useClip: true
     property string windowCorners: "cyberpunk"
     property bool matrixScreensaver: true
@@ -31,6 +39,10 @@ SettingsPage {
     property int idleScreenOff: 10
     property int idleSleep: 15
     property string sleepAction: "suspend"
+
+    // Dirty-field tracking so untouched settings are never overwritten on Apply
+    property var touched: ({})
+    property bool applied: false
 
     readonly property var secondLanguageOptions: {
         const primary = KeyboardLayoutService.primaryLayout
@@ -53,60 +65,148 @@ SettingsPage {
         return page.colorScheme === "matugen" ? "Wallpaper (matugen)" : "LAPD 2019"
     }
 
-    function initDefaults() {
-        page.use24h = true
-        page.secondLayout = ""
+    function markTouched(key) {
+        const next = Object.assign({}, page.touched)
+        next[key] = true
+        page.touched = next
+    }
+
+    function initFromCurrent(firstRun) {
+        const autoFirst = !!firstRun
+        page.isFirstRun = autoFirst
+        page.applied = false
+        page.touched = ({})
+
+        page.use24h = SettingsService.flag("time.use24h")
+        page.secondLayout = KeyboardLayoutService.secondLayout || ""
         page.secondLayoutDraft = ""
-        page.use25D = true
+        page.use25D = !SettingsService.flag("settings.flat")
+
         const curTheme = ThemeService.themeFor(page.screenName) || "vs"
         page.colorScheme = curTheme
+        page.initialColorScheme = curTheme
         page.lastSectorScheme = (curTheme !== "matugen") ? curTheme : "vs"
-        page.useClip = true
-        page.windowCorners = "cyberpunk"
-        page.matrixScreensaver = true
-        page.lockBackground = "matrix"
-        page.screensaverColor = "green"
-        page.idleScreensaver = 3
-        page.idleLock = 5
-        page.idleScreenOff = 10
-        page.idleSleep = 15
-        page.sleepAction = "suspend"
+
+        page.useClip = SettingsService.flag("clip.visible")
+
+        const defaultCorners = SettingsService.defaults["window.corners"] || "cyberpunk"
+        const liveCorners = HyprlandSettings.windowCornerStyle
+        page.windowCorners = autoFirst ? defaultCorners : liveCorners
+        if (autoFirst && liveCorners !== defaultCorners)
+            page.markTouched("windowCorners")
+
+        page.matrixScreensaver = SettingsService.flag("screensaver.enabled")
+        page.lockBackground = SettingsService.get("lock.background") === "texture" ? "texture" : "matrix"
+        page.screensaverColor = SettingsService.get("screensaver.color") === "theme" ? "theme" : "green"
+        page.idleScreensaver = SettingsService.get("idle.screensaver")
+        page.idleLock = SettingsService.get("idle.lock")
+        page.idleScreenOff = SettingsService.get("idle.screenOff")
+        page.idleSleep = SettingsService.get("idle.sleep")
+        page.sleepAction = SettingsService.get("idle.sleepAction") === "hibernate" ? "hibernate" : "suspend"
+
         page.scrollToTop()
+    }
+
+    function restoreRecommendedDefaults() {
+        const d = SettingsService.defaults
+        page.use24h = !!d["time.use24h"]
+        page.secondLayout = ""
+        page.secondLayoutDraft = ""
+        page.use25D = !d["settings.flat"] && !d["quick.flat"]
+        page.pickColorScheme("vs")
+        page.useClip = !!d["clip.visible"]
+        page.windowCorners = d["window.corners"] || "cyberpunk"
+        page.matrixScreensaver = !!d["screensaver.enabled"]
+        page.lockBackground = d["lock.background"] || "matrix"
+        page.screensaverColor = d["screensaver.color"] || "green"
+        page.idleScreensaver = d["idle.screensaver"]
+        page.idleLock = d["idle.lock"]
+        page.idleScreenOff = d["idle.screenOff"]
+        page.idleSleep = d["idle.sleep"]
+        page.sleepAction = d["idle.sleepAction"] || "suspend"
+
+        page.touched = {
+            use24h: true,
+            secondLayout: true,
+            use25D: true,
+            colorScheme: true,
+            useClip: true,
+            windowCorners: true,
+            matrixScreensaver: true,
+            lockBackground: true,
+            screensaverColor: true,
+            idleScreensaver: true,
+            idleLock: true,
+            idleScreenOff: true,
+            idleSleep: true,
+            sleepAction: true
+        }
     }
 
     function pickColorScheme(id) {
         page.colorScheme = id
         if (id !== "matugen")
             page.lastSectorScheme = id
+        page.markTouched("colorScheme")
         ThemeService.pickTheme(page.screenName, id)
     }
 
     function applyAll() {
-        SettingsService.set("time.use24h", page.use24h)
-        ClockService.setUse24h(page.use24h)
-
-        KeyboardLayoutService.setSecondLayout(page.secondLayout)
-        if (page.secondLayout !== "")
-            SettingsService.set("bar.keyboardLayout", true)
-
-        SettingsService.set("quick.flat", !page.use25D)
-        SettingsService.set("settings.flat", !page.use25D)
-
-        ThemeService.pickTheme(page.screenName, page.colorScheme)
-
-        if (!NiriWorkspaces.running)
+        const t = page.touched
+        if (t.use24h) {
+            SettingsService.set("time.use24h", page.use24h)
+            ClockService.setUse24h(page.use24h)
+        }
+        if (t.secondLayout) {
+            KeyboardLayoutService.setSecondLayout(page.secondLayout)
+            if (page.secondLayout !== "")
+                SettingsService.set("bar.keyboardLayout", true)
+        }
+        if (t.use25D) {
+            SettingsService.set("quick.flat", !page.use25D)
+            SettingsService.set("settings.flat", !page.use25D)
+        }
+        if (t.colorScheme) {
+            ThemeService.pickTheme(page.screenName, page.colorScheme)
+        }
+        if (t.windowCorners && !NiriWorkspaces.running) {
             HyprlandSettings.setWindowCornerStyle(page.windowCorners)
+        }
+        if (t.useClip) {
+            SettingsService.set("clip.visible", page.useClip)
+        }
+        if (t.matrixScreensaver) {
+            SettingsService.set("screensaver.enabled", page.matrixScreensaver)
+        }
+        if (t.lockBackground) {
+            SettingsService.set("lock.background", page.lockBackground)
+        }
+        if (t.screensaverColor) {
+            SettingsService.set("screensaver.color", page.screensaverColor)
+        }
+        if (t.idleScreensaver) {
+            SettingsService.set("idle.screensaver", page.idleScreensaver)
+        }
+        if (t.idleLock) {
+            SettingsService.set("idle.lock", page.idleLock)
+        }
+        if (t.idleScreenOff) {
+            SettingsService.set("idle.screenOff", page.idleScreenOff)
+        }
+        if (t.idleSleep) {
+            SettingsService.set("idle.sleep", page.idleSleep)
+        }
+        if (t.sleepAction) {
+            SettingsService.set("idle.sleepAction", page.sleepAction)
+        }
+        page.applied = true
+    }
 
-        SettingsService.set("clip.visible", page.useClip)
-
-        SettingsService.set("screensaver.enabled", page.matrixScreensaver)
-        SettingsService.set("lock.background", page.lockBackground)
-        SettingsService.set("screensaver.color", page.screensaverColor)
-        SettingsService.set("idle.screensaver", page.idleScreensaver)
-        SettingsService.set("idle.lock", page.idleLock)
-        SettingsService.set("idle.screenOff", page.idleScreenOff)
-        SettingsService.set("idle.sleep", page.idleSleep)
-        SettingsService.set("idle.sleepAction", page.sleepAction)
+    function revertUnapplied() {
+        if (!page.applied && page.touched.colorScheme && page.initialColorScheme !== "") {
+            ThemeService.pickTheme(page.screenName, page.initialColorScheme)
+        }
+        page.touched = ({})
     }
 
     function summaryConfig() {
@@ -136,7 +236,10 @@ SettingsPage {
             label: "24-hour time"
             detail: page.use24h ? "24H format (e.g. 21:45)" : "12H format (e.g. 9:45 PM)"
             checked: page.use24h
-            onToggled: page.use24h = !page.use24h
+            onToggled: {
+                page.use24h = !page.use24h
+                page.markTouched("use24h")
+            }
         }
 
         SettingChoice {
@@ -144,7 +247,10 @@ SettingsPage {
             sublabel: "Add an optional second keyboard layout to switch from the bar"
             current: page.secondLayout
             options: page.secondLanguageOptions
-            onPicked: id => page.secondLayout = id
+            onPicked: id => {
+                page.secondLayout = id
+                page.markTouched("secondLayout")
+            }
         }
 
         SettingText {
@@ -158,6 +264,7 @@ SettingsPage {
                 if (/^[a-z0-9_-]{2,12}$/.test(code)) {
                     page.secondLayout = code
                     page.secondLayoutDraft = ""
+                    page.markTouched("secondLayout")
                 }
             }
         }
@@ -175,7 +282,10 @@ SettingsPage {
                 ? "ON · 2.5D tilted chassis for both Cyberdeck & Settings panel"
                 : "OFF · 2D flat front-on view for both Cyberdeck & Settings panel"
             checked: page.use25D
-            onToggled: page.use25D = !page.use25D
+            onToggled: {
+                page.use25D = !page.use25D
+                page.markTouched("use25D")
+            }
         }
 
         SettingToggle {
@@ -215,7 +325,10 @@ SettingsPage {
                 { id: "cut", label: "Cut", icon: "hexagon" },
                 { id: "cyberpunk", label: "Cyberpunk Cut", icon: "crop_square" }
             ]
-            onPicked: id => page.windowCorners = id
+            onPicked: id => {
+                page.windowCorners = id
+                page.markTouched("windowCorners")
+            }
         }
     }
 
@@ -229,7 +342,10 @@ SettingsPage {
             label: "Use Workspace Clip"
             detail: page.useClip ? "ON · one per-monitor Clip showing workspace apps" : "OFF"
             checked: page.useClip
-            onToggled: page.useClip = !page.useClip
+            onToggled: {
+                page.useClip = !page.useClip
+                page.markTouched("useClip")
+            }
         }
 
         Text {
@@ -254,7 +370,10 @@ SettingsPage {
                 ? "ON · 3D parallax digital rain across every monitor when idle"
                 : "OFF"
             checked: page.matrixScreensaver
-            onToggled: page.matrixScreensaver = !page.matrixScreensaver
+            onToggled: {
+                page.matrixScreensaver = !page.matrixScreensaver
+                page.markTouched("matrixScreensaver")
+            }
         }
 
         SettingChoice {
@@ -265,7 +384,10 @@ SettingsPage {
                 { id: "matrix", label: "Matrix Rain", icon: "terminal" },
                 { id: "texture", label: "Texture", icon: "image" }
             ]
-            onPicked: id => page.lockBackground = id
+            onPicked: id => {
+                page.lockBackground = id
+                page.markTouched("lockBackground")
+            }
         }
 
         SettingChoice {
@@ -277,7 +399,10 @@ SettingsPage {
                 { id: "green", label: "Classic Green", icon: "code" },
                 { id: "theme", label: "Theme Accent", icon: "palette" }
             ]
-            onPicked: id => page.screensaverColor = id
+            onPicked: id => {
+                page.screensaverColor = id
+                page.markTouched("screensaverColor")
+            }
         }
 
         SettingStepper {
@@ -290,7 +415,10 @@ SettingsPage {
             specialValue: 0
             specialText: "Never"
             value: page.idleScreensaver
-            onMoved: v => page.idleScreensaver = v
+            onMoved: v => {
+                page.idleScreensaver = v
+                page.markTouched("idleScreensaver")
+            }
         }
 
         SettingStepper {
@@ -303,7 +431,10 @@ SettingsPage {
             specialValue: 0
             specialText: "Never"
             value: page.idleLock
-            onMoved: v => page.idleLock = v
+            onMoved: v => {
+                page.idleLock = v
+                page.markTouched("idleLock")
+            }
         }
 
         SettingStepper {
@@ -316,7 +447,10 @@ SettingsPage {
             specialValue: 0
             specialText: "Never"
             value: page.idleScreenOff
-            onMoved: v => page.idleScreenOff = v
+            onMoved: v => {
+                page.idleScreenOff = v
+                page.markTouched("idleScreenOff")
+            }
         }
 
         SettingStepper {
@@ -329,7 +463,10 @@ SettingsPage {
             specialValue: 0
             specialText: "Never"
             value: page.idleSleep
-            onMoved: v => page.idleSleep = v
+            onMoved: v => {
+                page.idleSleep = v
+                page.markTouched("idleSleep")
+            }
         }
 
         SettingChoice {
@@ -340,7 +477,24 @@ SettingsPage {
                 { id: "suspend", label: "Suspend", icon: "bedtime" },
                 { id: "hibernate", label: "Hibernate", icon: "save" }
             ]
-            onPicked: id => page.sleepAction = id
+            onPicked: id => {
+                page.sleepAction = id
+                page.markTouched("sleepAction")
+            }
+        }
+    }
+
+    // ===== 5. Reset =====
+    SectionCard {
+        title: "Recommended defaults"
+        icon: "restart_alt"
+
+        SettingAction {
+            tileWidth: 360
+            icon: "restart_alt"
+            label: "Restore recommended defaults"
+            detail: "24H · None · 2.5D · LAPD 2019 · Clip ON · Cyberpunk Cut · Matrix Rain"
+            onActivated: page.restoreRecommendedDefaults()
         }
     }
 }

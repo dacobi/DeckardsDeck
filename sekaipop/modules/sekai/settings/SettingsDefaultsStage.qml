@@ -22,6 +22,7 @@ Item {
     readonly property var mt: Theme.of(QsWindow.window)
     property string screenName: QsWindow.window && QsWindow.window.screen
         ? String(QsWindow.window.screen.name) : ""
+    property bool isFirstRun: false
 
     // "hidden" | "defaults" | "confirm" | "rotatingOut" | "terminal"
     property string stage: "hidden"
@@ -104,7 +105,7 @@ Item {
         exitAnim.stop()
         terminalGuardTimer.stop()
         root.terminalReady = false
-        defaultsPage.initDefaults()
+        defaultsPage.initFromCurrent(root.isFirstRun)
         root.updateClock()
         root.pop = 0
         root.alpha = 0
@@ -119,6 +120,7 @@ Item {
         enterAnim.stop()
         exitAnim.stop()
         terminalGuardTimer.stop()
+        defaultsPage.revertUnapplied()
         root.terminalReady = false
         root.stage = "hidden"
         root.pop = 0
@@ -126,6 +128,8 @@ Item {
         root.tilt = 1
         root.wob = 0
     }
+
+    Component.onDestruction: defaultsPage.revertUnapplied()
 
     function requestCloseConfirm() {
         if (root.stage !== "defaults" || enterAnim.running)
@@ -497,6 +501,7 @@ Item {
                     height: defaultsFace.pageHeight
                     host: defaultsFace
                     screenName: root.screenName
+                    isFirstRun: root.isFirstRun
                     onUse24hChanged: root.updateClock()
                 }
             }

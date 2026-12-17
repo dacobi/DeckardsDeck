@@ -458,11 +458,15 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
     ok(/DONE CONFIGURING DEFAULTS\?/.test(defStageRaw) && /APPLY/.test(defStageRaw) && /CANCEL/.test(defStageRaw), "SettingsDefaultsStage includes Apply (default) / Cancel confirmation popup")
     ok(/BASELINE CALIBRATION COMPLETE/.test(defStageRaw) && /qs -c sekaipop ipc call/.test(defStageRaw) && /ENTER DESKTOP/.test(defStageRaw), "SettingsDefaultsStage includes black/green Baseline terminal with qs IPC examples and Enter Desktop button")
     ok(["time.use24h", "KeyboardLayoutService", "quick.flat", "settings.flat", "ThemeService.groups", "matugen", "clip.visible", "setWindowCornerStyle", "screensaver.enabled", "idle.lock", "idle.screenOff", "idle.sleep"].every(k => defPageRaw.indexOf(k) >= 0), "SettingsPageDefaults wires all requested default settings")
-    ok(/page\.secondLayout = ""/.test(defPageRaw) && /label: "None"/.test(defPageRaw) && /label: "Use wallpaper colors"/.test(defPageRaw) && !/\(realtime\)/i.test(defPageRaw), "SettingsPageDefaults defaults secondary language to None and omits (realtime) from wallpaper colors label")
+    ok(/function initFromCurrent/.test(defPageRaw) && /!SettingsService\.flag\("settings\.flat"\)/.test(defPageRaw) && /KeyboardLayoutService\.secondLayout/.test(defPageRaw) && /function markTouched/.test(defPageRaw) && /function revertUnapplied/.test(defPageRaw) && /function restoreRecommendedDefaults/.test(defPageRaw) && /SettingsService\.defaults/.test(defPageRaw), "SettingsPageDefaults reads live state on open, tracks dirty keys on Apply, rolls back unapplied theme previews, and restores from SettingsService.defaults")
+    ok(/label: "None"/.test(defPageRaw) && /label: "Use wallpaper colors"/.test(defPageRaw) && !/\(realtime\)/i.test(defPageRaw), "SettingsPageDefaults uses None for empty secondary language and omits (realtime) from wallpaper colors label")
+    ok(/initFromCurrent\(root\.isFirstRun\)/.test(defStageRaw) && /revertUnapplied\(\)/.test(defStageRaw), "SettingsDefaultsStage initializes from current live state and reverts unapplied theme previews on close/abort")
     const ssRaw = read("services/SettingsService.qml")
-    ok(/"time\.use24h": true/.test(ssRaw) && /"quick\.flat": false/.test(ssRaw) && /"settings\.flat": false/.test(ssRaw) && /"clip\.visible": true/.test(ssRaw), "SettingsService shipped defaults match 24H, 2.5D pose, and Clip ON")
+    ok(/"time\.use24h": true/.test(ssRaw) && /"quick\.flat": false/.test(ssRaw) && /"settings\.flat": false/.test(ssRaw) && /"clip\.visible": true/.test(ssRaw) && /"window\.corners": "cyberpunk"/.test(ssRaw), "SettingsService shipped defaults own 24H, 2.5D pose, Clip ON, and Cyberpunk Cut window corners")
+    const clockRaw = read("services/ClockService.qml")
+    ok(/property bool use24h: true/.test(clockRaw) && /s\.use24h !== false/.test(clockRaw), "ClockService default use24h agrees with SettingsService.defaults")
     const scrRaw = read("modules/sekai/welcome/WelcomeScreen.qml")
-    ok(/SettingsDefaultsStage/.test(scrRaw) && /defaultsOverlayComponent/.test(scrRaw) && /defaultsOverlayComponent/.test(p2), "WelcomeScreen injects SettingsDefaultsStage into WelcomePageTwo while keeping WelcomePage/WelcomePageTwo service-free")
+    ok(/SettingsDefaultsStage/.test(scrRaw) && /defaultsOverlayComponent/.test(scrRaw) && /isFirstRun: WelcomeService\.automatic/.test(scrRaw) && /defaultsOverlayComponent/.test(p2), "WelcomeScreen injects SettingsDefaultsStage and isFirstRun into WelcomePageTwo while keeping WelcomePage/WelcomePageTwo service-free")
 }
 // ---- welcome-state.sh, the real script, in a throwaway state folder ----
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "welcome-test-"))

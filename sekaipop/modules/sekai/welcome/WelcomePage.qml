@@ -46,8 +46,9 @@ Item {
     property int externalIndex: 0
     // Deterministic per-monitor seed for fire-ring & ember sparks.
     property real screenSeed: 1.73
-    // Monitor name and injected Defaults cyberpad component (from WelcomeScreen.qml).
+    // Monitor name, first-run flag, and injected Defaults cyberpad component (from WelcomeScreen.qml).
     property string screenName: ""
+    property bool isFirstRun: false
     property Component defaultsOverlayComponent: null
 
     signal leaveRequested(bool skipped)
@@ -687,6 +688,7 @@ Item {
         opacity: root.pageIn
         showContent: root.showContent
         screenName: root.screenName
+        isFirstRun: root.isFirstRun
         defaultsOverlayComponent: root.defaultsOverlayComponent
         onFinishRequested: root.leaveRequested(false)
     }
