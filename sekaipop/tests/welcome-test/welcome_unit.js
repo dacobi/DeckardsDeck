@@ -403,12 +403,13 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
         return fs.existsSync(p) && fs.readFileSync(p).slice(0, 4).toString("ascii") === "RIFF"
     }), "all 6 mechanical typewriter RIFF WAV samples exist in assets/sounds/")
     const sh = ["welcome_fire_ring.vert", "welcome_fire_ring.vert.qsb", "welcome_fire_ring.frag", "welcome_fire_ring.frag.qsb",
+                "welcome_title_field.vert", "welcome_title_field.vert.qsb", "welcome_title_field.frag", "welcome_title_field.frag.qsb",
                 "welcome_ember_rain.vert", "welcome_ember_rain.vert.qsb", "welcome_ember_rain.frag", "welcome_ember_rain.frag.qsb"]
-    ok(sh.every(f => fs.existsSync(path.join(top, "shaders", f))), "both welcome_fire_ring and welcome_ember_rain shaders and compiled .qsb binaries exist")
+    ok(sh.every(f => fs.existsSync(path.join(top, "shaders", f))), "welcome_fire_ring, welcome_title_field, and welcome_ember_rain shaders and compiled .qsb binaries exist")
 
     const p1 = codeOf("modules/sekai/welcome/WelcomePageOne.qml")
     ok(!/import Quickshell/.test(p1) && !/import qs\.services/.test(p1), "WelcomePageOne knows nothing about Quickshell or services")
-    ok(/welcome-letter\.jpeg/.test(read("modules/sekai/welcome/WelcomePageOne.qml")) && /welcome_ember_rain\.frag\.qsb/.test(read("modules/sekai/welcome/WelcomePageOne.qml")) && /SoundEffect/.test(p1), "WelcomePageOne wires Tyrell letterhead, ember rain/ignition shader, and SoundEffect pool")
+    ok(/welcome-letter\.jpeg/.test(read("modules/sekai/welcome/WelcomePageOne.qml")) && /welcome_title_field\.frag\.qsb/.test(read("modules/sekai/welcome/WelcomePageOne.qml")) && /welcome_ember_rain\.frag\.qsb/.test(read("modules/sekai/welcome/WelcomePageOne.qml")) && /id: titleFieldSource/.test(p1) && /id: letterBaseSource/.test(p1) && /blending: false/.test(p1) && /SoundEffect/.test(p1), "WelcomePageOne wires unified letterBaseSource, Pass 1 unblended titleFieldSource, Pass 2 ember rain/coal shader, and SoundEffect pool")
     ok(/WelcomePageOne/.test(page) && /welcome_fire_ring\.frag\.qsb/.test(page) && /id: openRingAnim/.test(page) && /id: incinerateRingAnim/.test(page), "WelcomePage wires WelcomePageOne and both opening and Page 1->2 fire-ring transitions")
 }
 // ---- welcome-state.sh, the real script, in a throwaway state folder ----

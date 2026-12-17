@@ -1,7 +1,8 @@
 #version 440
 
-// Vertex shader for the Deckard's Deck Welcome Page 1 glowing ember Matrix rain,
-// ember accumulation on letter tops, and progressive DECKARDS DECK ignition shader.
+// Vertex shader for Pass 2 of Welcome Page 1: unified letterhead/charcoal
+// renderer, glowing ember-shaded 3-layer Matrix rain, top-only ember
+// accumulation, and top-down burning coal ignition on "DECKARDS DECK".
 // Shares the exact std140 uniform block with welcome_ember_rain.frag.
 // Compile with: ./shaders/compile-shaders.sh
 

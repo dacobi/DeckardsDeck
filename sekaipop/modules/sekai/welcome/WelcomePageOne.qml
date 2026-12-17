@@ -53,6 +53,9 @@ Item {
     property real accumProgress: 0
     property real igniteProgress: 0
     property bool rainRunning: false
+    // Brief hold after title typing finishes so Pass 1 bakes the final glyph cleanly
+    // before freezing titleMaskSource & titleFieldSource to 0 ms/frame.
+    property bool fieldBakeHold: false
 
     function startSequence() {
         stopAll();
@@ -67,6 +70,8 @@ Item {
         root.accumProgress = 0;
         root.igniteProgress = 0;
         root.rainRunning = false;
+        root.fieldBakeHold = false;
+        fieldBakeTimer.stop();
         root.phase = 1;
         titleStartTimer.restart();
     }
@@ -81,6 +86,8 @@ Item {
     function stopAll() {
         stopTypingAndAudio();
         rainRampAnim.stop();
+        fieldBakeTimer.stop();
+        root.fieldBakeHold = false;
         root.rainRunning = false;
         root.phase = 0;
     }
@@ -129,6 +136,11 @@ Item {
     }
 
     function beginRainAndSubtitle() {
+        // Keep Pass 1 field texture live briefly so the final "K" is guaranteed baked,
+        // then freeze it to 0 ms/frame for the rest of the sequence.
+        root.fieldBakeHold = true;
+        fieldBakeTimer.restart();
+
         // 1. Launch ember-shaded Matrix rain + letter accumulation & ignition
         root.rainRunning = true;
         rainRampAnim.restart();
@@ -207,6 +219,13 @@ Item {
             root.phase = 5;
             root.readyForNextPage();
         }
+    }
+
+    Timer {
+        id: fieldBakeTimer
+        interval: 220
+        repeat: false
+        onTriggered: root.fieldBakeHold = false
     }
 
     FrameAnimation {
@@ -318,14 +337,37 @@ Item {
             radius: 2
         }
 
-        Image {
-            id: letterImage
+        // Unified underlying letterhead + typed subtitle surface captured into
+        // `letterBaseSource` so fragment shaders have direct pixel access to
+        // both the Tyrell parchment and the typed text.
+        Item {
+            id: letterBaseItem
             anchors.fill: parent
-            source: Qt.resolvedUrl(Directories.asset("images/welcome-letter.jpeg"))
-            fillMode: Image.Stretch
-            smooth: true
-            mipmap: true
-            asynchronous: false
+
+            Image {
+                id: letterImage
+                anchors.fill: parent
+                source: Qt.resolvedUrl(Directories.asset("images/welcome-letter.jpeg"))
+                fillMode: Image.Stretch
+                smooth: true
+                mipmap: true
+                asynchronous: false
+            }
+
+            // Starts typing at the exact left X where the completed line lands centered.
+            Text {
+                id: subtitleText
+                x: Math.round((letterFrame.width - subFullMetrics.width) * 0.5)
+                y: Math.round(letterFrame.height * 0.68)
+                text: root.subtitleVisible
+                color: "#141317"
+                font.family: subFullMetrics.font.family
+                font.pixelSize: subFullMetrics.font.pixelSize
+                font.weight: Font.Bold
+                font.letterSpacing: 0.4
+                horizontalAlignment: Text.AlignLeft
+                opacity: 0.96
+            }
         }
 
         // ---- Pre-measured display typography for DECKARDS / DECK ----
@@ -371,17 +413,22 @@ Item {
             text: "DECK"
         }
 
-        // Direct offscreen mask buffer for "DECKARDS" / "DECK" rendered into
-        // texture so welcome_ember_rain.frag can shade, accumulate embers on,
-        // and ignite the exact glyph pixels directly on the GPU.
+        // Direct offscreen mask buffer for "DECKARDS" / "DECK" fed into Pass 1
+        // (`welcome_title_field.frag`) to bake exact top-surface exposure & depth.
         Item {
             id: titleMaskItem
             anchors.fill: parent
 
             readonly property real line1X: Math.round((width - l1FullMetrics.width) * 0.5)
             readonly property real line2X: Math.round((width - l2FullMetrics.width) * 0.5)
-            readonly property real line1Y: Math.round(height * 0.33)
-            readonly property real line2Y: Math.round(line1Y + l1FullMetrics.height * 0.92)
+            readonly property real line1Y: Math.round(height * 0.32)
+            // Leave clear parchment breathing room between DECKARDS and DECK so
+            // top-accumulating embers on DECK sit cleanly in the open gap.
+            readonly property real line2Y: Math.round(line1Y + l1FullMetrics.height * 1.02)
+            readonly property real lineSplitUv: Math.min(
+                0.92,
+                Math.max(0.08, (line1Y + l1FullMetrics.height * 0.88) / Math.max(1, height))
+            )
 
             Text {
                 x: titleMaskItem.line1X
@@ -430,30 +477,57 @@ Item {
             font.letterSpacing: 0.4
             text: WT.SUBTITLE_TEXT
         }
-
-        // Starts typing at the exact left X where the completed line lands centered.
-        Text {
-            id: subtitleText
-            x: Math.round((letterFrame.width - subFullMetrics.width) * 0.5)
-            y: Math.round(letterFrame.height * 0.67)
-            text: root.subtitleVisible
-            color: "#1e1d22"
-            font.family: subFullMetrics.font.family
-            font.pixelSize: subFullMetrics.font.pixelSize
-            font.weight: Font.Bold
-            font.letterSpacing: 0.4
-            horizontalAlignment: Text.AlignLeft
-            opacity: 0.94
-        }
     }
 
-    // Offscreen GPU texture of the typed "DECKARDS DECK" glyphs aligned to letterFrame
+    // Unified underlying letterhead + subtitle GPU texture
+    ShaderEffectSource {
+        id: letterBaseSource
+        sourceItem: letterBaseItem
+        hideSource: true
+        live: root.showContent && root.visible
+        smooth: true
+        textureSize: Qt.size(Math.max(64, Math.round(letterFrame.width)),
+                             Math.max(64, Math.round(letterFrame.height)))
+    }
+
+    // Offscreen GPU mask of typed "DECKARDS" / "DECK" glyphs aligned to letterFrame
     ShaderEffectSource {
         id: titleMaskSource
         sourceItem: titleMaskItem
         hideSource: true
-        live: root.showContent && root.visible && root.phase >= 1
+        live: root.showContent && root.visible && (root.phase <= 2 || root.fieldBakeHold)
         smooth: true
+        textureSize: Qt.size(Math.max(64, Math.round(letterFrame.width)),
+                             Math.max(64, Math.round(letterFrame.height)))
+    }
+
+    // Pass 1 GPU shader: bakes raw 4-channel (depthFromTop, topLedgeProx, skyOpen, letterAlpha).
+    // `blending: false` preserves un-premultiplied R/G/B data channels where alpha == 0.
+    ShaderEffect {
+        id: titleFieldEffect
+        x: letterFrame.x
+        y: letterFrame.y
+        width: letterFrame.width
+        height: letterFrame.height
+        blending: false
+
+        property variant titleMaskTex: titleMaskSource
+        property vector2d resolution: Qt.vector2d(Math.max(1, width), Math.max(1, height))
+        property real lineSplitUv: titleMaskItem.lineSplitUv
+        property real maxStrokePx: Math.max(36, l1FullMetrics.height * 0.82)
+        property real ledgeHeightPx: 22.0 * root.uiScale
+
+        vertexShader: Directories.shader("welcome_title_field.vert.qsb")
+        fragmentShader: Directories.shader("welcome_title_field.frag.qsb")
+    }
+
+    // Baked 4-channel charcoal field texture (0 ms/frame once typing finishes!)
+    ShaderEffectSource {
+        id: titleFieldSource
+        sourceItem: titleFieldEffect
+        hideSource: true
+        live: root.showContent && root.visible && (root.phase <= 2 || root.fieldBakeHold)
+        smooth: false
         textureSize: Qt.size(Math.max(64, Math.round(letterFrame.width)),
                              Math.max(64, Math.round(letterFrame.height)))
     }
@@ -468,14 +542,15 @@ Item {
         cache: true
     }
 
-    // ---- Layer 2: Unified GPU Ember Rain + Direct Charcoal Title & Ignition ----
+    // ---- Pass 2: Unified GPU Letterhead + Deep Charcoal + Top-Only Ember Rain & Coal Ignition ----
     ShaderEffect {
         id: emberRainEffect
         anchors.fill: parent
         visible: root.showContent && root.width > 0 && root.height > 0
 
         property variant glyphAtlas: glyphAtlasImg
-        property variant titleMaskTex: titleMaskSource
+        property variant titleFieldTex: titleFieldSource
+        property variant letterBaseTex: letterBaseSource
         property vector4d letterRect: Qt.vector4d(
             root.letterGeom.x,
             root.letterGeom.y,
