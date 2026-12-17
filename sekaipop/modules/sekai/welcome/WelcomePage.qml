@@ -3,6 +3,7 @@ import QtQuick.Effects
 import qs.modules.common
 import "../../common/functions/WelcomeMath.js" as WM
 import "../../common/functions/WelcomeSlides.js" as WS
+import "../../common/functions/WelcomeTypewriter.js" as WT
 
 // The welcome screen's page: one screen's worth of the reference video's
 // layout. A pale page with tiny labels in three corners (what this is, the
@@ -41,9 +42,32 @@ Item {
     property bool closing: false
     // Path of the current wallpaper picture, for the framed-picture slide.
     property string wallpaper: ""
+    // Optional external slide sync for secondary monitors (showContent === false).
+    property int externalIndex: 0
+    // Deterministic per-monitor seed for fire-ring & ember sparks.
+    property real screenSeed: 1.73
 
     signal leaveRequested(bool skipped)
     signal exited()
+
+    // ---- Page 1 cinematic fire-ring transition state ----
+    // ringMode: 0 = inactive, 1 = opening black-screen reveal, 2 = Page 1 -> Page 2 incineration
+    property int ringMode: 1
+    property bool incineratingPageOne: false
+    property real ringRadius: 0
+    property real ringTargetRadius: 2400
+    property real ringRippleTime: 0
+    property real ringFlameScale: 1.0
+    property real ringRippleStrength: 1.0
+    property real ringHasSource: 0.0
+    readonly property real uiScale: Math.max(0.75, root.height / 1080)
+    readonly property bool isPageOneActive: root.showContent
+        ? (root.index === 0 || root.incineratingPageOne)
+        : (root.externalIndex === 0)
+    // Hide base slides/chrome only while genuinely on Page 1; during Page 1 -> Page 2
+    // incineration (`index === 1 && incineratingPageOne`), Page 2 renders live underneath
+    // so the expanding fire circle reveals it directly!
+    readonly property bool hideBaseSlide: root.showContent ? (root.index === 0) : (root.externalIndex === 0)
 
     // ---- the page's own sizes ----
     readonly property real u: WM.unitFor(root.width, root.height)
@@ -87,9 +111,10 @@ Item {
     property real idle: 0
 
     readonly property bool busy: introAnim.running || swapAnim.running || exitAnim.running
+                                 || openRingAnim.running || incinerateRingAnim.running
     // The hero moves a little for as long as nothing else does; a slide with
     // nothing that moves (the picture, the credits) lets the screen go still.
-    readonly property bool idleWanted: root.showContent && !root.closing && root.heroIn >= 1
+    readonly property bool idleWanted: root.showContent && !root.closing && !root.isPageOneActive && root.heroIn >= 1
                                        && (root.slide.kind === "logo" || root.slide.kind === "glyph" || root.slide.kind === "units")
 
     readonly property var keys: ({
@@ -98,11 +123,46 @@ Item {
         Left: Qt.Key_Left, Up: Qt.Key_Up, Backspace: Qt.Key_Backspace, PageUp: Qt.Key_PageUp
     })
 
+    // Launch the slower, larger-flame-front expanding incinerating circle from Page 1 -> Page 2.
+    function beginPageOneIncineration() {
+        if (!root.showContent || root.closing || root.incineratingPageOne || root.index !== 0)
+            return;
+        pageOne.stopTypingAndAudio();
+        root.incineratingPageOne = true;
+        // Prepare Page 2 live underneath the incinerating Page 1 layer so the
+        // expanding fire portal reveals Page 2 cleanly with zero blank gap.
+        root.leaving = false;
+        root.index = 1;
+        root.pageIn = 1;
+        root.chromeIn = 1;
+        root.ghostIn = WS.SLIDES[1].ghost ? 1 : 0;
+        root.heroIn = 1;
+        root.textIn = 1;
+
+        root.ringMode = 2;
+        root.ringHasSource = 1.0;
+        root.ringFlameScale = WT.EXIT_FLAME_SCALE;
+        root.ringRippleStrength = 0.60;
+        root.ringRadius = 0;
+        root.ringRippleTime = 0;
+        root.ringTargetRadius = WT.maxRadiusFor(
+            root.width, root.height,
+            root.width * 0.5, root.height * 0.5,
+            130 * root.uiScale * WT.EXIT_FLAME_SCALE
+        );
+        incinerateRingAnim.restart();
+    }
+
     // Next (+1) / back (-1). Ignored while something is moving, so a double
     // click can't skip a slide half way through.
     function go(dir) {
         if (!root.showContent || root.busy || root.closing)
             return;
+        // Forward from Page 1 always uses the larger-flame-front incinerating circle.
+        if (root.index === 0 && dir > 0) {
+            root.beginPageOneIncineration();
+            return;
+        }
         const s = WM.step(root.index, root.count, dir);
         if (s.finish) {
             root.leaveRequested(false);
@@ -110,6 +170,16 @@ Item {
         }
         if (s.stay)
             return;
+        // Going back to Page 1 from Page 2 restarts Page 1's theatrical sequence cleanly.
+        if (s.index === 0) {
+            root.leaving = false;
+            root.index = 0;
+            root.heroIn = 0;
+            root.textIn = 0;
+            root.chromeIn = 0;
+            pageOne.startSequence();
+            return;
+        }
         root.pending = s.index;
         const from = root.slide;
         const to = WS.SLIDES[s.index];
@@ -143,6 +213,17 @@ Item {
             return;
         introAnim.stop();
         swapAnim.stop();
+        openRingAnim.stop();
+        incinerateRingAnim.stop();
+        pageOne.stopAll();
+        if (root.isPageOneActive) {
+            root.ringMode = 0;
+            root.incineratingPageOne = false;
+            root.leaveMs = 180;
+            root.leaveLinear = false;
+            exitAnim.restart();
+            return;
+        }
         root.leaveMs = WS.leaveMs(root.slide.kind);
         root.leaveLinear = root.slide.kind === "logo";
         exitAnim.restart();
@@ -151,7 +232,21 @@ Item {
     Component.onCompleted: {
         if (root.showContent)
             root.forceActiveFocus();
-        introAnim.start();
+        // Start from a pure black screen and open Page 1 via the modified
+        // ripple / expanding fire-ring shader.
+        root.pageIn = 1;
+        root.ringMode = 1;
+        root.ringHasSource = 0.0;
+        root.ringFlameScale = 1.0;
+        root.ringRippleStrength = 1.0;
+        root.ringRadius = 0;
+        root.ringRippleTime = 0;
+        root.ringTargetRadius = WT.maxRadiusFor(
+            root.width, root.height,
+            root.width * 0.5, root.height * 0.5,
+            110 * root.uiScale
+        );
+        openRingAnim.start();
     }
 
     // ================= the animations =================
@@ -165,6 +260,76 @@ Item {
     //   swap  a short empty beat, then the next slide comes in the same way
     // The hero's and the caption's numbers run linearly; the spring, the blur
     // and the rest of the look are made from them (see heroBox below).
+
+    SequentialAnimation {
+        id: openRingAnim
+
+        PauseAnimation { duration: 120 }
+        ScriptAction {
+            script: {
+                root.ringTargetRadius = WT.maxRadiusFor(
+                    root.width, root.height,
+                    root.width * 0.5, root.height * 0.5,
+                    110 * root.uiScale
+                );
+            }
+        }
+        ParallelAnimation {
+            NumberAnimation {
+                target: root
+                property: "ringRadius"
+                from: 0
+                to: root.ringTargetRadius
+                duration: WT.OPEN_RING_MS
+                easing.type: Easing.InOutCubic
+            }
+            NumberAnimation {
+                target: root
+                property: "ringRippleTime"
+                from: 0
+                to: 1.5
+                duration: WT.OPEN_RING_MS
+                easing.type: Easing.Linear
+            }
+        }
+        ScriptAction {
+            script: {
+                root.ringMode = 0;
+                if (root.showContent && root.index === 0 && !root.closing)
+                    pageOne.startSequence();
+            }
+        }
+    }
+
+    SequentialAnimation {
+        id: incinerateRingAnim
+
+        ParallelAnimation {
+            NumberAnimation {
+                target: root
+                property: "ringRadius"
+                from: 0
+                to: root.ringTargetRadius
+                duration: WT.EXIT_RING_MS
+                easing.type: Easing.InOutSine
+            }
+            NumberAnimation {
+                target: root
+                property: "ringRippleTime"
+                from: 0
+                to: 2.2
+                duration: WT.EXIT_RING_MS
+                easing.type: Easing.Linear
+            }
+        }
+        ScriptAction {
+            script: {
+                root.ringMode = 0;
+                root.incineratingPageOne = false;
+                pageOne.stopAll();
+            }
+        }
+    }
 
     SequentialAnimation {
         id: introAnim
@@ -250,15 +415,16 @@ Item {
         shown: root.ghostIn * root.pageIn
     }
 
-    // Anything that takes clicks sits below the content, so a click anywhere
+    // Anything that takes clicks sits above the layers, so a click anywhere
     // moves on (the video has no buttons: the whole page is the control).
     MouseArea {
         anchors.fill: parent
+        z: 40
         enabled: root.showContent
         onClicked: root.go(1)
     }
 
-    // ---- corner labels (what the reference has in three corners) ----
+    // ---- corner labels (hidden on Page 1 for unobstructed cinematic presentation) ----
     component Label: Text {
         color: root.ink
         font.family: Theme.monoFontFamily
@@ -270,7 +436,7 @@ Item {
     }
 
     Label {
-        visible: root.showContent
+        visible: root.showContent && !root.hideBaseSlide
         x: root.margin
         y: root.margin
         color: Theme.accentCyan
@@ -278,7 +444,7 @@ Item {
     }
 
     Label {
-        visible: root.showContent
+        visible: root.showContent && !root.hideBaseSlide
         x: root.margin
         y: root.height - root.margin - height
         color: Theme.accentCyan
@@ -286,7 +452,7 @@ Item {
     }
 
     Label {
-        visible: root.showContent
+        visible: root.showContent && !root.hideBaseSlide
         x: root.width - root.margin - width
         y: root.height - root.margin - height
         text: "BLADE RUNNER NOIR // QUICKSHELL"
@@ -296,7 +462,7 @@ Item {
     Label {
         id: hint
 
-        visible: root.showContent
+        visible: root.showContent && !root.hideBaseSlide
         anchors.horizontalCenter: parent.horizontalCenter
         // a line above the corner row, so on a narrow screen it can't run into
         // the counter or the brand
@@ -340,7 +506,7 @@ Item {
     Item {
         id: heroBox
 
-        visible: root.showContent
+        visible: root.showContent && !root.hideBaseSlide
         anchors.fill: parent
 
         readonly property var pose: WS.heroPose(root.slide.kind)
@@ -458,7 +624,7 @@ Item {
         readonly property bool isCredits: root.slide.kind === "credits"
         readonly property real captionWidth: Math.min(root.width - 2 * root.margin, 440 * root.u)
 
-        visible: root.showContent
+        visible: root.showContent && !root.hideBaseSlide
         width: isCredits ? implicitWidth : captionWidth
         x: (root.width - width) / 2
         y: root.slide.top ? root.height * 0.2 - height / 2
@@ -470,5 +636,54 @@ Item {
         together: root.leaving
         ink: root.ink
         align: isCredits ? Text.AlignLeft : Text.AlignHCenter
+    }
+
+    // ================= Page 1 Cinematic Layer & Fire-Ring Transitions =================
+    WelcomePageOne {
+        id: pageOne
+        anchors.fill: parent
+        z: 20
+        visible: root.isPageOneActive
+        opacity: root.pageIn
+        showContent: root.showContent
+        uiScale: root.uiScale
+        screenSeed: root.screenSeed
+        onReadyForNextPage: root.beginPageOneIncineration()
+    }
+
+    // Live capture of Page 1 while the larger-flame-front incinerating circle burns it away.
+    // Kept hooked to `pageOne` at all times; `hideSource` toggles only during incineration.
+    ShaderEffectSource {
+        id: pageOneSource
+        sourceItem: pageOne
+        hideSource: root.incineratingPageOne
+        live: root.incineratingPageOne
+        smooth: true
+    }
+
+    // Unified GPU fire-ring & ripple overlay:
+    //   ringMode === 1: pure black opening veil -> expanding fire ring revealing Page 1
+    //   ringMode === 2: live Page 1 capture -> slower larger-flame-front incineration revealing Page 2
+    ShaderEffect {
+        id: fireRingOverlay
+        anchors.fill: parent
+        z: 30
+        visible: root.ringMode !== 0 && root.width > 0 && root.height > 0
+        opacity: root.pageIn
+
+        property variant source: pageOneSource
+        property vector2d resolution: Qt.vector2d(Math.max(1, width), Math.max(1, height))
+        property vector2d center: Qt.vector2d(width * 0.5, height * 0.5)
+        property real uiScale: root.uiScale
+        property real screenSeed: root.screenSeed
+        property real hasSource: root.ringHasSource
+        property real radius: root.ringRadius
+        property real ringActive: root.ringMode !== 0 ? 1.0 : 0.0
+        property real flameScale: root.ringFlameScale
+        property real rippleTime: root.ringRippleTime
+        property real rippleStrength: root.ringRippleStrength
+
+        vertexShader: Directories.shader("welcome_fire_ring.vert.qsb")
+        fragmentShader: Directories.shader("welcome_fire_ring.frag.qsb")
     }
 }

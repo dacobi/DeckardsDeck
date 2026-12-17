@@ -14,6 +14,8 @@ const load = (rel, names) => {
 const M = load("modules/common/functions/WelcomeMath.js",
     "unitFor, clamp01, stagger, easeOutBack, easeOutCubic, splitLines, wordCount, firstWordOf, pageLabel, step, keyDirection, wobble, hintFor, DESIGN_W, DESIGN_H, spring, captionMs, subStepMs, wordProgress, CAPTION, LOGO_RUN_MS, LOGO_LEAVE_MS, seg, springEx, BURST, burstOf, burstSpring, LETTER_REST, letterProgress, letterRest, squash, POP_ZETA, POP_OMEGA, POP_SECONDS, popSpring, layerRun, STROKE_AT, STROKE_MS, HALFTONE_AT, HALFTONE_MS, DECOR_AT, DECOR_GAP, DECOR_MS, SQUIGGLE_AT, SQUIGGLE_MS, WARP_AT, WARP_MS, SWEEP_AT, SWEEP_MS, IGNITION_MS, strokeRun, halftoneRun, decorRun, squiggleRun, ignitionRun, FX_WAVE_AT, FX_WAVE_MS, FX_DOTS_AT, FX_DOTS_MS, FX_MATTE_AT, FX_MATTE_MS, FX_SHINE_AT, FX_SHINE_MS, fxWaveRun, fxDotsRun, fxMatteRun, fxShineRun, warpRun, warpAmount, warpPhase, sweepRun, sweepPos, leaveStart, LEAVE_LETTER_MS, LEAVE_KANA_MS, leaveProgress, easeInBack, collapse, leaveDecor, leaveStroke, leaveFlash")
 const S = load("modules/common/functions/WelcomeSlides.js", "SLIDES, heroMs, HERO_MS, LEAVE_MS, leaveMs, subOf, heroCenter, heroPose, HERO_POSE")
+const WT = load("modules/common/functions/WelcomeTypewriter.js",
+    "LETTER_ASPECT, TITLE_TEXT, SUBTITLE_TEXT, OPEN_RING_MS, TITLE_START_DELAY_MS, SUBTITLE_LEAD_MS, POST_SUBTITLE_HOLD_MS, EXIT_RING_MS, EXIT_FLAME_SCALE, letterGeometry, buildSchedule, totalDurationMs, maxRadiusFor")
 
 let fails = 0
 function ok(c, m) { if (!c) { fails++; console.log("FAIL", m) } else console.log("ok  ", m) }
@@ -259,7 +261,7 @@ const read = rel => fs.readFileSync(path.join(top, rel), "utf8")
 const dir = path.join(top, "modules", "sekai", "welcome")
 const files = fs.readdirSync(dir).filter(f => f.endsWith(".qml"))
 const types = new Set(files.map(f => f.replace(".qml", "")))
-ok(files.length === 14, "the welcome folder has its 14 components (" + files.length + ")")
+ok(files.length === 15, "the welcome folder has its 15 components (" + files.length + ")")
 for (const f of files.concat(["../../../services/WelcomeService.qml"])) {
     const src = fs.readFileSync(path.join(dir, f), "utf8")
     // strings first (a "file://" would otherwise look like the start of a comment), then comments
@@ -355,6 +357,59 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
     ok(/id: "vs"[^\n]*C: "#9d176d"[^\n]*F: "#c0268a"[^\n]*lockPink: "#9d176d"/.test(th), "default vs profile uses dark magenta (#9d176d / #c0268a) instead of dominating red")
     const ign = codeOf("modules/sekai/welcome/WelcomeIgnition.qml")
     ok(/Theme\.pal\.C \|\| "#9d176d"/.test(ign), "WelcomeIgnition follows Theme.pal.C with dark magenta fallback")
+}
+// ---- Page 1 cinematic redesign: typewriter cadence, letterhead geometry, shaders & assets ----
+{
+    ok(WT.TITLE_TEXT === "DECKARDS\nDECK", "Page 1 title text is stacked DECKARDS / DECK")
+    ok(WT.SUBTITLE_TEXT === "WELCOME TO YOUR BLADE/NOIR CYBERPUNK DESKTOP SHELL", "Page 1 subtitle has exact Blade/Noir wording")
+    ok(WT.TITLE_START_DELAY_MS === 1000 && WT.POST_SUBTITLE_HOLD_MS === 1500, "Page 1 waits ~1s before typing title and ~1.5s after subtitle before incinerating")
+    ok(WT.EXIT_RING_MS > WT.OPEN_RING_MS && WT.EXIT_FLAME_SCALE >= 2.0, "Page 1 -> Page 2 incineration is slower than opening and has a >=2x larger flame front")
+
+    const g1440 = WT.letterGeometry(2560, 1440, 42)
+    ok(g1440.margin === 42 && g1440.y === 42 && g1440.height === 1440 - 84, "letterGeometry honors ~1cm DPI margin top and bottom")
+    ok(Math.abs((g1440.width / g1440.height) - WT.LETTER_ASPECT) < 0.01 && g1440.x === Math.round((2560 - g1440.width) * 0.5), "letterGeometry preserves 3:4 aspect and centers horizontally")
+
+    const gFallback = WT.letterGeometry(1920, 1080, 0)
+    ok(gFallback.margin >= 24 && gFallback.margin <= 60 && gFallback.y === gFallback.margin, "letterGeometry falls back gracefully when DPI is absent")
+
+    const gNarrow = WT.letterGeometry(500, 1600, 38)
+    ok(gNarrow.width <= 500 - 2 * gNarrow.margin && Math.abs((gNarrow.width / gNarrow.height) - WT.LETTER_ASPECT) < 0.01, "letterGeometry clamps cleanly on narrow portrait screens")
+
+    const tSched = WT.buildSchedule(WT.TITLE_TEXT, { baseMs: 118, leadMs: 0, seed: 201911 })
+    ok(tSched.length === WT.TITLE_TEXT.length, "title schedule has one entry per character")
+    const retStep = tSched.find(s => s.ch === "\n")
+    ok(retStep && retStep.soundKind === "return" && retStep.delayMs >= 290, "newline uses carriage-return sound and pause")
+    const keyDelays = tSched.filter(s => s.index > 0 && s.soundKind === "key").map(s => s.delayMs)
+    ok(new Set(keyDelays).size >= 4 && keyDelays.every(d => d >= 58 && d <= 360), "human typing cadence has natural jitter in medium speed range")
+    let noDoubleVariant = true, prevV = -1
+    for (const s of tSched) {
+        if (s.soundKind === "key") {
+            if (s.variant === prevV) noDoubleVariant = false
+            prevV = s.variant
+        }
+    }
+    ok(noDoubleVariant, "consecutive keystrokes never repeat the exact same sound variant")
+
+    const sSched = WT.buildSchedule(WT.SUBTITLE_TEXT, { baseMs: 102, leadMs: 220, seed: 492107 })
+    ok(sSched.length === WT.SUBTITLE_TEXT.length && sSched.filter(s => s.ch === " ").every(s => s.soundKind === "space"), "subtitle spaces map to mechanical spacebar sound")
+    ok(WT.totalDurationMs(sSched) > 4000 && WT.totalDurationMs(sSched) < 12000, "subtitle total typing time matches realistic medium human typing speed (" + WT.totalDurationMs(sSched) + " ms)")
+    ok(WT.maxRadiusFor(1920, 1080, 960, 540, 110) > Math.hypot(960, 540) + 100, "maxRadiusFor clears every screen corner plus flame tail")
+
+    // Bundled assets & compiled Qt6 shaders
+    ok(fs.existsSync(path.join(top, "assets", "images", "welcome-letter.jpeg")), "Tyrell letterhead asset is bundled in assets/images/welcome-letter.jpeg")
+    const wavs = ["typewriter-key-1.wav", "typewriter-key-2.wav", "typewriter-key-3.wav", "typewriter-key-4.wav", "typewriter-space.wav", "typewriter-return.wav"]
+    ok(wavs.every(w => {
+        const p = path.join(top, "assets", "sounds", w)
+        return fs.existsSync(p) && fs.readFileSync(p).slice(0, 4).toString("ascii") === "RIFF"
+    }), "all 6 mechanical typewriter RIFF WAV samples exist in assets/sounds/")
+    const sh = ["welcome_fire_ring.vert", "welcome_fire_ring.vert.qsb", "welcome_fire_ring.frag", "welcome_fire_ring.frag.qsb",
+                "welcome_ember_rain.vert", "welcome_ember_rain.vert.qsb", "welcome_ember_rain.frag", "welcome_ember_rain.frag.qsb"]
+    ok(sh.every(f => fs.existsSync(path.join(top, "shaders", f))), "both welcome_fire_ring and welcome_ember_rain shaders and compiled .qsb binaries exist")
+
+    const p1 = codeOf("modules/sekai/welcome/WelcomePageOne.qml")
+    ok(!/import Quickshell/.test(p1) && !/import qs\.services/.test(p1), "WelcomePageOne knows nothing about Quickshell or services")
+    ok(/welcome-letter\.jpeg/.test(read("modules/sekai/welcome/WelcomePageOne.qml")) && /welcome_ember_rain\.frag\.qsb/.test(read("modules/sekai/welcome/WelcomePageOne.qml")) && /SoundEffect/.test(p1), "WelcomePageOne wires Tyrell letterhead, ember rain/ignition shader, and SoundEffect pool")
+    ok(/WelcomePageOne/.test(page) && /welcome_fire_ring\.frag\.qsb/.test(page) && /id: openRingAnim/.test(page) && /id: incinerateRingAnim/.test(page), "WelcomePage wires WelcomePageOne and both opening and Page 1->2 fire-ring transitions")
 }
 // ---- welcome-state.sh, the real script, in a throwaway state folder ----
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "welcome-test-"))

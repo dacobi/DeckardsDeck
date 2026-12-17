@@ -21,9 +21,11 @@ Scope {
     id: root
 
     readonly property string focusedName: Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
+    property int sharedSlideIndex: 0
 
     Loader {
         active: WelcomeService.active
+        onActiveChanged: if (active) root.sharedSlideIndex = 0
 
         sourceComponent: Variants {
             model: Quickshell.screens
@@ -62,8 +64,11 @@ Scope {
                 WelcomePage {
                     anchors.fill: parent
                     showContent: win.isTarget
+                    externalIndex: root.sharedSlideIndex
+                    screenSeed: 1.73 + (modelData ? modelData.name.length * 0.61 : 0)
                     closing: WelcomeService.closing
                     wallpaper: WallpaperService.imagePath
+                    onIndexChanged: if (win.isTarget) root.sharedSlideIndex = index
                     onLeaveRequested: skipped => {
                         // a skip or a finish both count as "seen"
                         WelcomeService.beginClose()
