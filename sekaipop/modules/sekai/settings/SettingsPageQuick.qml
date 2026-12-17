@@ -132,6 +132,13 @@ SettingsPage {
             checked: SettingsService.flag("bar.visible")
             onToggled: SettingsService.toggle("bar.visible")
         }
+
+        SettingToggle {
+            icon: "layers"
+            label: "Clip"
+            checked: SettingsService.flag("clip.visible")
+            onToggled: SettingsService.toggle("clip.visible")
+        }
     }
 
     SectionCard {
