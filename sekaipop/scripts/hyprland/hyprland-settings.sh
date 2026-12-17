@@ -27,6 +27,8 @@
 dir="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
 file="$dir/sekaipop_overrides.lua"
 MARK='-- sekaipop:hypr:'
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+CORNERS_SCRIPT="$SCRIPT_DIR/cyberpunk-corners.sh"
 
 # general.gaps_in 5 int  ->  { ["general"] = { ["gaps_in"] = 5 } }
 lua_table() {
@@ -113,6 +115,23 @@ case "$1" in
                 *[!A-Za-z0-9%\ ]*|"") exit 2 ;;
             esac
         fi
+        if [ "$path" = decoration.corner_asymmetric ]; then
+            mkdir -p "$dir" || exit 1
+            [ -e "$file" ] || : > "$file"
+            drop_marker "$path" || exit 1
+            if [ "$value" = "true" ] || [ "$value" = "1" ]; then
+                so_path=$(sh "$CORNERS_SCRIPT" plugin-path)
+                if command -v hyprctl >/dev/null 2>&1; then
+                    sh "$CORNERS_SCRIPT" enable || exit 1
+                fi
+                printf 'pcall(hl.plugin.load, [==[%s]==]) %s%s\n' "$so_path" "$MARK" "$path" >> "$file"
+            else
+                if command -v hyprctl >/dev/null 2>&1; then
+                    sh "$CORNERS_SCRIPT" disable || true
+                fi
+            fi
+            exit 0
+        fi
         mkdir -p "$dir" || exit 1
         [ -e "$file" ] || : > "$file"
         drop_marker "$path" || exit 1
@@ -156,6 +175,7 @@ case "$1" in
     reset)
         [ -f "$file" ] || exit 0
         drop_marker "$2" || exit 1
+        [ "$2" = decoration.corner_asymmetric ] && sh "$CORNERS_SCRIPT" disable >/dev/null 2>&1 || true
         command -v hyprctl >/dev/null 2>&1 && hyprctl reload >/dev/null 2>&1
         ;;
     reset-all)
@@ -165,6 +185,7 @@ case "$1" in
         [ $? -le 1 ] || { rm -f "$tmp"; exit 1; }
         chmod 644 "$tmp"
         mv -f "$tmp" "$file" || { rm -f "$tmp"; exit 1; }
+        sh "$CORNERS_SCRIPT" disable >/dev/null 2>&1 || true
         command -v hyprctl >/dev/null 2>&1 && hyprctl reload >/dev/null 2>&1
         ;;
     read)
@@ -173,6 +194,16 @@ case "$1" in
         for path in "$@"; do
             if [ "$path" = animation.workspaces ]; then
                 printf '%s=%s\n' "$path" "$(anim_style)"
+                continue
+            fi
+            if [ "$path" = decoration.corner_asymmetric ]; then
+                loaded=$(sh "$CORNERS_SCRIPT" status 2>/dev/null || echo 0)
+                if [ "$loaded" != "1" ] && [ -f "$file" ] && grep -q -F -e "${MARK}decoration.corner_asymmetric" "$file"; then
+                    if sh "$CORNERS_SCRIPT" enable >/dev/null 2>&1; then
+                        loaded=1
+                    fi
+                fi
+                printf '%s=%s\n' "$path" "$loaded"
                 continue
             fi
             # "int: 5" / "float: 0.9" / "str: dwindle" / "custom type: 5 5 5 5"
