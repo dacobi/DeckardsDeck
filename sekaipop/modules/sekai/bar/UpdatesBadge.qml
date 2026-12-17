@@ -54,6 +54,11 @@ Item {
     property int shownCount: count
     onCountChanged: if (count > 0) shownCount = count
 
+    readonly property bool hasUpdates: root.count > 0
+    readonly property real idleSize: mt.pillHeight
+    readonly property real activeSize: 42
+    readonly property real activeZoom: root.activeSize / root.idleSize
+
     implicitWidth: mt.pillHeight
     implicitHeight: mt.pillHeight + mt.shadowOffset
 
@@ -61,22 +66,40 @@ Item {
         id: pill
         anchors.fill: parent
         cornerRadius: mt.radiusBadge
-        ringWidth: 8
-        capKeepsFill: root.nudging || root.count > 0   // Capsule bar: coloured only while there is news
-        fillColor: root.nudging ? mt.warnFill : (root.count > 0 ? mt.accentMint : mt.surface)
+        ringWidth: mt.edgy ? 6 : 8
+        capKeepsFill: root.nudging || root.hasUpdates   // Capsule bar: coloured only while there is news
+        ringColorTop: mt.edgy
+            ? (root.hasUpdates ? mt.accentCyan : mt.hudBorder)
+            : mt.ringWhite
+        ringColorBottom: ringColorTop
+        fillColor: mt.edgy
+            ? (root.hasUpdates ? mt.accentCyan : mt.chipFill)
+            : (root.nudging ? mt.warnFill : (root.hasUpdates ? mt.accentMint : mt.surface))
         pressed: area.pressed
+        scale: mt.edgy && !pill.capsule && root.hasUpdates ? root.activeZoom : 1.0
+
         Behavior on fillColor {
             ColorAnimation { duration: 220 }
+        }
+        Behavior on scale {
+            NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
         }
 
         MaterialIcon {
             id: glyph
             anchors.centerIn: parent
-            size: 18
+            anchors.horizontalCenterOffset: mt.edgy && root.hasUpdates ? -5 : 0
+            anchors.verticalCenterOffset: mt.edgy && root.hasUpdates ? 4 : 0
+            size: mt.edgy && root.hasUpdates ? 15 : 18
             fill: root.nudging ? 1 : 0
-            color: root.count > 0 ? mt.colBorder : mt.ink
+            color: mt.edgy
+                ? (root.hasUpdates ? Qt.color("#07080e") : mt.chipInk)
+                : (root.hasUpdates ? mt.colBorder : mt.ink)
             name: root.busy ? "sync" : "system_update_alt"
             transformOrigin: Item.Center
+
+            Behavior on anchors.horizontalCenterOffset { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on anchors.verticalCenterOffset { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
             RotationAnimator on rotation {
                 running: root.busy
@@ -109,10 +132,30 @@ Item {
             }
         }
 
+        // Cyberpunk bare count (no colorful badge box around the number).
+        Text {
+            visible: mt.edgy && opacity > 0.01
+            opacity: root.hasUpdates ? 1 : 0
+            anchors {
+                top: parent.top
+                right: parent.right
+                topMargin: 2
+                rightMargin: 5
+            }
+            text: root.shownCount > 99 ? "99+" : root.shownCount
+            color: Qt.color("#07080e")
+            font.family: mt.fontFamily
+            font.pixelSize: root.shownCount > 99 ? 8 : 10
+            font.weight: Font.ExtraBold
+            font.styleName: mt.fontStyleBold
+            Behavior on opacity { NumberAnimation { duration: 180 } }
+        }
+
+        // Classic SekaiPop floating count badge (disabled in Cyberpunk mode).
         Rectangle {
-            visible: opacity > 0.01
-            opacity: root.count > 0 ? 1 : 0
-            scale: root.count > 0 ? 1 : 0.5
+            visible: !mt.edgy && opacity > 0.01
+            opacity: root.hasUpdates ? 1 : 0
+            scale: root.hasUpdates ? 1 : 0.5
             Behavior on opacity {
                 NumberAnimation { duration: 200 }
             }
@@ -148,7 +191,9 @@ Item {
 
     MouseArea {
         id: area
-        anchors.fill: parent
+        anchors.centerIn: parent
+        width: (mt.edgy && !pill.capsule && root.hasUpdates) ? root.activeSize : root.width
+        height: (mt.edgy && !pill.capsule && root.hasUpdates) ? (root.activeSize + mt.shadowOffset) : root.height
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         acceptedButtons: Qt.LeftButton | Qt.RightButton

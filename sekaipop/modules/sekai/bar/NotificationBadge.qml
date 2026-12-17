@@ -25,6 +25,11 @@ Item {
     // What the hover tag says.
     readonly property string tipText: (root.count === 0 ? "No notifications" : root.count + (root.count === 1 ? " notification" : " notifications")) + (root.doNotDisturb ? " · do not disturb" : "")
 
+    readonly property bool hasNotifications: !root.doNotDisturb && root.count > 0
+    readonly property real idleSize: mt.pillHeight
+    readonly property real activeSize: 42
+    readonly property real activeZoom: root.activeSize / root.idleSize
+
     signal clicked()
 
     implicitWidth: mt.pillHeight
@@ -34,20 +39,65 @@ Item {
         id: pill
         anchors.fill: parent
         cornerRadius: mt.radiusBadge
-        ringWidth: 8
-        fillColor: root.doNotDisturb ? mt.surface : mt.accentCyan
+        ringWidth: mt.edgy ? 6 : 8
+        capKeepsFill: root.hasNotifications
+        ringColorTop: mt.edgy
+            ? (root.hasNotifications ? mt.accentCyan : mt.hudBorder)
+            : mt.ringWhite
+        ringColorBottom: ringColorTop
+        fillColor: mt.edgy
+            ? (root.hasNotifications ? mt.accentCyan : mt.chipFill)
+            : (root.doNotDisturb ? mt.surface : mt.accentCyan)
         pressed: area.pressed
+        scale: mt.edgy && !pill.capsule && root.hasNotifications ? root.activeZoom : 1.0
+
+        Behavior on fillColor {
+            ColorAnimation { duration: 220 }
+        }
+        Behavior on scale {
+            NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
+        }
 
         MaterialIcon {
             // (Capsule: the chip is dark, so the ink is the chip's own.)
-            color: pill.capsule ? mt.capInk : (root.doNotDisturb ? mt.ink : mt.colBorder)
+            color: pill.capsule
+                ? mt.capInk
+                : (mt.edgy
+                    ? (root.hasNotifications ? Qt.color("#07080e") : mt.chipInk)
+                    : (root.doNotDisturb ? mt.ink : mt.colBorder))
+            opacity: mt.edgy && root.doNotDisturb ? 0.55 : 1.0
             anchors.centerIn: parent
-            size: 18
+            anchors.horizontalCenterOffset: mt.edgy && root.hasNotifications ? -5 : 0
+            anchors.verticalCenterOffset: mt.edgy && root.hasNotifications ? 4 : 0
+            size: mt.edgy && root.hasNotifications ? 15 : 18
             name: root.doNotDisturb ? "notifications_off" : "notifications_active"
+
+            Behavior on anchors.horizontalCenterOffset { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on anchors.verticalCenterOffset { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
         }
 
+        // Cyberpunk bare count (no colorful badge box around the number).
+        Text {
+            visible: mt.edgy && opacity > 0.01
+            opacity: root.hasNotifications ? 1 : 0
+            anchors {
+                top: parent.top
+                right: parent.right
+                topMargin: 2
+                rightMargin: 5
+            }
+            text: root.count > 99 ? "99+" : root.count
+            color: Qt.color("#07080e")
+            font.family: mt.fontFamily
+            font.pixelSize: root.count > 99 ? 8 : 10
+            font.weight: Font.ExtraBold
+            font.styleName: mt.fontStyleBold
+            Behavior on opacity { NumberAnimation { duration: 180 } }
+        }
+
+        // Classic SekaiPop floating red pill badge (disabled in Cyberpunk mode).
         Rectangle {
-            visible: !root.doNotDisturb && root.count > 0
+            visible: !mt.edgy && root.hasNotifications
             anchors {
                 top: parent.top
                 right: parent.right
@@ -77,7 +127,9 @@ Item {
 
     MouseArea {
         id: area
-        anchors.fill: parent
+        anchors.centerIn: parent
+        width: (mt.edgy && !pill.capsule && root.hasNotifications) ? root.activeSize : root.width
+        height: (mt.edgy && !pill.capsule && root.hasNotifications) ? (root.activeSize + mt.shadowOffset) : root.height
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: root.clicked()
