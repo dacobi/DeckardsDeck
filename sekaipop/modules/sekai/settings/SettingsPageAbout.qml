@@ -216,10 +216,9 @@ SettingsPage {
             label: "Play welcome screen"
             detail: GameModeService.enabled ? "Not while Game Mode is on" : "Replay the first-start tour"
             onActivated: {
-                // Close the settings phone first so the tour opens over the
-                // desktop, not over a phone that is still flipping away.
-                if (page.host)
-                    page.host.closeRequested()
+                // WelcomeService.open() immediately closes and unmaps QuickPanel / Settings
+                // via QuickPanel's WelcomeService listener (instead of settingsBack() turning
+                // back into QuickPanel underneath the tour).
                 WelcomeService.open()
             }
         }

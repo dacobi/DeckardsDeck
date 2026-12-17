@@ -395,7 +395,12 @@ Scope {
     // `entry` is the screen it comes up on ("quick" unless asked otherwise). The
     // route is set before `open` flips so the face is already there on the first
     // frame instead of sliding in during the pull-out.
+    // True while the Welcome Tour overlay is on screen; keeps QuickPanel / Settings inert.
+    readonly property bool welcomeActive: WelcomeService.active
+
     function openOn(screen, entry) {
+        if (welcomeActive)
+            return
         stopRing()
         // Opened from nothing: it starts on `entry`, with that as the floor.
         if (!open)
@@ -509,6 +514,8 @@ Scope {
     }
 
     function openLandscape(kind, screen, side) {
+        if (welcomeActive)
+            return
         if (settingsOpen) {
             swapLandscape(kind, side)
             return
@@ -655,6 +662,8 @@ Scope {
     // up if it's down, then buzz. The card itself is driven straight off
     // the source's toast / toastActive (see the panelFace bindings).
     function alert() {
+        if (welcomeActive)
+            return
         // Only the tip is up: it becomes the alert's phone, which rises a bit
         // further to show the card. alertUp first, so `up` never drops.
         if (peekUp && !open) {
@@ -684,7 +693,7 @@ Scope {
     // The hot edge with "Peek first" on: bring up just the tip, unless the phone
     // is already up for some other reason (then it is left as it is).
     function peekOn(screen) {
-        if (up || settingsOpen)
+        if (welcomeActive || up || settingsOpen)
             return
         stopRing()
         if (screen)
@@ -697,6 +706,8 @@ Scope {
     // A click on the peeking tip: the whole phone, as a normal open. Also while it
     // is dropping: it comes back up as the full phone.
     function claimPeek() {
+        if (welcomeActive)
+            return
         if (peeking)
             open = true
     }
@@ -782,6 +793,8 @@ Scope {
     // Open on the Apps screen: the phone's floor is Apps, so Escape closes it
     // (a launcher, not a detour through Quick).
     function openAppsOn(screen) {
+        if (welcomeActive)
+            return
         LauncherBarService.pickingLauncherId = ""
         if (open && !settingsShown && (!screen || screen === targetScreen)) {
             goApps("")
@@ -1803,6 +1816,7 @@ Scope {
     readonly property bool grabWanted: (open || settingsOpen) && win.shown && !PanelImages.busy
                                        && !root.useCatcher && !root.coverCheat
                                        && LockState.phase === "idle"
+                                       && !WelcomeService.active
 
     onGrabWantedChanged: {
         if (grabWanted) {
@@ -1854,6 +1868,37 @@ Scope {
                 grab.active = false
                 if (root.open || root.settingsOpen)
                     root.close()
+            }
+        }
+    }
+
+    // Hard-close and unmap the Quick Panel / Settings whenever the Welcome Tour opens
+    // so its Overlay window, hot edge, and focus grab never intercept Page 2 clicks.
+    Connections {
+        target: WelcomeService
+
+        function onActiveChanged() {
+            if (WelcomeService.active) {
+                grabDelay.stop()
+                grab.active = false
+                backSettle.stop()
+                stopRing()
+                enterAnim.stop()
+                exitAnim.stop()
+                exitDelay.stop()
+                flipPrep.stop()
+                flipAnim.stop()
+                settingsEnter.stop()
+                settingsExit.stop()
+                root.alertUp = false
+                root.peekUp = false
+                root.turningBack = false
+                root.open = false
+                root.settingsOpen = false
+                stage.lift = stage.hiddenLift
+                stage.flip = 0
+                stage.sAlpha = 0
+                win.keepAlive = false
             }
         }
     }
@@ -1924,7 +1969,7 @@ Scope {
             // With the bar on the bottom edge the strip lies over the bar's own bottom
             // 4 px; Bar.qml cuts that spot out of its input region (hotCut) so the
             // pointer reaches this window there. The notification bell opens the panel too.
-            visible: root.hotEdge
+            visible: root.hotEdge && !WelcomeService.active
             color: "transparent"
             exclusionMode: ExclusionMode.Ignore
             anchors {
@@ -2062,7 +2107,7 @@ Scope {
                     win.keepAlive = false
             }
         }
-        visible: shown || keepAlive
+        visible: (shown || keepAlive) && !WelcomeService.active
         color: "transparent"
 
         // Sits on the bottom edge, centered (no left / right anchor), and

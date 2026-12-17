@@ -461,15 +461,20 @@ Item {
         }
     }
 
-    // Detects mouse touch/click on the default wallpaper to open the Defaults cyberpad immediately
+    // Detects any mouse press or pointer touch on the default wallpaper to open
+    // the Defaults cyberpad immediately and cancel the 5s auto-open countdown.
     MouseArea {
         id: wallpaperTriggerArea
         anchors.fill: parent
         z: 25
         hoverEnabled: true
+        acceptedButtons: Qt.AllButtons
         enabled: root.showContent && root.phase === 3 && !root.defaultsOpened
         visible: enabled
-        onClicked: root.openDefaultsPanel()
+        onPressed: mouse => {
+            mouse.accepted = true;
+            root.openDefaultsPanel();
+        }
         onPositionChanged: mouse => {
             if (!root.triggerArmed)
                 return;

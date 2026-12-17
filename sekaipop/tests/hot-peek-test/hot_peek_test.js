@@ -55,7 +55,7 @@ const fn = name => {
 }
 function makeRoot() {
     const r = { open: false, alertUp: false, peekUp: false, alertMode: false, peekMode: false,
-                settingsOpen: false, targetScreen: "A", rings: 0, turningBack: false,
+                settingsOpen: false, welcomeActive: false, targetScreen: "A", rings: 0, turningBack: false,
                 buzzRiseMs: 700, buzzTimer: { restart() {} }, closed: 0 }
     Object.defineProperty(r, "up", { get() { return this.open || this.alertUp || this.peekUp } })
     Object.defineProperty(r, "peeking", { get() { return this.peekMode && !this.open } })

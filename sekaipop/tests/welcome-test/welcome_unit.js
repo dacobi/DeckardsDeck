@@ -467,6 +467,9 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
     ok(/property bool use24h: true/.test(clockRaw) && /s\.use24h !== false/.test(clockRaw), "ClockService default use24h agrees with SettingsService.defaults")
     const scrRaw = read("modules/sekai/welcome/WelcomeScreen.qml")
     ok(/SettingsDefaultsStage/.test(scrRaw) && /defaultsOverlayComponent/.test(scrRaw) && /isFirstRun: WelcomeService\.automatic/.test(scrRaw) && /defaultsOverlayComponent/.test(p2), "WelcomeScreen injects SettingsDefaultsStage and isFirstRun into WelcomePageTwo while keeping WelcomePage/WelcomePageTwo service-free")
+    const qpRaw = read("modules/sekai/quickPanel/QuickPanel.qml")
+    ok(/target: WelcomeService/.test(qpRaw) && /!WelcomeService\.active/.test(qpRaw) && /visible: root\.hotEdge && !WelcomeService\.active/.test(qpRaw) && /visible: \(shown \|\| keepAlive\) && !WelcomeService\.active/.test(qpRaw), "QuickPanel hard-closes and suppresses its Overlay window, hot edge, and focus grab whenever WelcomeService.active is true")
+    ok(/id: wallpaperTriggerArea[\s\S]{0,260}acceptedButtons: Qt\.AllButtons[\s\S]{0,200}onPressed:[\s\S]{0,120}root\.openDefaultsPanel\(\)/.test(p2), "WelcomePageTwo opens Defaults and cancels the 5s timer immediately on any mouse press")
 }
 // ---- welcome-state.sh, the real script, in a throwaway state folder ----
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "welcome-test-"))
