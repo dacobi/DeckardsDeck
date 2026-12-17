@@ -454,9 +454,11 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
         ok(cnt("{") === cnt("}") && cnt("(") === cnt(")") && cnt("[") === cnt("]"), label + ": brackets balance")
     }
     ok(!/SearchPill/.test(defStageRaw) && !/SekaiNavKey/.test(defStageRaw) && /text: "DEFAULTS"/.test(defStageRaw), "SettingsDefaultsStage has single 'DEFAULTS' page without Search or Menu widgets")
+    ok(!/root\.straightK\s*=/.test(defStageRaw), "SettingsDefaultsStage never imperatively breaks its straightK 2.5D/2D binding")
     ok(/DONE CONFIGURING DEFAULTS\?/.test(defStageRaw) && /APPLY/.test(defStageRaw) && /CANCEL/.test(defStageRaw), "SettingsDefaultsStage includes Apply (default) / Cancel confirmation popup")
     ok(/BASELINE CALIBRATION COMPLETE/.test(defStageRaw) && /qs -c sekaipop ipc call/.test(defStageRaw) && /ENTER DESKTOP/.test(defStageRaw), "SettingsDefaultsStage includes black/green Baseline terminal with qs IPC examples and Enter Desktop button")
     ok(["time.use24h", "KeyboardLayoutService", "quick.flat", "settings.flat", "ThemeService.groups", "matugen", "clip.visible", "setWindowCornerStyle", "screensaver.enabled", "idle.lock", "idle.screenOff", "idle.sleep"].every(k => defPageRaw.indexOf(k) >= 0), "SettingsPageDefaults wires all requested default settings")
+    ok(/page\.secondLayout = ""/.test(defPageRaw) && /label: "None"/.test(defPageRaw) && /label: "Use wallpaper colors"/.test(defPageRaw) && !/\(realtime\)/i.test(defPageRaw), "SettingsPageDefaults defaults secondary language to None and omits (realtime) from wallpaper colors label")
     const ssRaw = read("services/SettingsService.qml")
     ok(/"time\.use24h": true/.test(ssRaw) && /"quick\.flat": false/.test(ssRaw) && /"settings\.flat": false/.test(ssRaw) && /"clip\.visible": true/.test(ssRaw), "SettingsService shipped defaults match 24H, 2.5D pose, and Clip ON")
     const scrRaw = read("modules/sekai/welcome/WelcomeScreen.qml")

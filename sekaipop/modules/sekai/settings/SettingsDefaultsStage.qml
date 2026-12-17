@@ -72,8 +72,8 @@ Item {
     }
     readonly property bool straightMoving: Math.abs(root.straightK - (root.flatLook ? 1 : 0)) > 0.005
 
-    readonly property real anchorX: root.flatLook ? phone.frontCenter.x : phone.screenCenterX
-    readonly property real anchorY: root.flatLook ? phone.frontCenter.y : phone.screenCenterY
+    readonly property real anchorX: phone.screenCenterX + (phone.frontCenter.x - phone.screenCenterX) * root.straightK
+    readonly property real anchorY: phone.screenCenterY + (phone.frontCenter.y - phone.screenCenterY) * root.straightK
 
     // Live clock chip strings reacting immediately to the 24-hour toggle
     property string clockText: ""
@@ -106,7 +106,6 @@ Item {
         root.terminalReady = false
         defaultsPage.initDefaults()
         root.updateClock()
-        root.straightK = 0 // always starts in 2.5D pose
         root.pop = 0
         root.alpha = 0
         root.tilt = 1

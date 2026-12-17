@@ -35,7 +35,7 @@ SettingsPage {
     readonly property var secondLanguageOptions: {
         const primary = KeyboardLayoutService.primaryLayout
         const second = page.secondLayout
-        const out = [{ id: "", label: "None (English only)", icon: "block" }]
+        const out = [{ id: "", label: "None", icon: "block" }]
         for (const l of KeyboardLayoutService.commonLayouts) {
             if (l.id !== primary)
                 out.push({ id: l.id, label: l.label + " (" + l.id.toUpperCase() + ")", icon: "language" })
@@ -55,7 +55,7 @@ SettingsPage {
 
     function initDefaults() {
         page.use24h = true
-        page.secondLayout = KeyboardLayoutService.secondLayout || ""
+        page.secondLayout = ""
         page.secondLayoutDraft = ""
         page.use25D = true
         const curTheme = ThemeService.themeFor(page.screenName) || "vs"
@@ -180,7 +180,7 @@ SettingsPage {
 
         SettingToggle {
             icon: "wallpaper"
-            label: "Use wallpaper colors (realtime)"
+            label: "Use wallpaper colors"
             detail: page.colorScheme === "matugen"
                 ? "ON · extracting live palette from your wallpaper via matugen"
                 : "OFF · using a fixed Noir sector color scheme"
