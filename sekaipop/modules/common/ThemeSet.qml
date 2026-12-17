@@ -41,32 +41,23 @@ QtObject {
     readonly property bool dark: ThemeService.dark          // true for dark AND darker
     readonly property bool darker: ThemeService.darker
 
-    // "cyberpunk" (default, angular cyberdeck look) or "sekaipop" (classic curvy look).
-    readonly property string widgetStyle: SettingsService.get("appearance.style") === "sekaipop"
-        ? "sekaipop" : "cyberpunk"
-    readonly property bool edgy: widgetStyle === "cyberpunk"
+    // Always Cyberpunk (angular cyberdeck geometry).
+    readonly property string widgetStyle: "cyberpunk"
+    readonly property bool edgy: true
 
-    // Quick Panel (Cyberdeck) style: "auto" (follows widgetStyle), "cyberpunk", or "sekaipop".
-    readonly property string quickStyleSetting: {
-        const s = SettingsService.get("quick.style")
-        return (s === "cyberpunk" || s === "sekaipop") ? s : "auto"
-    }
-    readonly property string quickStyle: quickStyleSetting === "auto" ? widgetStyle : quickStyleSetting
-    readonly property bool quickEdgy: quickStyle === "cyberpunk"
-    readonly property int quickRadiusOuter: quickEdgy ? 3 : 18
-    readonly property int quickRadiusInner: quickEdgy ? 2 : 12
+    // Quick Panel (Cyberdeck) style — always Cyberpunk.
+    readonly property string quickStyle: "cyberpunk"
+    readonly property bool quickEdgy: true
+    readonly property int quickRadiusOuter: 3
+    readonly property int quickRadiusInner: 2
 
-    // Rotate-out Settings Panel style & 2D/2.5D pose:
-    readonly property string settingsStyleSetting: {
-        const s = SettingsService.get("settings.style")
-        return (s === "cyberpunk" || s === "sekaipop") ? s : "auto"
-    }
-    readonly property string settingsStyle: settingsStyleSetting === "auto" ? widgetStyle : settingsStyleSetting
-    readonly property bool settingsEdgy: settingsStyle === "cyberpunk"
+    // Rotate-out Settings Panel style & 2D/2.5D pose — always Cyberpunk.
+    readonly property string settingsStyle: "cyberpunk"
+    readonly property bool settingsEdgy: true
     readonly property bool settingsFlat: SettingsService.flag("settings.flat") || GameModeService.enabled
-    readonly property int settingsCornerRadius: settingsEdgy ? 6 : 24
-    readonly property int settingsRadiusOuter: settingsEdgy ? 3 : 20
-    readonly property int settingsRadiusInner: settingsEdgy ? 2 : 12
+    readonly property int settingsCornerRadius: 6
+    readonly property int settingsRadiusOuter: 3
+    readonly property int settingsRadiusInner: 2
 
     // Light mode: how much of the theme's border colour stays in the border
     // and in the drop shadow (0 = white, 1 = the full navy). Lower = lighter.

@@ -225,21 +225,6 @@ SettingsPage {
         title: "Quick Panel"
 
         SettingChoice {
-            label: "Cyberdeck style"
-            sublabel: "Auto follows the main Look style, or override the popup Cyberdeck to Cyberpunk or SekaiPop"
-            current: {
-                const s = SettingsService.get("quick.style")
-                return (s === "cyberpunk" || s === "sekaipop") ? s : "auto"
-            }
-            options: [
-                { id: "auto", label: "Auto", icon: "hdr_auto" },
-                { id: "cyberpunk", label: "Cyberpunk", icon: "terminal" },
-                { id: "sekaipop", label: "SekaiPop", icon: "auto_awesome" }
-            ]
-            onPicked: id => SettingsService.set("quick.style", id)
-        }
-
-        SettingChoice {
             label: "Cyberdeck pose"
             sublabel: "2D flat front-on view or 2.5D tilted deck chassis"
             current: SettingsService.flag("quick.flat") ? "flat" : "tilt"
@@ -248,21 +233,6 @@ SettingsPage {
                 { id: "tilt", label: "2.5D Deck", icon: "view_in_ar" }
             ]
             onPicked: id => SettingsService.set("quick.flat", id === "flat")
-        }
-
-        SettingChoice {
-            label: "Settings Panel style"
-            sublabel: "Auto follows the main Look style, or override the rotate-out Settings panel to Cyberpunk or SekaiPop"
-            current: {
-                const s = SettingsService.get("settings.style")
-                return (s === "cyberpunk" || s === "sekaipop") ? s : "auto"
-            }
-            options: [
-                { id: "auto", label: "Auto", icon: "hdr_auto" },
-                { id: "cyberpunk", label: "Cyberpunk", icon: "terminal" },
-                { id: "sekaipop", label: "SekaiPop", icon: "auto_awesome" }
-            ]
-            onPicked: id => SettingsService.set("settings.style", id)
         }
 
         SettingChoice {

@@ -9,19 +9,19 @@ const S = fs.readFileSync(root + 'services/SettingsService.qml', 'utf8')
 const Q = fs.readFileSync(root + 'modules/sekai/settings/SettingsPageQuick.qml', 'utf8')
 const H = fs.readFileSync(root + 'modules/sekai/settings/SettingsPageHyprland.qml', 'utf8')
 
-// six tabs, three per row: the block is full
+// seven tabs (including CLIP), three per row
 const keys = T.match(/TabKey \{\s*icon: "[^"]+"\s*label: "[^"]+"/g) || []
-assert.strictEqual(keys.length, 6, 'six tab keys')
+assert.strictEqual(keys.length, 7, 'seven tab keys')
 assert.deepStrictEqual(keys.map(k => k.match(/label: "([^"]+)"/)[1]),
-    ['WIDGETS', 'BAR', 'DOCK', 'VIEWS', 'THEME', 'PRESETS'], 'the order of the tabs')
-assert.ok(/columns: 3/.test(T), 'still three columns, so six keys make two full rows')
+    ['WIDGETS', 'BAR', 'DOCK', 'CLIP', 'VIEWS', 'THEME', 'PRESETS'], 'the order of the tabs')
+assert.ok(/columns: 4/.test(T), 'four columns in the tab grid')
 assert.ok(/onActivated: \{\s*EditMode\.select\(""\)\s*win\.tab = "views"/.test(T), 'the key opens the tab and lets go of the widget being edited')
 assert.ok(/EditViewsBoard \{\s*visible: win\.tab === "views"/.test(T), 'the board shows on its tab only')
 assert.ok(/win\.tab === "views"\s*\? "[^"]+"/.test(T), 'the heading has a subtitle for it')
-assert.ok(/pickTab: win\.tab === "dock" \|\| win\.tab === "views"/.test(T), 'the hint rows read like the dock tab')
+assert.ok(/pickTab: win\.tab === "dock" \|\| win\.tab === "clip" \|\| win\.tab === "views"/.test(T), 'the hint rows read like the dock/clip tabs')
 
 // the keys are the very switches Settings uses
-const settingKeys = ['appearance.style', 'overview.style', 'overview.position', 'overview.workspaces']
+const settingKeys = ['overview.style', 'overview.position', 'overview.workspaces']
 for (const k of settingKeys) {
     assert.ok(S.includes('"' + k + '"'), k + ' is a real setting')
     assert.ok(B.includes('"' + k + '"'), 'the VIEWS board uses ' + k)
@@ -30,7 +30,7 @@ assert.ok(/set\("overview\.style", modelData\.id\)/.test(B) && /set\("overview\.
 assert.ok(/set\("overview\.position", modelData\.id\)/.test(B) && /set\("overview\.position", id\)/.test(H), 'board side: same write as Settings')
 
 // same option ids as Settings
-for (const id of ['cyberpunk', 'sekaipop', 'board', 'scroll', 'left', 'center', 'right'])
+for (const id of ['board', 'scroll', 'left', 'center', 'right'])
     assert.ok(B.includes('id: "' + id + '"'), 'option ' + id)
 
 // the board's own options hide while Scroll is picked, as in Settings
@@ -61,21 +61,20 @@ console.log('edit_views_test: all checks passed')
 }
 console.log('bar pills checks passed')
 
-// Widget & shell style switcher ("cyberpunk" default vs "sekaipop"): Settings -> Quick, Settings -> Desktop, and Edit Desktop -> VIEWS.
+// Shell style is permanently locked to Cyberpunk (no SekaiPop revert UI in Quick/General/Desktop/Edit Desktop).
 {
     const D = fs.readFileSync(root + 'modules/sekai/settings/SettingsPageDesktop.qml', 'utf8')
+    const G = fs.readFileSync(root + 'modules/sekai/settings/SettingsPageGeneral.qml', 'utf8')
     const TS = fs.readFileSync(root + 'modules/common/ThemeSet.qml', 'utf8')
     const P = fs.readFileSync(root + 'modules/common/widgets/Pill.qml', 'utf8')
-    assert.ok(/"appearance\.style":\s*"cyberpunk"/.test(S), 'appearance.style defaults to cyberpunk')
-    assert.ok(/readonly property bool edgy:\s*widgetStyle === "cyberpunk"/.test(TS), 'ThemeSet exposes edgy flag')
-    assert.ok(/readonly property real effectiveRadius:\s*mt\.edgy/.test(P), 'Pill clamps cornerRadius via effectiveRadius when edgy')
-    assert.ok(/set\("appearance\.style", id\)/.test(Q), 'Settings Quick switches appearance.style')
-    assert.ok(/set\("appearance\.style", id\)/.test(D), 'Settings Desktop switches appearance.style')
-    assert.ok(/set\("appearance\.style", modelData\.id\)/.test(B), 'Edit Desktop VIEWS switches appearance.style')
-    for (const id of ['cyberpunk', 'sekaipop']) {
-        assert.ok(Q.includes('id: "' + id + '"'), 'Settings Quick has option ' + id)
-        assert.ok(D.includes('id: "' + id + '"'), 'Settings Desktop has option ' + id)
-        assert.ok(B.includes('id: "' + id + '"'), 'Edit Desktop VIEWS has option ' + id)
+    const U = fs.readFileSync(root + 'services/UpdateService.qml', 'utf8')
+    assert.ok(/readonly property string widgetStyle:\s*"cyberpunk"/.test(TS) && /readonly property bool edgy:\s*true/.test(TS), 'ThemeSet locks widgetStyle/edgy to Cyberpunk')
+    assert.ok(/readonly property bool quickEdgy:\s*true/.test(TS) && /readonly property bool settingsEdgy:\s*true/.test(TS), 'ThemeSet locks Cyberdeck and Settings Panel to Cyberpunk')
+    assert.ok(/readonly property bool edgy:\s*true/.test(U), 'UpdateService locks edgy to true')
+    assert.ok(/readonly property real effectiveRadius:\s*root\.edgy/.test(P), 'Pill clamps cornerRadius via effectiveRadius when edgy')
+    for (const [label, src] of [['Settings Quick', Q], ['Settings General', G], ['Settings Desktop', D], ['Edit Desktop VIEWS', B]]) {
+        assert.ok(!/appearance\.style|quick\.style|settings\.style/.test(src), label + ' no longer exposes SekaiPop style switcher')
+        assert.ok(!/id:\s*"sekaipop"/.test(src), label + ' has no SekaiPop style option')
     }
     // Multi-hue Cyberpunk HUD roles & chamfered Shape geometry
     for (const role of ['accentFrame', 'accentYellow', 'accentGreen', 'accentAmber', 'hudSurface', 'hudTint'])
@@ -83,4 +82,4 @@ console.log('bar pills checks passed')
     assert.ok(fs.existsSync(root + 'modules/common/widgets/CyberStripe.qml'), 'CyberStripe HUD primitive exists')
     assert.ok(/id:\s*hudFace/.test(P) && /id:\s*hudShadow/.test(P), 'Pill renders 45-degree chamfered HUD Shape and wireframe shadow when edgy')
 }
-console.log('widget style switcher checks passed')
+console.log('cyberpunk-only style checks passed')

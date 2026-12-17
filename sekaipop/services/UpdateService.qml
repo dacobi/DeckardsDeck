@@ -53,7 +53,7 @@ Singleton {
     // True while the look in progress was asked for by the user.
     property bool byUser: false
     readonly property bool watching: SettingsService.flag("updates.shellNotify")
-    readonly property bool edgy: SettingsService.get("quick.style") !== "sekaipop"
+    readonly property bool edgy: true
     property string reason: ""
     property double checkedAt: 0
     // Commits an update would bring: [{ hash, subject, age }]

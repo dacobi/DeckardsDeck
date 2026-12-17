@@ -24,17 +24,6 @@ SettingsPage {
         title: "Look"
 
         SettingChoice {
-            label: "Style"
-            sublabel: "Edgy cyberdeck geometry or classic curvy SekaiPop"
-            current: SettingsService.get("appearance.style")
-            options: [
-                { id: "cyberpunk", label: "Cyberpunk", icon: "terminal" },
-                { id: "sekaipop", label: "SekaiPop", icon: "auto_awesome" }
-            ]
-            onPicked: id => SettingsService.set("appearance.style", id)
-        }
-
-        SettingChoice {
             visible: !NiriWorkspaces.running
             label: "Window corners"
             sublabel: "Round, 45° cut on all corners, or Cyberpunk Cut (top-right & bottom-left only)"
@@ -274,21 +263,6 @@ SettingsPage {
         title: "Cyberdeck"
 
         SettingChoice {
-            label: "Style"
-            sublabel: "Follow the shell look, or pin the popup Cyberdeck to Cyberpunk or SekaiPop"
-            current: {
-                const s = SettingsService.get("quick.style")
-                return (s === "cyberpunk" || s === "sekaipop") ? s : "auto"
-            }
-            options: [
-                { id: "auto", label: "Auto", icon: "hdr_auto" },
-                { id: "cyberpunk", label: "Cyberpunk", icon: "terminal" },
-                { id: "sekaipop", label: "SekaiPop", icon: "auto_awesome" }
-            ]
-            onPicked: id => SettingsService.set("quick.style", id)
-        }
-
-        SettingChoice {
             label: "Pose"
             sublabel: "2.5D tilted deck chassis or 2D flat front-on view"
             current: SettingsService.flag("quick.flat") ? "flat" : "tilt"
@@ -343,21 +317,6 @@ SettingsPage {
 
     SectionCard {
         title: "Settings Panel"
-
-        SettingChoice {
-            label: "Style"
-            sublabel: "Follow the shell look, or pin the rotate-out Settings panel to Cyberpunk or SekaiPop"
-            current: {
-                const s = SettingsService.get("settings.style")
-                return (s === "cyberpunk" || s === "sekaipop") ? s : "auto"
-            }
-            options: [
-                { id: "auto", label: "Auto", icon: "hdr_auto" },
-                { id: "cyberpunk", label: "Cyberpunk", icon: "terminal" },
-                { id: "sekaipop", label: "SekaiPop", icon: "auto_awesome" }
-            ]
-            onPicked: id => SettingsService.set("settings.style", id)
-        }
 
         SettingChoice {
             label: "Pose"
