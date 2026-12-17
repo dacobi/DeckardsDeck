@@ -284,6 +284,15 @@ PanelWindow {
         onTriggered: win.copiedAll = false
     }
 
+    // Brief confirmation on the Save key showing the saved Custom N name.
+    property string savedName: ""
+
+    Timer {
+        id: savedTimer
+        interval: 1600
+        onTriggered: win.savedName = ""
+    }
+
     // ===== placement =====
     function place(force) {
         if (win.roomW <= 0 || win.roomH <= 0)
@@ -784,10 +793,16 @@ PanelWindow {
                             }
 
                             PaletteButton {
-                                icon: "favorite"
-                                label: card.small ? "" : (PaletteService.isFavorite ? "Saved" : "Save")
-                                lit: PaletteService.isFavorite
-                                onClicked: PaletteService.toggleFavorite()
+                                icon: win.savedName !== "" ? "check" : "save"
+                                label: card.small ? "" : (win.savedName !== "" ? (win.savedName.length <= 12 ? win.savedName : "Saved") : (PaletteService.isFavorite ? "Saved" : "Save"))
+                                lit: win.savedName !== "" || PaletteService.isFavorite
+                                onClicked: {
+                                    const name = PaletteService.saveFavorite()
+                                    if (name !== "") {
+                                        win.savedName = name
+                                        savedTimer.restart()
+                                    }
+                                }
                             }
 
                             PaletteButton {
@@ -827,14 +842,14 @@ PanelWindow {
                             }
                         }
 
-                        // ===== favourites =====
+                        // ===== custom palettes =====
                         Column {
                             visible: !card.small
                             width: parent.width
                             spacing: 6
 
                             Text {
-                                text: "FAVOURITES" + (PaletteService.favorites.length > 0 ? " (" + PaletteService.favorites.length + ")" : "")
+                                text: "CUSTOM" + (PaletteService.favorites.length > 0 ? " (" + PaletteService.favorites.length + ")" : "")
                                 color: mt.pInkSub
                                 font.family: mt.fontFamily
                                 font.pixelSize: 10
@@ -845,7 +860,7 @@ PanelWindow {
                             Text {
                                 visible: PaletteService.favorites.length === 0
                                 width: parent.width
-                                text: "Press Save to keep a palette here."
+                                text: "Press Save to store a Custom palette."
                                 wrapMode: Text.WordWrap
                                 color: mt.pInkSub
                                 font.family: mt.fontFamily
@@ -887,7 +902,7 @@ PanelWindow {
                                             colors: modelData.colors
                                             current: PM.sameColors(modelData.colors, PaletteService.colors)
                                             onPicked: PaletteService.useFavorite(modelData.colors)
-                                            onRemoved: PaletteService.removeFavorite(modelData.colors)
+                                            onRemoved: PaletteService.deleteCustomPalette(modelData.name, modelData.colors)
                                         }
                                     }
                                 }

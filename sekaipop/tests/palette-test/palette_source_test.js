@@ -75,6 +75,8 @@ const sh = code(read("shell.qml"))
 const cardIpc = sh.match(/target: "palettecard"[\s\S]*?\n    \}\n/)[0]
 assert.ok(!/apply|undo/.test(cardIpc), "the palettecard IPC cannot apply")
 assert.ok(/Preview only/.test(wid), "the widget says the theme is untouched")
+assert.ok(/PaletteService\.saveFavorite\(\)/.test(wid) && !/PaletteService\.toggleFavorite\(\)/.test(wid), "widget: Save button performs non-destructive Custom N save instead of toggleFavorite()")
+assert.ok(/PaletteService\.deleteCustomPalette\(/.test(wid), "widget: bottom Custom strip deletes by entry name")
 
 // 4c. the widget is a real desktop widget: loader + gate + ipc in shell.qml, a shelf tile, switch / hide in Edit Desktop,
 // the wake-up order, and a place that is saved

@@ -164,6 +164,7 @@ Singleton {
     function saveFavorite() {
         root.favorites = PM.addFavorite(root.favorites, root.colors, root.source, 48)
         root.persist()
+        return root.favorites.length > 0 ? root.favorites[0].name : ""
     }
 
     function saveCustomPalette(name) {

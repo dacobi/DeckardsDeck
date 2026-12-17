@@ -77,13 +77,13 @@ const g = P.toShell(["#ff0000", "#ff0000", "#ff0000", "#ff0000", "#220000"]); ok
 const vs = P.toShell(["#555473", "#232235", "#04feee", "#00ffcb", "#d9fff6"]); ok(Math.abs(P.toHsl(vs.A).h - P.toHsl("#04feee").h) < 12, "A keeps its hue")
 console.log("toShell worst contrast  A:" + worstA.toFixed(2) + "  B:" + worstB.toFixed(2) + "  white/border:" + worstW.toFixed(2))
 
-// favourites
+// favourites / quick custom save
 const L1 = P.addFavorite([], ["#111111", "#222222", "#333333", "#444444", "#555555"], "wallpaper")
-eq(L1.length, 1, "one favourite"); eq(L1[0].source, "wallpaper", "keeps its source")
+eq(L1.length, 1, "one favourite"); eq(L1[0].source, "wallpaper", "keeps its source"); eq(L1[0].name, "Custom 1", "quick save names first entry Custom 1")
 const L2 = P.addFavorite(L1, ["#aaa", "#bbb", "#ccc", "#ddd", "#eee"], "music")
-eq(L2.length, 2, "two favourites"); eq(L2[0].colors[0], "#aaaaaa", "newest first")
+eq(L2.length, 2, "two favourites"); eq(L2[0].colors[0], "#aaaaaa", "newest first"); eq(L2[0].name, "Custom 2", "quick save names second entry Custom 2")
 const L3 = P.addFavorite(L2, ["#111111", "#222222", "#333333", "#444444", "#555555"], "random")
-eq(L3.length, 2, "same colours do not double up"); eq(L3[0].source, "random", "...and the copy moves to the front")
+eq(L3.length, 2, "same colours do not double up"); eq(L3[0].source, "random", "...and the copy moves to the front"); eq(L3[0].name, "Custom 1", "idempotent quick save preserves existing name")
 eq(P.addFavorite(L3, ["#111111"], "random"), L3, "five colours or nothing")
 ok(P.isFavorite(L3, ["#AAA", "#BBB", "#CCC", "#DDD", "#EEE"]), "isFavorite ignores case / short form")
 eq(P.removeFavorite(L3, ["#111111", "#222222", "#333333", "#444444", "#555555"]).length, 1, "remove")
