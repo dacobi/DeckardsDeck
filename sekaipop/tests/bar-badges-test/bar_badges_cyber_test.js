@@ -1,6 +1,7 @@
 // Cyberified UpdatesBadge and NotificationBadge bar pills:
-// verifies utility-pill idle style, active-workspace cyan + 42/36 OutBack zoom
-// when reporting items, and bare count without colorful corner badge boxes.
+// verifies zero bouncing, centered inline icon + count layout matching CPU/RAM
+// ResourceIndicator pills, utility-pill idle style, active-workspace cyan when
+// reporting, and real layout implicitWidth/implicitHeight space reservation.
 // Run:  node tests/bar-badges-test/bar_badges_cyber_test.js
 const fs = require("fs");
 const path = require("path");
@@ -11,6 +12,7 @@ const read = rel => fs.readFileSync(path.join(top, rel), "utf8");
 
 const notifSrc = read("modules/sekai/bar/NotificationBadge.qml");
 const updSrc = read("modules/sekai/bar/UpdatesBadge.qml");
+const barSrc = read("modules/sekai/bar/Status_Bar.qml");
 
 let n = 0;
 const ok = (cond, msg) => { assert.ok(cond, msg); n++; };
@@ -19,33 +21,56 @@ for (const [name, src, activeProp] of [
     ["NotificationBadge", notifSrc, "hasNotifications"],
     ["UpdatesBadge", updSrc, "hasUpdates"]
 ]) {
+    // Zero bouncing anywhere
+    ok(!/OutBack|OutBounce|hopAnim/.test(src),
+        `${name}: has zero bounce/hop animations`);
+    ok(!/scale:\s*.*activeZoom/.test(src),
+        `${name}: does not use visual-only scale overflow; grows real layout dimensions instead`);
+
+    // Utility-pill idle & active-workspace cyan reporting
     ok(new RegExp(`readonly property bool ${activeProp}:`).test(src),
-        `${name}: defines ${activeProp} active-report predicate`);
-    ok(/readonly property real activeSize:\s*42/.test(src) && /readonly property real activeZoom:\s*root\.activeSize \/ root\.idleSize/.test(src),
-        `${name}: matches WorkspaceBadges 42 / idleSize active zoom scale`);
-    ok(/ringWidth:\s*mt\.edgy \? 6 : 8/.test(src),
-        `${name}: matches UtilButtons ringWidth=6 in Cyberpunk mode`);
-    ok(new RegExp(`ringColorTop:\\s*mt\\.edgy[\\s\\S]{0,80}root\\.${activeProp} \\? mt\\.accentCyan : mt\\.hudBorder`).test(src),
-        `${name}: switches ring from hudBorder (idle) to accentCyan (reporting)`);
-    ok(new RegExp(`fillColor:\\s*mt\\.edgy[\\s\\S]{0,80}root\\.${activeProp} \\? mt\\.accentCyan : mt\\.chipFill`).test(src),
-        `${name}: uses chipFill (utility pill) when idle and active-workspace accentCyan when reporting`);
-    ok(new RegExp(`scale:\\s*mt\\.edgy && !pill\\.capsule && root\\.${activeProp} \\? root\\.activeZoom : 1\\.0`).test(src),
-        `${name}: scales pill up cleanly like active workspace badge when reporting`);
-    ok(/Behavior on scale[\s\S]{0,120}Easing\.OutBack[\s\S]{0,40}overshoot:\s*1\.2/.test(src),
-        `${name}: animates scale with WorkspaceBadges OutBack bounce`);
-    ok(new RegExp(`root\\.${activeProp} \\? Qt\\.color\\("#07080e"\\) : mt\\.chipInk`).test(src),
-        `${name}: uses chipInk when idle and dark #07080e ink on active cyan`);
-    ok(/Cyberpunk bare count[\s\S]{0,420}color:\s*Qt\.color\("#07080e"\)/.test(src),
-        `${name}: draws bare high-contrast dark count without colorful pill shape in Cyberpunk mode`);
-    ok(/Rectangle\s*\{\s*visible:\s*!mt\.edgy\s*&&/.test(src),
-        `${name}: hides classic colorful corner badge Rectangle in Cyberpunk mode`);
+        `${name}: defines ${activeProp} reporting predicate`);
+    ok(/ringWidth:\s*6/.test(src),
+        `${name}: matches UtilButtons/ResourceIndicator ringWidth=6`);
+    ok(new RegExp(`ringColorTop:\\s*root\\.${activeProp} \\? mt\\.accentCyan : mt\\.hudBorder`).test(src),
+        `${name}: uses hudBorder when idle and active-workspace accentCyan when reporting`);
+    ok(new RegExp(`fillColor:\\s*root\\.${activeProp} \\? mt\\.accentCyan : mt\\.chipFill`).test(src),
+        `${name}: uses utility chipFill when idle and active-workspace accentCyan when reporting`);
+    ok(/readonly property color activeInk:\s*Qt\.color\("#07080e"\)/.test(src),
+        `${name}: uses dark #07080e ink on active cyan`);
+
+    // Inline centered icon + count layout matching ResourceIndicator (CPU/RAM pills)
+    ok(/RowLayout\s*\{\s*id:\s*row[\s\S]{0,120}anchors\.centerIn:\s*parent[\s\S]{0,60}spacing:\s*5[\s\S]{0,120}MaterialIcon[\s\S]{0,700}Text\s*\{[\s\S]{0,360}font\.pixelSize:\s*mt\.fontSizeInfo/.test(src),
+        `${name}: places count right after icon in a centered RowLayout matching CPU/RAM pills`);
+    ok(/Column\s*\{\s*id:\s*vcol[\s\S]{0,120}anchors\.centerIn:\s*parent[\s\S]{0,60}spacing:\s*1/.test(src),
+        `${name}: provides stacked vertical bar layout matching ResourceIndicator`);
+    ok(!/Rectangle\s*\{/.test(src),
+        `${name}: has no colorful corner badge Rectangle around the count`);
+
+    // Real horizontal & vertical space reservation
+    ok(/readonly property real activeSize:\s*42/.test(src),
+        `${name}: matches active workspace pill height (42px)`);
+    ok(new RegExp(`Math\\.max\\(root\\.activeSize,\\s*row\\.implicitWidth \\+ \\(pill\\.capsule \\? 20 : 24\\)\\)`).test(src),
+        `${name}: grows horizontally to reserve space for icon + count like ResourceIndicator`);
+    ok(/Behavior on implicitWidth[\s\S]{0,80}Easing\.OutCubic/.test(src) && /Behavior on implicitHeight[\s\S]{0,80}Easing\.OutCubic/.test(src),
+        `${name}: animates real implicitWidth and implicitHeight smoothly with Easing.OutCubic`);
+    ok(/MouseArea\s*\{[\s\S]{0,80}anchors\.fill:\s*parent/.test(src),
+        `${name}: MouseArea fills the real pill dimensions`);
 }
 
 ok(/!root\.doNotDisturb && root\.count > 0/.test(notifSrc),
-    "NotificationBadge: only activates cyan/zoom when unread count > 0 and DND is off");
-ok(/opacity:\s*mt\.edgy && root\.doNotDisturb \? 0\.55 : 1\.0/.test(notifSrc),
+    "NotificationBadge: only activates cyan/growth when unread count > 0 and DND is off");
+ok(/opacity:\s*root\.doNotDisturb \? 0\.55 : 1\.0/.test(notifSrc),
     "NotificationBadge: dims DND icon while keeping utility-pill surface");
 ok(/readonly property bool hasUpdates:\s*root\.count > 0/.test(updSrc),
-    "UpdatesBadge: activates cyan/zoom whenever pending updates > 0");
+    "UpdatesBadge: activates cyan/growth whenever pending updates > 0");
+const blockOf = (src, tag) => {
+    const i = src.indexOf("        " + tag + " {");
+    return i >= 0 ? src.slice(i, src.indexOf("\n        }\n", i)) : "";
+};
+ok(/vertical:\s*status_Bar\.vertical/.test(blockOf(barSrc, "UpdatesBadge")),
+    "Status_Bar passes vertical to UpdatesBadge");
+ok(/vertical:\s*status_Bar\.vertical/.test(blockOf(barSrc, "NotificationBadge")),
+    "Status_Bar passes vertical to NotificationBadge");
 
 console.log(`bar-badges-cyber: ${n} checks passed`);

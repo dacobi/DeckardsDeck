@@ -944,6 +944,7 @@ Item {
             Layout.leftMargin: status_Bar.vertical ? 0 : -status_Bar.zoneGap * (1 - updatesBadge.reveal)
             Layout.topMargin: status_Bar.vertical ? -status_Bar.vGap * (1 - updatesBadge.reveal) : 0
             transform: Translate { y: status_Bar.liftY }
+            vertical: status_Bar.vertical
             barPosition: status_Bar.barPosition
             count: status_Bar.updatesCount
             nudging: status_Bar.updatesNudging
@@ -1059,6 +1060,7 @@ Item {
             visible: status_Bar.shows("notifications")
             Layout.alignment: status_Bar.crossAlign
             transform: Translate { y: status_Bar.liftY }
+            vertical: status_Bar.vertical
             count: status_Bar.notificationCount
             doNotDisturb: status_Bar.notificationsMuted
             barPosition: status_Bar.barPosition

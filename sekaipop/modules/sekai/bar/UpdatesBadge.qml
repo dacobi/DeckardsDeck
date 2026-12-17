@@ -1,22 +1,18 @@
 import QtQuick
+import QtQuick.Layouts
 import Quickshell
 import qs.modules.common
 import qs.modules.common.widgets
 
-// Pending package updates, as a bar button: an "update" glyph with the count
-// in a small badge. Pure UI: Bar.qml feeds it PackageUpdatesService's numbers.
+// Pending package updates bar pill. Pure UI: Bar.qml feeds PackageUpdatesService's numbers.
 //
-//   count     how many updates are waiting
-//   nudging   "a lot": the button turns amber and the glyph does a little hop
-//             every few seconds
+//   count        how many updates are waiting
 //   left click   run the update in a terminal   right click   look again
 //
-// The badge is on the bar from the start while the first look is under way
-// (`loading`: the glyph spins), so it does not pop in when the answer arrives;
-// it then either becomes the count or, with nothing to update, shrinks away.
-// It grows in and shrinks away (`reveal`) rather than popping, and Status_Bar
-// reads `reveal` to open and close its slot in the bar gradually.
-// Nothing is shown while there is nothing to update (unless `showZero`).
+// Idle (0 updates while `showZero` or `loading`): compact 36px square matching
+// the utility pill's colors. When updates are waiting: switches to active-workspace
+// cyan, grows cleanly in layout space (42px tall, wide enough for icon + count
+// centered inline like ResourceIndicator's CPU/RAM pills) with zero bouncing.
 Item {
     id: root
 
@@ -32,6 +28,7 @@ Item {
     property bool loading: false
     // False when the module is switched off in Settings.
     property bool allowed: true
+    property bool vertical: false
     property string tipText: ""
     property string barPosition: "top"
 
@@ -40,7 +37,7 @@ Item {
 
     readonly property bool shown: allowed && (count > 0 || showZero || loading)
 
-    // 0 -> 1: grows in and shrinks away instead of popping.
+    // 0 -> 1: grows in and shrinks away smoothly instead of popping.
     property real reveal: shown ? 1 : 0
     Behavior on reveal {
         NumberAnimation { duration: 260; easing.type: Easing.OutCubic }
@@ -55,134 +52,115 @@ Item {
     onCountChanged: if (count > 0) shownCount = count
 
     readonly property bool hasUpdates: root.count > 0
-    readonly property real idleSize: mt.pillHeight
     readonly property real activeSize: 42
-    readonly property real activeZoom: root.activeSize / root.idleSize
+    readonly property color activeInk: Qt.color("#07080e")
+    readonly property string countText: root.shownCount > 99 ? "99+" : String(root.shownCount)
 
-    implicitWidth: mt.pillHeight
-    implicitHeight: mt.pillHeight + mt.shadowOffset
+    readonly property real targetWidth: root.vertical
+        ? pill.barVWidth
+        : (root.hasUpdates
+            ? Math.max(root.activeSize, row.implicitWidth + (pill.capsule ? 20 : 24))
+            : mt.pillHeight)
+    readonly property real targetHeight: root.vertical
+        ? (root.hasUpdates
+            ? Math.max(root.activeSize, vcol.implicitHeight + (pill.capsule ? 4 : 2 * pill.ringWidth) + 12) + mt.shadowOffset
+            : mt.pillHeight + mt.shadowOffset)
+        : ((root.hasUpdates && !pill.capsule ? root.activeSize : mt.pillHeight) + mt.shadowOffset)
+
+    implicitWidth: root.targetWidth
+    implicitHeight: root.targetHeight
+
+    Behavior on implicitWidth {
+        NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+    }
+    Behavior on implicitHeight {
+        NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+    }
 
     Pill {
         id: pill
         anchors.fill: parent
         cornerRadius: mt.radiusBadge
-        ringWidth: mt.edgy ? 6 : 8
-        capKeepsFill: root.nudging || root.hasUpdates   // Capsule bar: coloured only while there is news
-        ringColorTop: mt.edgy
-            ? (root.hasUpdates ? mt.accentCyan : mt.hudBorder)
-            : mt.ringWhite
+        ringWidth: 6
+        capKeepsFill: root.hasUpdates   // Capsule bar: coloured only while there is news
+        ringColorTop: root.hasUpdates ? mt.accentCyan : mt.hudBorder
         ringColorBottom: ringColorTop
-        fillColor: mt.edgy
-            ? (root.hasUpdates ? mt.accentCyan : mt.chipFill)
-            : (root.nudging ? mt.warnFill : (root.hasUpdates ? mt.accentMint : mt.surface))
+        fillColor: root.hasUpdates ? mt.accentCyan : mt.chipFill
         pressed: area.pressed
-        scale: mt.edgy && !pill.capsule && root.hasUpdates ? root.activeZoom : 1.0
 
         Behavior on fillColor {
             ColorAnimation { duration: 220 }
         }
-        Behavior on scale {
-            NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
-        }
 
-        MaterialIcon {
-            id: glyph
+        // Standing bar layout: icon centered above count (matches ResourceIndicator).
+        Column {
+            id: vcol
+            visible: root.vertical
             anchors.centerIn: parent
-            anchors.horizontalCenterOffset: mt.edgy && root.hasUpdates ? -5 : 0
-            anchors.verticalCenterOffset: mt.edgy && root.hasUpdates ? 4 : 0
-            size: mt.edgy && root.hasUpdates ? 15 : 18
-            fill: root.nudging ? 1 : 0
-            color: mt.edgy
-                ? (root.hasUpdates ? Qt.color("#07080e") : mt.chipInk)
-                : (root.hasUpdates ? mt.colBorder : mt.ink)
-            name: root.busy ? "sync" : "system_update_alt"
-            transformOrigin: Item.Center
+            spacing: 1
 
-            Behavior on anchors.horizontalCenterOffset { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-            Behavior on anchors.verticalCenterOffset { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            MaterialIcon {
+                id: glyphV
+                anchors.horizontalCenter: parent.horizontalCenter
+                size: 18
+                color: pill.capsule ? mt.capInk : (root.hasUpdates ? root.activeInk : mt.chipInk)
+                name: root.busy ? "sync" : "system_update_alt"
+                transformOrigin: Item.Center
 
-            RotationAnimator on rotation {
-                running: root.busy
-                loops: Animation.Infinite
-                from: 0
-                to: 360
-                duration: 1000
-                onRunningChanged: if (!running) glyph.rotation = 0
+                RotationAnimator on rotation {
+                    running: root.busy && root.vertical
+                    loops: Animation.Infinite
+                    from: 0
+                    to: 360
+                    duration: 1000
+                    onRunningChanged: if (!running) glyphV.rotation = 0
+                }
             }
-
-            // The hop: only while nudging, every ~6 s.
-            transform: Translate { id: hop }
-
-            // A Timer starts each hop and the animation only runs for the ~0.4 s of the
-            // hop itself. It used to be one endless SequentialAnimation with a 5.2 s
-            // PauseAnimation in it: a running animation makes Qt render a frame on every
-            // vsync, pause or not, so with the badge nudging the whole bar window
-            // committed 144 frames a second to Hyprland while nothing moved (counted with
-            // qt.scenegraph.time.renderloop: 144 fps with the bar, none without it).
-            Timer {
-                interval: 5620          // 5200 ms of rest + the 420 ms hop, as before
-                repeat: true
-                running: root.nudging && !root.busy
-                onTriggered: hopAnim.restart()
-            }
-            SequentialAnimation {
-                id: hopAnim
-                NumberAnimation { target: hop; property: "y"; to: -5; duration: 160; easing.type: Easing.OutQuad }
-                NumberAnimation { target: hop; property: "y"; to: 0; duration: 260; easing.type: Easing.OutBounce }
-            }
-        }
-
-        // Cyberpunk bare count (no colorful badge box around the number).
-        Text {
-            visible: mt.edgy && opacity > 0.01
-            opacity: root.hasUpdates ? 1 : 0
-            anchors {
-                top: parent.top
-                right: parent.right
-                topMargin: 2
-                rightMargin: 5
-            }
-            text: root.shownCount > 99 ? "99+" : root.shownCount
-            color: Qt.color("#07080e")
-            font.family: mt.fontFamily
-            font.pixelSize: root.shownCount > 99 ? 8 : 10
-            font.weight: Font.ExtraBold
-            font.styleName: mt.fontStyleBold
-            Behavior on opacity { NumberAnimation { duration: 180 } }
-        }
-
-        // Classic SekaiPop floating count badge (disabled in Cyberpunk mode).
-        Rectangle {
-            visible: !mt.edgy && opacity > 0.01
-            opacity: root.hasUpdates ? 1 : 0
-            scale: root.hasUpdates ? 1 : 0.5
-            Behavior on opacity {
-                NumberAnimation { duration: 200 }
-            }
-            Behavior on scale {
-                NumberAnimation { duration: 220; easing.type: Easing.OutBack }
-            }
-            anchors {
-                top: parent.top
-                right: parent.right
-                topMargin: -2
-                rightMargin: -2
-            }
-            radius: 8
-            color: root.nudging ? "#e0575b" : mt.colBorder
-            border.width: 2
-            border.color: mt.ringWhite
-            implicitWidth: Math.max(16, countLabel.implicitWidth + 8)
-            implicitHeight: 16
-            antialiasing: true
 
             Text {
-                id: countLabel
-                anchors.centerIn: parent
-                text: root.shownCount > 99 ? "99+" : root.shownCount
-                color: "#ffffff"
+                visible: root.hasUpdates
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: root.countText
+                color: pill.capsule ? mt.capInk : root.activeInk
                 font.family: mt.fontFamily
-                font.pixelSize: 9
+                font.pixelSize: mt.fontSizeInfo
+                font.weight: Font.ExtraBold
+                font.styleName: mt.fontStyleBold
+            }
+        }
+
+        // Flat bar layout: icon + count centered inline (matches ResourceIndicator CPU/RAM pills).
+        RowLayout {
+            id: row
+            visible: !root.vertical
+            anchors.centerIn: parent
+            spacing: 5
+
+            MaterialIcon {
+                id: glyph
+                Layout.alignment: Qt.AlignVCenter
+                size: 18
+                color: pill.capsule ? mt.capInk : (root.hasUpdates ? root.activeInk : mt.chipInk)
+                name: root.busy ? "sync" : "system_update_alt"
+                transformOrigin: Item.Center
+
+                RotationAnimator on rotation {
+                    running: root.busy && !root.vertical
+                    loops: Animation.Infinite
+                    from: 0
+                    to: 360
+                    duration: 1000
+                    onRunningChanged: if (!running) glyph.rotation = 0
+                }
+            }
+
+            Text {
+                visible: root.hasUpdates
+                Layout.alignment: Qt.AlignVCenter
+                text: root.countText
+                color: pill.capsule ? mt.capInk : root.activeInk
+                font.family: mt.fontFamily
+                font.pixelSize: mt.fontSizeInfo
                 font.weight: Font.ExtraBold
                 font.styleName: mt.fontStyleBold
             }
@@ -191,9 +169,7 @@ Item {
 
     MouseArea {
         id: area
-        anchors.centerIn: parent
-        width: (mt.edgy && !pill.capsule && root.hasUpdates) ? root.activeSize : root.width
-        height: (mt.edgy && !pill.capsule && root.hasUpdates) ? (root.activeSize + mt.shadowOffset) : root.height
+        anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         acceptedButtons: Qt.LeftButton | Qt.RightButton
