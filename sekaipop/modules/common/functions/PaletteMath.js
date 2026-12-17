@@ -399,14 +399,54 @@ function sameColors(a, b) {
     return !!x && !!y && key(x) === key(y)
 }
 
+function cleanName(name) {
+    if (typeof name !== "string") return ""
+    return name.trim().replace(/\s+/g, " ").slice(0, 32)
+}
+
+function nextCustomName(list) {
+    var used = {}
+    for (var i = 0; i < (list || []).length; i++) {
+        var n = cleanName(list[i] && list[i].name).toLowerCase()
+        if (n !== "") used[n] = true
+    }
+    var idx = 1
+    while (used["custom " + idx]) idx++
+    return "Custom " + idx
+}
+
 // A new list with `colors` at the front (an existing copy moves to the front instead of
 // doubling up), at most `max` long.
-function addFavorite(list, colors, source, max) {
+function addFavorite(list, colors, source, max, name) {
     var c = parse(colors)
     if (!c) return list
-    var out = [{ colors: c, source: source || "random" }]
+    var k = key(c)
+    var existingName = ""
+    for (var j = 0; j < (list || []).length; j++) {
+        if (key(list[j].colors) === k) {
+            existingName = cleanName(list[j].name)
+            break
+        }
+    }
+    var finalName = cleanName(name) || existingName || nextCustomName(list)
+    var out = [{ name: finalName, colors: c, source: source || "random" }]
     for (var i = 0; i < (list || []).length; i++)
-        if (key(list[i].colors) !== key(c)) out.push(list[i])
+        if (key(list[i].colors) !== k) out.push(list[i])
+    return out.slice(0, max || 48)
+}
+
+// Save As: stores `colors` under `name` (overwriting an existing entry with the
+// same case-insensitive name, or generating "Custom N" if blank) and moves it to front.
+function saveNamedPalette(list, name, colors, source, max) {
+    var c = parse(colors)
+    if (!c) return list || []
+    var finalName = cleanName(name) || nextCustomName(list)
+    var normName = finalName.toLowerCase()
+    var out = [{ name: finalName, colors: c, source: source || "random" }]
+    for (var i = 0; i < (list || []).length; i++) {
+        var curName = cleanName(list[i] && list[i].name).toLowerCase()
+        if (curName !== normName) out.push(list[i])
+    }
     return out.slice(0, max || 48)
 }
 
@@ -418,6 +458,24 @@ function removeFavorite(list, colors) {
     return out
 }
 
+function removeNamedPalette(list, name, colors) {
+    var normName = cleanName(name).toLowerCase()
+    var k = parse(colors) ? key(colors) : ""
+    var out = []
+    var removed = false
+    for (var i = 0; i < (list || []).length; i++) {
+        var curName = cleanName(list[i] && list[i].name).toLowerCase()
+        var matchName = normName !== "" && curName === normName
+        var matchColors = normName === "" && k !== "" && key(list[i].colors) === k
+        if (!removed && (matchName || matchColors)) {
+            removed = true
+            continue
+        }
+        out.push(list[i])
+    }
+    return out
+}
+
 function isFavorite(list, colors) {
     var k = key(colors)
     for (var i = 0; i < (list || []).length; i++)
@@ -426,12 +484,25 @@ function isFavorite(list, colors) {
 }
 
 // What the saved JSON becomes: bad entries are dropped, never thrown.
+// Legacy unnamed favorites are migrated automatically to "Custom 1", "Custom 2", ...
 function cleanFavorites(list) {
     var out = []
     var src = ["wallpaper", "music", "random"]
     for (var i = 0; i < (list || []).length; i++) {
         var c = parse(list[i] && list[i].colors)
-        if (c && !isFavorite(out, c)) out.push({ colors: c, source: src.indexOf(list[i].source) >= 0 ? list[i].source : "random" })
+        if (!c) continue
+        var nm = cleanName(list[i] && list[i].name)
+        var dup = false
+        for (var j = 0; j < out.length; j++) {
+            if (nm !== "" && out[j].name.toLowerCase() === nm.toLowerCase()) { dup = true; break }
+            if (nm === "" && key(out[j].colors) === key(c)) { dup = true; break }
+        }
+        if (dup) continue
+        out.push({
+            name: nm || nextCustomName(out),
+            colors: c,
+            source: src.indexOf(list[i].source) >= 0 ? list[i].source : "random"
+        })
     }
     return out.slice(0, 48)
 }

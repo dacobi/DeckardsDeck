@@ -39,9 +39,10 @@ walk(top)
 assert.deepStrictEqual(hits.sort(), ["services/PaletteService.qml", "services/ThemeService.qml"], "applyPalette( used in: " + hits)
 const svc = code(read("services/PaletteService.qml"))
 const fn = name => { const m = svc.match(new RegExp("function " + name + "\\([^)]*\\) \\{[\\s\\S]*?\\n    \\}\\n")); assert.ok(m, name + " not found"); return m[0] }
-for (const name of ["setSource", "fillFrom", "shuffle", "toggleLock", "saveFavorite", "removeFavorite", "toggleFavorite", "useFavorite", "copy", "copyAll", "persist", "snapshot", "restore"])
+for (const name of ["setSource", "fillFrom", "shuffle", "toggleLock", "saveFavorite", "saveCustomPalette", "removeFavorite", "deleteCustomPalette", "toggleFavorite", "useFavorite", "copy", "copyAll", "persist", "snapshot", "restore"])
     assert.ok(!/ThemeService\./.test(fn(name)), "PaletteService." + name + "() must not touch the theme")
 assert.ok(/ThemeService\.applyPalette/.test(fn("apply")), "apply() applies")
+assert.ok(/ThemeService\.applyPalette/.test(fn("pickCustom")), "pickCustom() applies a saved custom palette")
 assert.ok(/ThemeService\.setTheme\(id\)/.test(fn("pickDefault")), "pickDefault() switches to a built-in default scheme")
 assert.ok(/ThemeService\.setTheme\(root\.prevTheme\)/.test(fn("undo")), "undo() restores the previous theme")
 
@@ -58,9 +59,10 @@ assert.ok(/function toggle\(\)/.test(ipc) && /function shuffle\(\)/.test(ipc), "
 assert.ok(!/apply|undo/.test(ipc), "the IPC handler cannot apply")
 // the strings the user reads say so
 assert.ok(/Preview only, theme unchanged/.test(tool))
-// expanded tool has a Defaults tab after Random wired to PaletteService.defaultThemes & pickDefault()
-assert.ok(/\{ id: "random", label: "Random" \},\s*\{ id: "defaults", label: "Defaults" \}/.test(tool), "PaletteTool places Defaults tab right after Random")
+// expanded tool has Defaults & Custom tabs after Random wired to pickDefault(), pickCustom(), and Save As
+assert.ok(/\{ id: "random", label: "Random" \},\s*\{ id: "defaults", label: "Defaults" \},\s*\{ id: "custom", label: "Custom" \}/.test(tool), "PaletteTool places Defaults and Custom tabs right after Random")
 assert.ok(/model: PaletteService\.defaultThemes/.test(tool) && /PaletteService\.pickDefault\(/.test(tool), "Defaults tab renders built-in schemes with 1-click pickDefault()")
+assert.ok(/id: saveAsBar/.test(tool) && /PaletteService\.saveCustomPalette\(/.test(tool) && /PaletteService\.pickCustom\(/.test(tool) && /PaletteService\.deleteCustomPalette\(/.test(tool), "PaletteTool wires Save As inline prompt and Custom tab apply/edit/delete")
 assert.ok(/readonly property var defaultThemes: ThemeService\.baseGroups\.concat\(ThemeService\.extraGroups\)/.test(svc), "PaletteService exposes all 7 built-in schemes (6 Noir sectors + Monochrome)")
 
 // 4b. the desktop widget: one Apply (the primary key), one Undo, and an IPC that cannot apply

@@ -50,9 +50,52 @@ Scope {
     // to let "Copy all" say it did something
     property bool copiedAll: false
 
-    // Local tab flag for the expanded Defaults picker (keeps PaletteService.source valid for the desktop widget).
-    property bool defaultsTab: false
+    // Local tab for expanded Defaults / Custom pickers (keeps PaletteService.source valid for the desktop widget).
+    property string localTab: ""
+    readonly property bool defaultsTab: root.localTab === "defaults"
+    readonly property bool customTab: root.localTab === "custom"
+    readonly property bool editorTab: root.localTab === ""
     readonly property var activeDefaultTheme: PaletteService.defaultThemes.find(t => t.id === PaletteService.currentThemeId) || null
+    readonly property var activeCustomEntry: {
+        const k = PaletteService.activeCustomKey
+        if (!k) return null
+        for (let i = 0; i < PaletteService.favorites.length; i++) {
+            if (PM.key(PaletteService.favorites[i].colors) === k)
+                return PaletteService.favorites[i]
+        }
+        return null
+    }
+    property bool saveAsOpen: false
+    property bool savedNotice: false
+
+    function openSaveAs() {
+        root.editingIndex = -1
+        root.saveAsOpen = true
+        saveAsInput.text = PaletteService.matchingCustomName || ""
+        Qt.callLater(() => {
+            saveAsInput.forceActiveFocus()
+            saveAsInput.selectAll()
+        })
+    }
+
+    function commitSaveAs() {
+        PaletteService.saveCustomPalette(saveAsInput.text)
+        root.saveAsOpen = false
+        root.savedNotice = true
+        savedNoticeTimer.restart()
+        overlayRoot.forceActiveFocus()
+    }
+
+    function cancelSaveAs() {
+        root.saveAsOpen = false
+        overlayRoot.forceActiveFocus()
+    }
+
+    Timer {
+        id: savedNoticeTimer
+        interval: 1500
+        onTriggered: root.savedNotice = false
+    }
 
     // Which of the 5 swatches is currently open in the inline colour picker (-1 = none).
     property int editingIndex: -1
@@ -248,8 +291,13 @@ Scope {
                 anchors.fill: parent
                 focus: true
 
-                Keys.onEscapePressed: root.close()
-                Keys.onSpacePressed: if (!root.defaultsTab) PaletteService.shuffle()
+                Keys.onEscapePressed: {
+                    if (root.saveAsOpen)
+                        root.cancelSaveAs()
+                    else
+                        root.close()
+                }
+                Keys.onSpacePressed: if (root.editorTab && !root.saveAsOpen) PaletteService.shuffle()
 
                 // Click outside the card closes it. Bottom of the stack so everything
                 // with its own MouseArea takes the click instead.
@@ -391,7 +439,9 @@ Scope {
                                 Rectangle {
                                     readonly property bool synced: root.defaultsTab
                                         ? (root.activeDefaultTheme !== null)
-                                        : PaletteService.applied
+                                        : (root.customTab
+                                            ? (root.activeCustomEntry !== null)
+                                            : PaletteService.applied)
                                     anchors.verticalCenter: parent.verticalCenter
                                     height: 28
                                     width: statusRow.implicitWidth + 20
@@ -429,9 +479,13 @@ Scope {
                                                 ? (root.activeDefaultTheme
                                                     ? (Theme.edgy ? ("ACTIVE : " + root.activeDefaultTheme.shortName.toUpperCase()) : root.activeDefaultTheme.name)
                                                     : (Theme.edgy ? "CUSTOM / WALLPAPER ACTIVE" : "Custom or wallpaper theme active"))
-                                                : (Theme.edgy
-                                                    ? (PaletteService.applied ? "THEME SYNCED" : "PREVIEW ONLY : UNCHANGED")
-                                                    : (PaletteService.applied ? "Applied to the theme" : "Preview only, theme unchanged"))
+                                                : (root.customTab
+                                                    ? (root.activeCustomEntry
+                                                        ? (Theme.edgy ? ("ACTIVE : " + root.activeCustomEntry.name.toUpperCase()) : root.activeCustomEntry.name)
+                                                        : (Theme.edgy ? (PaletteService.favorites.length + " SAVED CUSTOM") : (PaletteService.favorites.length + " saved custom")))
+                                                    : (Theme.edgy
+                                                        ? (PaletteService.applied ? "THEME SYNCED" : "PREVIEW ONLY : UNCHANGED")
+                                                        : (PaletteService.applied ? "Applied to the theme" : "Preview only, theme unchanged")))
                                             color: Theme.edgy
                                                 ? (parent.parent.synced ? Theme.accentGreen : Theme.accentYellow)
                                                 : (parent.parent.synced ? Theme.colBorder : Theme.ink)
@@ -497,22 +551,25 @@ Scope {
 
                             SegmentSwitch {
                                 id: tabs
-                                width: 416
+                                width: 492
                                 height: 34
                                 options: [
                                     { id: "wallpaper", label: "Wallpaper" },
                                     { id: "music", label: "Music" },
                                     { id: "random", label: "Random" },
-                                    { id: "defaults", label: "Defaults" }
+                                    { id: "defaults", label: "Defaults" },
+                                    { id: "custom", label: "Custom" }
                                 ]
-                                current: root.defaultsTab ? "defaults" : PaletteService.source
+                                current: root.localTab !== "" ? root.localTab : PaletteService.source
                                 onPicked: id => {
-                                    if (id === "defaults") {
-                                        root.defaultsTab = true
+                                    if (id === "defaults" || id === "custom") {
+                                        root.localTab = id
                                         root.editingIndex = -1
+                                        root.saveAsOpen = false
                                         return
                                     }
-                                    root.defaultsTab = false
+                                    root.localTab = ""
+                                    root.saveAsOpen = false
                                     if (id === "random") {
                                         PaletteService.shuffle()
                                     } else if (id === PaletteService.source) {
@@ -525,7 +582,7 @@ Scope {
 
                             Text {
                                 anchors.left: tabs.right
-                                anchors.leftMargin: 16
+                                anchors.leftMargin: 12
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
                                 horizontalAlignment: Text.AlignRight
@@ -536,12 +593,14 @@ Scope {
                                 font.weight: Font.Bold
                                 text: {
                                     if (root.defaultsTab)
-                                        return "Click a default scheme to apply"
+                                        return "Click a default to apply"
+                                    if (root.customTab)
+                                        return "Click a custom palette to apply"
                                     if (PaletteService.source === "random")
-                                        return PaletteService.scheme !== "" ? ("Harmony: " + PaletteService.scheme + ", Space shuffles") : "Space shuffles"
+                                        return PaletteService.scheme !== "" ? (PaletteService.scheme + " · Space shuffles") : "Space shuffles"
                                     if (extractor.problem !== "")
                                         return extractor.problem
-                                    return PaletteService.source === "music" ? "From the cover of the playing track" : "From the wallpaper on screen"
+                                    return PaletteService.source === "music" ? "From playing cover" : "From wallpaper"
                                 }
                             }
                         }
@@ -680,10 +739,255 @@ Scope {
                             }
                         }
 
+                        // ===== saved named custom palettes (Custom tab) =====
+                        Item {
+                            id: customTabWrap
+                            visible: root.customTab
+                            width: parent.width
+                            implicitHeight: PaletteService.favorites.length === 0
+                                ? emptyCustomBox.implicitHeight
+                                : Math.min(340, customGrid.implicitHeight)
+                            height: implicitHeight
+
+                            Rectangle {
+                                id: emptyCustomBox
+                                visible: PaletteService.favorites.length === 0
+                                width: parent.width
+                                implicitHeight: 84
+                                height: implicitHeight
+                                radius: Theme.edgy ? Theme.radiusInner : 14
+                                color: Theme.edgy ? Theme.hudSurface : Theme.surfaceHover
+                                border.width: 1
+                                border.color: Theme.edgy ? Theme.hudBorder : Theme.line
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    width: parent.width - 40
+                                    horizontalAlignment: Text.AlignHCenter
+                                    wrapMode: Text.WordWrap
+                                    text: "No saved custom palettes yet. Build a palette on Wallpaper, Music, or Random and click Save As."
+                                    color: Theme.inkSub
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 13
+                                    font.weight: Font.Bold
+                                }
+                            }
+
+                            Flickable {
+                                id: customFlick
+                                visible: PaletteService.favorites.length > 0
+                                anchors.fill: parent
+                                contentWidth: width
+                                contentHeight: customGrid.implicitHeight
+                                flickableDirection: Flickable.VerticalFlick
+                                boundsBehavior: Flickable.StopAtBounds
+                                clip: contentHeight > height
+
+                                WheelHandler {
+                                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                    onWheel: event => {
+                                        const d = Theme.wheelPx(event, false)
+                                        customFlick.contentY = Math.max(0, Math.min(Math.max(0, customFlick.contentHeight - customFlick.height), customFlick.contentY - d))
+                                    }
+                                }
+
+                                Grid {
+                                    id: customGrid
+                                    width: customFlick.width
+                                    columns: 2
+                                    spacing: 10
+
+                                    Repeater {
+                                        model: PaletteService.favorites
+
+                                        delegate: Rectangle {
+                                            id: custTile
+                                            required property var modelData
+                                            readonly property var pal: PM.toShell(modelData.colors)
+                                            readonly property bool active: PaletteService.activeCustomKey !== ""
+                                                && PaletteService.activeCustomKey === PM.key(modelData.colors)
+                                            readonly property color tileAccent: Qt.color(pal.A)
+
+                                            width: Math.floor((customGrid.width - customGrid.spacing) / 2)
+                                            height: 76
+                                            radius: Theme.edgy ? Theme.radiusInner : 14
+                                            antialiasing: true
+                                            color: custMouse.containsMouse
+                                                ? Qt.lighter(Qt.color(pal.hudTint), 1.25)
+                                                : Qt.color(pal.hudTint)
+                                            border.width: active ? 2 : (custMouse.containsMouse ? 1.5 : 1)
+                                            border.color: active
+                                                ? custTile.tileAccent
+                                                : (custMouse.containsMouse
+                                                    ? Qt.rgba(custTile.tileAccent.r, custTile.tileAccent.g, custTile.tileAccent.b, 0.72)
+                                                    : Qt.color(pal.border))
+
+                                            Behavior on border.color { ColorAnimation { duration: 140 } }
+
+                                            // Left accent bar
+                                            Rectangle {
+                                                x: 0
+                                                y: 0
+                                                width: 4
+                                                height: parent.height
+                                                radius: Theme.edgy ? 0 : 2
+                                                color: custTile.active ? custTile.tileAccent : Qt.color(custTile.pal.C)
+                                            }
+
+                                            // Click card body to apply directly to shell theme
+                                            MouseArea {
+                                                id: custMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: PaletteService.pickCustom(custTile.modelData.colors)
+                                            }
+
+                                            Column {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 14
+                                                anchors.rightMargin: 10
+                                                anchors.topMargin: 9
+                                                anchors.bottomMargin: 9
+                                                spacing: 8
+
+                                                Item {
+                                                    width: parent.width
+                                                    height: 22
+
+                                                    Text {
+                                                        anchors.left: parent.left
+                                                        anchors.right: custActions.left
+                                                        anchors.rightMargin: 6
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        text: custTile.modelData.name || "Custom"
+                                                        elide: Text.ElideRight
+                                                        color: custTile.active ? custTile.tileAccent : "#f0f6fc"
+                                                        font.family: Theme.fontFamily
+                                                        font.pixelSize: 13
+                                                        font.weight: Font.ExtraBold
+                                                        font.styleName: Theme.fontStyleBold
+                                                    }
+
+                                                    Row {
+                                                        id: custActions
+                                                        anchors.right: parent.right
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        spacing: 4
+
+                                                        Rectangle {
+                                                            visible: custTile.active
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            height: 18
+                                                            width: custActiveText.implicitWidth + 10
+                                                            radius: Theme.edgy ? 2 : 9
+                                                            color: Qt.rgba(custTile.tileAccent.r, custTile.tileAccent.g, custTile.tileAccent.b, 0.22)
+                                                            border.width: 1
+                                                            border.color: custTile.tileAccent
+
+                                                            Text {
+                                                                id: custActiveText
+                                                                anchors.centerIn: parent
+                                                                text: "ACTIVE"
+                                                                color: custTile.tileAccent
+                                                                font.family: Theme.monoFontFamily
+                                                                font.pixelSize: 9
+                                                                font.weight: Font.Black
+                                                                font.letterSpacing: 0.8
+                                                            }
+                                                        }
+
+                                                        // Load into 5-swatch editor strip
+                                                        Rectangle {
+                                                            width: 22
+                                                            height: 22
+                                                            radius: Theme.edgy ? 2 : 6
+                                                            color: editMa.containsMouse
+                                                                ? Qt.rgba(custTile.tileAccent.r, custTile.tileAccent.g, custTile.tileAccent.b, 0.28)
+                                                                : Qt.rgba(1, 1, 1, 0.08)
+                                                            border.width: 1
+                                                            border.color: editMa.containsMouse ? custTile.tileAccent : Qt.rgba(1, 1, 1, 0.18)
+
+                                                            MaterialIcon {
+                                                                anchors.centerIn: parent
+                                                                name: "edit"
+                                                                size: 13
+                                                                color: editMa.containsMouse ? custTile.tileAccent : "#dce7f2"
+                                                            }
+
+                                                            MouseArea {
+                                                                id: editMa
+                                                                anchors.fill: parent
+                                                                hoverEnabled: true
+                                                                cursorShape: Qt.PointingHandCursor
+                                                                onClicked: {
+                                                                    PaletteService.useFavorite(custTile.modelData.colors)
+                                                                    root.localTab = ""
+                                                                }
+                                                            }
+                                                        }
+
+                                                        // Delete saved custom palette
+                                                        Rectangle {
+                                                            width: 22
+                                                            height: 22
+                                                            radius: Theme.edgy ? 2 : 6
+                                                            color: delMa.containsMouse
+                                                                ? Qt.rgba(0.95, 0.25, 0.35, 0.32)
+                                                                : Qt.rgba(1, 1, 1, 0.08)
+                                                            border.width: 1
+                                                            border.color: delMa.containsMouse ? "#ff4d6d" : Qt.rgba(1, 1, 1, 0.18)
+
+                                                            MaterialIcon {
+                                                                anchors.centerIn: parent
+                                                                name: "delete"
+                                                                size: 13
+                                                                color: delMa.containsMouse ? "#ff6b81" : "#dce7f2"
+                                                            }
+
+                                                            MouseArea {
+                                                                id: delMa
+                                                                anchors.fill: parent
+                                                                hoverEnabled: true
+                                                                cursorShape: Qt.PointingHandCursor
+                                                                onClicked: PaletteService.deleteCustomPalette(custTile.modelData.name, custTile.modelData.colors)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                // 5-colour signature strip
+                                                Row {
+                                                    width: parent.width
+                                                    height: 24
+                                                    spacing: 5
+                                                    readonly property real swW: Math.floor((width - spacing * 4) / 5)
+
+                                                    Repeater {
+                                                        model: custTile.modelData.colors
+
+                                                        Rectangle {
+                                                            required property string modelData
+                                                            width: parent.swW
+                                                            height: parent.height
+                                                            radius: Theme.edgy ? 2 : 6
+                                                            color: modelData
+                                                            border.width: 1
+                                                            border.color: Qt.rgba(1, 1, 1, 0.22)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // ===== the swatches =====
                         Row {
                             id: swatches
-                            visible: !root.defaultsTab
+                            visible: root.editorTab
                             width: parent.width
                             spacing: (width - 5 * 124) / 4
 
@@ -714,7 +1018,7 @@ Scope {
                         // ===== inline swatch colour picker =====
                         Rectangle {
                             id: pickerBar
-                            visible: !root.defaultsTab && root.editingIndex >= 0
+                            visible: root.editorTab && root.editingIndex >= 0
                             width: parent.width
                             height: 92
                             radius: Theme.edgy ? Theme.radiusInner : 14
@@ -976,12 +1280,12 @@ Scope {
 
                         // ===== actions =====
                         Item {
-                            visible: !root.defaultsTab || PaletteService.canUndo
+                            visible: root.editorTab || PaletteService.canUndo
                             width: parent.width
                             height: 37
 
                             Row {
-                                visible: !root.defaultsTab
+                                visible: root.editorTab
                                 spacing: 10
 
                                 PaletteButton {
@@ -991,10 +1295,10 @@ Scope {
                                 }
 
                                 PaletteButton {
-                                    icon: "favorite"
-                                    label: PaletteService.isFavorite ? "Saved" : "Save"
-                                    lit: PaletteService.isFavorite
-                                    onClicked: PaletteService.toggleFavorite()
+                                    icon: root.savedNotice ? "check" : "save_as"
+                                    label: root.savedNotice ? "Saved" : "Save As"
+                                    lit: root.saveAsOpen || root.savedNotice
+                                    onClicked: root.saveAsOpen ? root.cancelSaveAs() : root.openSaveAs()
                                 }
 
                                 PaletteButton {
@@ -1021,7 +1325,7 @@ Scope {
 
                                 // the ONE button that changes the theme for custom palettes
                                 PaletteButton {
-                                    visible: !root.defaultsTab
+                                    visible: root.editorTab
                                     primary: true
                                     enabled: !PaletteService.applied
                                     icon: PaletteService.applied ? "check" : "format_paint"
@@ -1031,9 +1335,89 @@ Scope {
                             }
                         }
 
+                        // ===== inline Save As name bar =====
+                        Rectangle {
+                            id: saveAsBar
+                            visible: root.editorTab && root.saveAsOpen
+                            width: parent.width
+                            height: 48
+                            radius: Theme.edgy ? Theme.radiusInner : 12
+                            color: Theme.edgy ? Theme.hudSurface : Theme.surfaceHover
+                            border.width: 1.5
+                            border.color: Theme.accentCyan
+
+                            Row {
+                                anchors.fill: parent
+                                anchors.leftMargin: 12
+                                anchors.rightMargin: 10
+                                spacing: 10
+
+                                MaterialIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "save_as"
+                                    size: 18
+                                    color: Theme.accentCyan
+                                }
+
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: saveAsBar.width - 246
+                                    height: 32
+                                    radius: Theme.edgy ? 2 : 8
+                                    color: Theme.colDeep
+                                    border.width: 1
+                                    border.color: saveAsInput.activeFocus ? Theme.accentCyan : Theme.hudBorder
+
+                                    TextInput {
+                                        id: saveAsInput
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 10
+                                        verticalAlignment: Text.AlignVCenter
+                                        color: "#f0f6fc"
+                                        selectionColor: Theme.accentCyan
+                                        selectedTextColor: "#050a10"
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 13
+                                        font.weight: Font.Bold
+                                        maximumLength: 32
+                                        clip: true
+                                        Keys.onReturnPressed: root.commitSaveAs()
+                                        Keys.onEnterPressed: root.commitSaveAs()
+                                        Keys.onEscapePressed: root.cancelSaveAs()
+
+                                        Text {
+                                            anchors.fill: parent
+                                            verticalAlignment: Text.AlignVCenter
+                                            visible: saveAsInput.text === ""
+                                            text: "Palette name (blank = Custom N)..."
+                                            color: Theme.inkSub
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 12
+                                        }
+                                    }
+                                }
+
+                                PaletteButton {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    primary: true
+                                    icon: "check"
+                                    label: "Save"
+                                    onClicked: root.commitSaveAs()
+                                }
+
+                                PaletteButton {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    icon: "close"
+                                    label: "Cancel"
+                                    onClicked: root.cancelSaveAs()
+                                }
+                            }
+                        }
+
                         // ===== live preview + how it maps =====
                         Item {
-                            visible: !root.defaultsTab
+                            visible: root.editorTab
                             width: parent.width
                             height: preview.height
 
@@ -1102,73 +1486,6 @@ Scope {
                                                 font.pixelSize: 10
                                                 font.weight: Font.Bold
                                             }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // ===== favourites =====
-                        Column {
-                            visible: !root.defaultsTab
-                            width: parent.width
-                            spacing: 8
-
-                            Text {
-                                text: "FAVOURITES" + (PaletteService.favorites.length > 0 ? " (" + PaletteService.favorites.length + ")" : "")
-                                color: Theme.inkSub
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 10
-                                font.weight: Font.ExtraBold
-                                font.letterSpacing: 0.8
-                            }
-
-                            Text {
-                                visible: PaletteService.favorites.length === 0
-                                width: parent.width
-                                text: "Press Save to keep a palette here. Clicking one brings it back onto the strip; your theme stays as it is until you Apply."
-                                wrapMode: Text.WordWrap
-                                color: Theme.inkSub
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 12
-                                font.weight: Font.Bold
-                            }
-
-                            Flickable {
-                                id: favFlick
-                                visible: PaletteService.favorites.length > 0
-                                width: parent.width
-                                height: 44
-                                contentWidth: favRow.width
-                                contentHeight: height
-                                flickableDirection: Flickable.HorizontalFlick
-                                boundsBehavior: Flickable.StopAtBounds
-                                clip: contentWidth > width
-
-                                // a plain wheel scrolls the row sideways
-                                WheelHandler {
-                                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                                    onWheel: event => {
-                                        const d = Theme.wheelPx(event, true)
-                                        favFlick.contentX = Math.max(0, Math.min(Math.max(0, favFlick.contentWidth - favFlick.width), favFlick.contentX - d))
-                                    }
-                                }
-
-                                Row {
-                                    id: favRow
-                                    y: 4
-                                    spacing: 10
-
-                                    Repeater {
-                                        model: PaletteService.favorites
-
-                                        delegate: PaletteFavorite {
-                                            required property var modelData
-
-                                            colors: modelData.colors
-                                            current: PM.sameColors(modelData.colors, PaletteService.colors)
-                                            onPicked: PaletteService.useFavorite(modelData.colors)
-                                            onRemoved: PaletteService.removeFavorite(modelData.colors)
                                         }
                                     }
                                 }

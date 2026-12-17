@@ -2,7 +2,7 @@
 const fs = require("fs")
 const locate = require("../lib/locate.js")
 const src = fs.readFileSync(locate("modules/common/functions/PaletteMath.js"), "utf8").replace(".pragma library", "")
-const P = new Function(src + "; return { SLOTS, norm, toRgb, fromRgb, toHsl, fromHsl, mix, lum, contrast, textOn, dist, pick, random, makeRng, fill, toShell, key, parse, sameColors, addFavorite, removeFavorite, isFavorite, cleanFavorites, SCHEME_NAMES }")()
+const P = new Function(src + "; return { SLOTS, norm, toRgb, fromRgb, toHsl, fromHsl, mix, lum, contrast, textOn, dist, pick, random, makeRng, fill, toShell, key, parse, sameColors, cleanName, nextCustomName, addFavorite, saveNamedPalette, removeFavorite, removeNamedPalette, isFavorite, cleanFavorites, SCHEME_NAMES }")()
 
 let fails = 0
 const eq = (a, b, m) => { const x = JSON.stringify(a), y = JSON.stringify(b); if (x !== y) { fails++; console.log("FAIL " + m + "\n   got  " + x + "\n   want " + y) } }
@@ -92,6 +92,22 @@ eq(P.cleanFavorites([{ colors: ["#111111", "#222222", "#333333", "#444444", "#55
 eq(P.parse("#111111,#222222,#333333,#444444,#555555"), ["#111111", "#222222", "#333333", "#444444", "#555555"], "parse csv")
 eq(P.parse("#111111,#222222"), null, "parse needs five"); eq(P.parse(["#111111", "#222222", "#333333", "#444444", "nope"]), null, "parse rejects a bad entry")
 eq(P.sameColors("#111111,#222222,#333333,#444444,#555555", ["#111", "#222", "#333", "#444", "#555"]), true, "sameColors")
+
+// named custom palettes (Save As + migration)
+const C1 = P.saveNamedPalette([], "Neon Rain", ["#111111", "#222222", "#333333", "#444444", "#555555"], "wallpaper")
+eq(C1.length, 1, "saveNamedPalette adds entry"); eq(C1[0].name, "Neon Rain", "keeps trimmed name")
+const C2 = P.saveNamedPalette(C1, "  ", ["#aaaaaa", "#bbbbbb", "#cccccc", "#dddddd", "#eeeeee"], "random")
+eq(C2.length, 2, "blank name auto-generates Custom N"); eq(C2[0].name, "Custom 1", "auto name Custom 1")
+const C3 = P.saveNamedPalette(C2, "neon rain", ["#010203", "#040506", "#070809", "#0a0b0c", "#0d0e0f"], "music")
+eq(C3.length, 2, "case-insensitive overwrite keeps count"); eq(C3[0].name, "neon rain", "moved to front with new casing"); eq(C3[0].colors[0], "#010203", "colors updated on overwrite")
+const C4 = P.removeNamedPalette(C3, "Custom 1", null)
+eq(C4.length, 1, "removeNamedPalette deletes by name"); eq(C4[0].name, "neon rain", "other entry intact")
+const mig = P.cleanFavorites([
+    { colors: ["#111111", "#222222", "#333333", "#444444", "#555555"], source: "wallpaper" },
+    { name: "Custom 1", colors: ["#aaaaaa", "#bbbbbb", "#cccccc", "#dddddd", "#eeeeee"], source: "music" },
+    { colors: ["#010101", "#020202", "#030303", "#040404", "#050505"], source: "random" }
+])
+eq(mig.map(x => x.name), ["Custom 1", "Custom 2"], "cleanFavorites auto-migrates legacy unnamed favorites and avoids duplicate names")
 
 console.log(fails === 0 ? "palette_unit: all checks passed" : "palette_unit: " + fails + " FAILED")
 process.exit(fails === 0 ? 0 : 1)

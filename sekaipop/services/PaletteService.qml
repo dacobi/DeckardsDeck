@@ -61,6 +61,16 @@ Singleton {
     }))
 
     readonly property bool isFavorite: PM.isFavorite(root.favorites, root.colors)
+    readonly property string activeCustomKey: (ThemeService.current === "custom" && ThemeService.customColors)
+        ? PM.key(ThemeService.customColors) : ""
+    readonly property string matchingCustomName: {
+        const k = PM.key(root.colors)
+        for (let i = 0; i < root.favorites.length; i++) {
+            if (PM.key(root.favorites[i].colors) === k && root.favorites[i].name)
+                return root.favorites[i].name
+        }
+        return ""
+    }
     // The shell is wearing exactly the strip's colours right now
     readonly property bool applied: ThemeService.current === "custom"
         && PM.sameColors(ThemeService.customColors, root.colors)
@@ -156,8 +166,18 @@ Singleton {
         root.persist()
     }
 
+    function saveCustomPalette(name) {
+        root.favorites = PM.saveNamedPalette(root.favorites, name, root.colors, root.source, 48)
+        root.persist()
+    }
+
     function removeFavorite(colors) {
         root.favorites = PM.removeFavorite(root.favorites, colors)
+        root.persist()
+    }
+
+    function deleteCustomPalette(name, colors) {
+        root.favorites = PM.removeNamedPalette(root.favorites, name, colors)
         root.persist()
     }
 
@@ -243,6 +263,20 @@ Singleton {
             return
         root.prevTheme = ThemeService.current
         ThemeService.setTheme(id)
+        root.persist()
+    }
+
+    // One-click switch to a saved named custom palette (Custom tab).
+    function pickCustom(colors) {
+        const c = PM.parse(colors)
+        if (!c)
+            return
+        if (ThemeService.current !== "custom")
+            root.prevTheme = ThemeService.current
+        root.colors = c
+        root.locks = [false, false, false, false, false]
+        root.scheme = ""
+        ThemeService.applyPalette(c)
         root.persist()
     }
 
