@@ -81,6 +81,9 @@ Scope {
 
     property real ringRadius: 0
     property real ringRippleTime: 0
+    property bool revealDone: false
+
+    Component.onCompleted: RegionService.ensureNoAnim()
 
     function pushQuantized() {
         if (!root.active)
@@ -100,9 +103,14 @@ Scope {
     onActiveChanged: {
         if (!root.active) {
             revealAnim.stop();
-            root.ringRadius = 0;
-            root.ringRippleTime = 0;
-        } else if (root.incomingUrl === "") {
+            // Do NOT reset ringRadius/revealDone here: keep the closing frame
+            // 100% transparent until the PanelWindow finishes unmapping.
+            return;
+        }
+        root.revealDone = false;
+        root.ringRadius = 0;
+        root.ringRippleTime = 0;
+        if (root.incomingUrl === "") {
             WallpaperService.setFireColors(
                 WFC.fromThemePalette(ThemeService.palette),
                 root.gen
@@ -111,7 +119,12 @@ Scope {
     }
 
     onGenChanged: {
-        if (root.active && root.incomingUrl === "") {
+        if (!root.active)
+            return;
+        root.revealDone = false;
+        root.ringRadius = 0;
+        root.ringRippleTime = 0;
+        if (root.incomingUrl === "") {
             WallpaperService.setFireColors(
                 WFC.fromThemePalette(ThemeService.palette),
                 root.gen
@@ -121,6 +134,7 @@ Scope {
 
     onRevealingChanged: {
         if (root.revealing) {
+            root.revealDone = false;
             root.ringRadius = 0;
             root.ringRippleTime = 0;
             revealAnim.restart();
@@ -159,7 +173,11 @@ Scope {
             }
         }
         ScriptAction {
-            script: WallpaperService.finishFireTransition(root.gen)
+            script: {
+                const doneGen = root.gen;
+                root.revealDone = true;
+                Qt.callLater(() => WallpaperService.finishFireTransition(doneGen));
+            }
         }
     }
 
@@ -245,7 +263,7 @@ Scope {
                 ShaderEffect {
                     id: fireEffect
                     anchors.fill: parent
-                    visible: shotImage.status === Image.Ready && width > 0 && height > 0
+                    visible: !root.revealDone && shotImage.status === Image.Ready && width > 0 && height > 0
 
                     property variant source: shotImage
                     property vector2d resolution: Qt.vector2d(Math.max(1, width), Math.max(1, height))
@@ -256,7 +274,7 @@ Scope {
                     property real uiScale: win.uiScale
                     property real screenSeed: win.screenSeed
                     property real radius: root.ringRadius
-                    property real ringActive: root.revealing ? 1.0 : 0.0
+                    property real ringActive: (root.revealing || root.revealDone) ? 1.0 : 0.0
                     property real flameScale: WFC.FIRE_FLAME_SCALE
                     property real rippleTime: root.ringRippleTime
                     property real rippleStrength: WFC.FIRE_RIPPLE_STRENGTH

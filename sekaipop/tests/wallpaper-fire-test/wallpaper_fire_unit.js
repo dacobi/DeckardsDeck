@@ -121,6 +121,10 @@ ok("WallpaperFireOverlay supplies every declared shader uniform and uses frozen 
     assert.ok(/WlrLayershell\.keyboardFocus:\s*WlrKeyboardFocus\.None/.test(ov), "no keyboard steal");
     assert.ok(/mask:\s*Region\s*\{\s*\}/.test(ov), "click-through empty input mask");
     assert.ok(/ColorQuantizer\s*\{/.test(ov), "extracts new wallpaper colors via ColorQuantizer");
+    assert.ok(/RegionService\.ensureNoAnim\(\)/.test(ov), "ensures Hyprland no_anim layer rule on load");
+    assert.ok(/root\.revealDone = true[\s\S]{0,120}Qt\.callLater\([\s\S]{0,80}finishFireTransition/.test(ov), "latches revealDone transparent state before unmapping overlay");
+    assert.ok(/visible:\s*!root\.revealDone/.test(ov) && /ringActive:\s*\(root\.revealing \|\| root\.revealDone\)/.test(ov), "fireEffect never flashes ringActive=0 old screenshot on teardown");
+    assert.ok(/wallpaper-fire-no-anim:sekaipop-wallpaper-fire/.test(read("scripts/system/region-action.sh")), "region-action.sh registers no_anim layer rule for sekaipop-wallpaper-fire");
 });
 
 // ===== 4. Service, Layer, Settings & Shell wiring =====
