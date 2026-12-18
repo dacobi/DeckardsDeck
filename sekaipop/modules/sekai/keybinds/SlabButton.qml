@@ -13,7 +13,7 @@ Item {
 
     property string label: ""
     property color fill: mt.hudSurface
-    property color ink: ""
+    property color ink: "transparent"
     property real btnHeight: 38
     property real labelSize: 13
 

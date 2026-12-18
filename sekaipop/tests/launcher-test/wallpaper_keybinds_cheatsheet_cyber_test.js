@@ -50,6 +50,7 @@ for (const rel of [
 ]) {
     const src = read(rel)
     assert.ok(/CyberBox\s*\{/.test(src), rel + " uses CyberBox")
+    assert.ok(!/property color [^:\n]*:\s*""/.test(src), rel + " uses valid color defaults (never empty string)")
     assert.ok(!/radius:\s*(height|width)\s*\/\s*2|radius:\s*22/.test(src), rel + " has no circular/capsule pills")
 }
 
