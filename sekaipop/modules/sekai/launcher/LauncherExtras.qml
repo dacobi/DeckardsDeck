@@ -530,62 +530,68 @@ Item {
                 width: root.pageWidth
                 height: root.rowH
 
-                // The hard shadow the phone's buttons all have.
-                Rectangle {
-                    x: 4
-                    y: 4
-                    width: parent.width - 4
-                    height: parent.height - 4
-                    radius: height / 2
-                    color: mt.pLineShadow
-                    antialiasing: true
-                }
-
-                Rectangle {
+                CyberBox {
                     anchors.fill: parent
-                    anchors.rightMargin: 4
-                    anchors.bottomMargin: 4
-                    radius: height / 2
-                    color: rowItem.confirming ? ScrapbookTheme.tapeCoral
-                        : (rowItem.picked || rowArea.containsMouse) ? mt.accentMint : mt.pSurface
-                    border.width: rowItem.picked || rowItem.confirming ? 5 : 3
-                    border.color: mt.pLine
-                    antialiasing: true
+                    cutTR: 10
+                    cutBL: 8
+                    fillColor: rowItem.confirming
+                        ? Qt.tint(Qt.alpha(mt.hudSurface, 0.90), Qt.rgba(1.0, 0.35, 0.25, 0.28))
+                        : (rowItem.picked || rowArea.containsMouse)
+                            ? Qt.tint(Qt.alpha(mt.hudSurface, 0.88), Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.20))
+                            : Qt.alpha(mt.hudSurface, 0.80)
+                    borderWidth: (rowItem.picked || rowItem.confirming || rowArea.containsMouse) ? 2 : 1.5
+                    borderColor: rowItem.confirming
+                        ? mt.accentYellow
+                        : ((rowItem.picked || rowArea.containsMouse) ? mt.accentCyan : mt.hudBorder)
+
+                    // Left HUD status edge bar.
+                    Rectangle {
+                        x: 0
+                        y: 6
+                        width: 3
+                        height: parent.height - 14
+                        color: rowItem.confirming
+                            ? mt.accentYellow
+                            : ((rowItem.picked || rowArea.containsMouse) ? mt.accentCyan : mt.accentFrame)
+                    }
 
                     MaterialIcon {
-                        x: 22
+                        x: 20
                         anchors.verticalCenter: parent.verticalCenter
                         name: rowItem.modelData.glyph
-                        size: 32
+                        color: rowItem.confirming ? mt.accentYellow : mt.accentCyan
+                        size: 28
                         fill: 1
                     }
 
                     Column {
                         anchors.left: parent.left
-                        anchors.leftMargin: 70
+                        anchors.leftMargin: 64
                         anchors.right: parent.right
-                        anchors.rightMargin: 24
+                        anchors.rightMargin: 22
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: 0
+                        spacing: 1
 
                         Text {
                             width: parent.width
                             text: rowItem.modelData.title
                             elide: Text.ElideRight
-                            color: mt.pInk
+                            color: rowItem.confirming ? mt.accentYellow : "#eef6ff"
                             font.family: mt.fontFamily
-                            font.pixelSize: 22
+                            font.pixelSize: 20
                             font.weight: Font.ExtraBold
                         }
 
                         Text {
                             width: parent.width
-                            text: rowItem.confirming ? "Press Enter again to confirm" : rowItem.modelData.sub
+                            text: rowItem.confirming ? "PRESS ENTER AGAIN TO CONFIRM" : rowItem.modelData.sub
                             visible: text !== ""
                             elide: Text.ElideRight
-                            color: mt.pInkSub
-                            font.family: mt.fontFamily
-                            font.pixelSize: 15
+                            color: rowItem.confirming
+                                ? mt.accentYellow
+                                : Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.72)
+                            font.family: rowItem.confirming ? mt.monoFontFamily : mt.fontFamily
+                            font.pixelSize: rowItem.confirming ? 12 : 14
                             font.weight: Font.Bold
                         }
                     }

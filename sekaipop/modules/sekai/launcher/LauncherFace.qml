@@ -36,10 +36,11 @@ Item {
     // This monitor's theme: Theme.of() gives the shell's own unless the monitor has one.
     readonly property var mt: Theme.of(QsWindow.window)
 
-    // Keeps the classic (white) look in the first dark mode, like the Quick Panel,
-    // Settings and Wallpapers screens; see Theme.classicFor. The tiles are Pills, and
-    // Pill / MaterialIcon only use the phone's colours inside something that says so.
-    readonly property bool classicPanel: true
+    // Keeps the classic (white) look only when SekaiPop style is used;
+    // in Cyberpunk style the Apps screen wears the dark cyberdeck HUD theme.
+    readonly property bool edgy: mt.quickEdgy
+    readonly property bool classicPanel: !edgy
+    readonly property url hudDotTile: Directories.asset("images/hud-dot-tile.png")
 
     width: 654
     height: 1214
@@ -83,6 +84,9 @@ Item {
     signal colorPickedBack(string hex)
 
     // ===== the layout (design units) =====
+    // Outer smoked-glass HUD bay matches QuickPanelFace's Control & Notifications bays (x: 40, w: 575).
+    readonly property real frameX: 40
+    readonly property real frameW: 575
     readonly property real sideX: 52
     readonly property real gridW: 550
     readonly property int columns: 4
@@ -410,60 +414,82 @@ Item {
         }
     }
 
-    // ===== search pill =====
-    Rectangle {
-        x: face.sideX + 4
-        y: 124 + 4
-        width: face.gridW
-        height: 68
-        radius: 14
-        color: mt.pLineShadow
-        antialiasing: true
-    }
-
-    Rectangle {
+    // ===== cyberpunk search bar =====
+    CyberBox {
         id: pill
 
-        x: face.sideX
-        y: 124
-        width: face.gridW
+        x: face.frameX
+        y: 122
+        width: face.frameW
         height: 68
-        radius: 14
-        color: mt.pSurface
-        border.width: 3
-        border.color: face.pickingForLauncher ? mt.accentCyan : mt.pLine
-        antialiasing: true
+        cutTR: 12
+        cutBL: 10
+        fillColor: Qt.alpha(mt.hudSurface, face.lcdOn ? 0.80 : 0.94)
+        borderWidth: 2
+        borderColor: (face.pickingForLauncher || input.activeFocus) ? mt.accentCyan : mt.hudBorder
+
+        // Subtle smoked-glass dot mesh inset inside the chamfered corners.
+        Image {
+            anchors.fill: parent
+            anchors.leftMargin: 6
+            anchors.rightMargin: 12
+            anchors.topMargin: 6
+            anchors.bottomMargin: 8
+            source: face.hudDotTile
+            fillMode: Image.Tile
+            mipmap: true
+            opacity: 0.26
+        }
+
+        // Left cyberdeck edge accent + top-right yellow micro-tick.
+        Rectangle {
+            x: 0
+            y: 6
+            width: 4
+            height: parent.height - 16
+            color: face.pickingForLauncher ? mt.accentYellow : mt.accentCyan
+        }
+        Rectangle {
+            x: parent.width - 30
+            y: 0
+            width: 16
+            height: 2
+            color: mt.accentYellow
+        }
 
         MaterialIcon {
             x: 24
             anchors.verticalCenter: parent.verticalCenter
             name: face.pickingForLauncher ? "add_circle" : "search"
-            color: face.pickingForLauncher ? mt.accentCyan : mt.pInk
-            size: 30
+            color: face.pickingForLauncher ? mt.accentYellow : mt.accentCyan
+            size: 28
         }
 
         Text {
-            x: 70
+            x: 68
             anchors.verticalCenter: parent.verticalCenter
             visible: input.text.length === 0
-            text: face.pickingForLauncher ? "Add app to Launcher..." : "Search apps"
-            color: face.pickingForLauncher ? mt.accentCyan : mt.pInkSub
-            font.family: mt.fontFamily
-            font.pixelSize: 24
+            text: face.pickingForLauncher ? "ADD APP TO LAUNCHER..." : "SEARCH APPS"
+            color: face.pickingForLauncher
+                ? mt.accentYellow
+                : Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.62)
+            font.family: mt.monoFontFamily
+            font.pixelSize: 20
             font.weight: Font.Bold
+            font.letterSpacing: 1.4
         }
 
         TextInput {
             id: input
 
-            x: 70
-            width: parent.width - 70 - 64
+            x: 68
+            width: parent.width - 68 - 64
             anchors.verticalCenter: parent.verticalCenter
-            color: mt.pInk
+            color: "#eef6ff"
             selectionColor: mt.accentCyan
-            selectedTextColor: mt.pInk
+            selectedTextColor: "#060a12"
             font.family: mt.fontFamily
-            font.pixelSize: 24
+            font.pixelSize: 23
             font.weight: Font.Bold
             clip: true
             focus: true
@@ -505,23 +531,25 @@ Item {
         }
 
         // Clears what was typed.
-        Item {
+        CyberBox {
             visible: input.text.length > 0
-            x: parent.width - 56
+            x: parent.width - 54
             anchors.verticalCenter: parent.verticalCenter
-            width: 40
-            height: 40
-
-            Rectangle {
-                anchors.fill: parent
-                radius: 20
-                color: clearArea.containsMouse ? mt.accentMint : "transparent"
-            }
+            width: 38
+            height: 38
+            cutTR: 6
+            cutBL: 6
+            fillColor: clearArea.containsMouse
+                ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.28)
+                : Qt.alpha(mt.hudSurface, 0.65)
+            borderWidth: 1.5
+            borderColor: clearArea.containsMouse ? mt.accentCyan : mt.hudBorder
 
             MaterialIcon {
                 anchors.centerIn: parent
                 name: "close"
-                size: 26
+                color: clearArea.containsMouse ? mt.accentCyan : "#eef6ff"
+                size: 22
             }
 
             MouseArea {
@@ -553,12 +581,12 @@ Item {
     Item {
         id: drawerPage
 
-        x: face.sideX
+        x: face.frameX
         // Under the rows (system actions, a command) when there are any, and out of
         // the way while a card (calculator, emoji...) has the page.
-        y: face.pageY + extrasLayer.rowsHeight + (1 - face.revealT) * 30
-        width: face.gridW
-        height: face.gridH - extrasLayer.rowsHeight
+        y: (face.pageY - 22) + extrasLayer.rowsHeight + (1 - face.revealT) * 30
+        width: face.frameW
+        height: (face.gridH + 22) - extrasLayer.rowsHeight
         // The grid gives way to a card (calculator, clipboard...) by fading, as the card
         // fades in (LauncherExtras `cardK`); it used to be hidden in the same frame.
         opacity: face.revealT * (1 - extrasLayer.cardK)
@@ -567,6 +595,84 @@ Item {
         visible: opacity > 0.01
         // Behind a card (or fading behind one) it takes no clicks.
         enabled: extrasLayer.cardK < 0.5
+
+        // Outer transparent smoked-glass HUD outline + '+' calibration reticle grid.
+        // Kept lightly tinted so the open channels between app tiles clearly reveal
+        // the transparent desktop/LCD wallpaper behind the drawer.
+        CyberBox {
+            id: gridOutline
+            anchors.fill: parent
+            cutTR: 14
+            cutBL: 14
+            fillColor: Qt.alpha(mt.hudSurface, face.lcdOn ? 0.22 : 0.44)
+            borderWidth: 1.5
+            borderColor: Qt.alpha(mt.accentFrame, 0.88)
+
+            CyberStripe {
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 12
+                anchors.topMargin: 26
+                anchors.bottomMargin: 12
+                mode: "grid"
+                color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.14)
+                gridStep: 28
+                crossSize: 3
+            }
+
+            // Cyberdeck corner ticks on the outer smoked-glass bay.
+            Rectangle {
+                x: 0
+                y: 0
+                width: 22
+                height: 3
+                color: mt.accentCyan
+            }
+            Rectangle {
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                width: 24
+                height: 3
+                color: mt.accentYellow
+            }
+
+            // Compact HUD telemetry rim along the top of the outer frame.
+            Text {
+                x: 14
+                y: 5
+                text: face.pickingForLauncher
+                    ? ("PICK // LAUNCHER  [" + drawerGrid.count + "]")
+                    : (face.searching
+                        ? ("FILTER // " + drawerGrid.count + " MATCH")
+                        : ("APPS // " + drawerGrid.count))
+                color: face.pickingForLauncher ? mt.accentYellow : mt.accentCyan
+                font.family: mt.monoFontFamily
+                font.pixelSize: 11
+                font.weight: Font.Bold
+                font.letterSpacing: 1.2
+            }
+
+            CyberStripe {
+                anchors.right: parent.right
+                anchors.rightMargin: 22
+                y: 6
+                width: 46
+                height: 10
+                mode: "chevrons"
+                color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.55)
+                altColor: mt.accentYellow
+                stripeWidth: 3
+                gap: 6
+            }
+
+            Rectangle {
+                x: 12
+                y: 22
+                width: parent.width - 24
+                height: 1
+                color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.22)
+            }
+        }
 
              WheelScroll {
             id: drawerWheel
@@ -580,7 +686,10 @@ Item {
         GridView {
             id: drawerGrid
 
-            anchors.fill: parent
+            x: face.sideX - face.frameX
+            y: 26
+            width: face.gridW
+            height: Math.max(0, parent.height - 34)
             cellWidth: face.cellW
             cellHeight: face.cellH
             clip: true
@@ -591,10 +700,9 @@ Item {
             reuseItems: true
             pixelAligned: true
             delegate: tileDelegate
-            // The keyboard's cursor: ONE plate under the delegates that slides from tile
+            // The keyboard's cursor: ONE glowing HUD lock-on frame that slides from tile
             // to tile, so each arrow press shows where the pick went. Hover does not
-            // bring it (a hovered icon only grows), so mouse and keys never both look
-            // picked.
+            // bring it, so mouse and keys never both look picked.
             highlight: pickPlate
             highlightFollowsCurrentItem: true
             highlightMoveDuration: 90
@@ -608,13 +716,14 @@ Item {
 
             anchors.centerIn: parent
             visible: face.searching && drawerGrid.count === 0 && extrasLayer.rows.length === 0
-            text: "No apps match"
-            color: face.lcdOn ? "#ffffff" : mt.pInkSub
+            text: "NO APPS MATCH"
+            color: face.lcdOn ? "#ffffff" : mt.accentCyan
             style: face.lcdOn ? Text.Outline : Text.Normal
             styleColor: Qt.rgba(0.10, 0.10, 0.22, 0.85)
-            font.family: mt.fontFamily
-            font.pixelSize: 24
+            font.family: mt.monoFontFamily
+            font.pixelSize: 20
             font.weight: Font.Bold
+            font.letterSpacing: 1.4
         }
     }
 
@@ -622,10 +731,10 @@ Item {
     LauncherExtras {
         id: extrasLayer
 
-        x: face.sideX
-        y: face.pageY
-        width: face.gridW
-        height: face.pageH
+        x: face.frameX
+        y: face.pageY - 22
+        width: face.frameW
+        height: face.pageH + 22
         // Also while a card is still fading out after the text was cleared.
         visible: face.searching || extrasLayer.shownMode !== "" || extrasLayer.rowsHold.length > 0
         query: face.query
@@ -638,8 +747,8 @@ Item {
         // On show, including on its way in and out: the card stays built while it fades.
         present: face.visible
         appCount: face.drawerEntries.length
-        pageWidth: face.gridW
-        pageHeight: face.pageH
+        pageWidth: face.frameW
+        pageHeight: face.pageH + 22
 
         onDoneRequested: face.doneRequested()
         onSetTextRequested: text => face.setText(text)
@@ -648,46 +757,48 @@ Item {
     }
 
     // ===== the keyboard's cursor =====
-    // The same language as the extras' picked rows (LauncherExtras.qml): mint, a thick
-    // outline and the phone's hard shadow, so a pick reads the same in a row and in
-    // the grid, over the plain screen and over the wallpaper.
+    // Glowing cyberpunk HUD lock-on frame matching the individual smoked-glass app tiles.
     Component {
         id: pickPlate
 
         Item {
+            z: 2
             width: face.cellW
             height: face.cellH
             visible: face.gridPickShown
 
-            Rectangle {
-                x: 10
-                y: 8
-                width: parent.width - 16
-                height: parent.height - 12
-                radius: 14
-                color: mt.pLineShadow
-                antialiasing: true
-            }
-
-            Rectangle {
+            CyberBox {
                 x: 6
-                y: 4
-                width: parent.width - 16
-                height: parent.height - 12
-                radius: 14
-                color: mt.accentMint
-                border.width: 4
-                border.color: mt.pLine
-                antialiasing: true
+                y: 5
+                width: parent.width - 12
+                height: parent.height - 10
+                cutTR: 10
+                cutBL: 8
+                fillColor: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.14)
+                borderWidth: 2.5
+                borderColor: mt.accentCyan
+
+                Rectangle {
+                    x: 0
+                    y: 0
+                    width: 18
+                    height: 3
+                    color: mt.accentCyan
+                }
+                Rectangle {
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    width: 18
+                    height: 3
+                    color: mt.accentYellow
+                }
             }
         }
     }
 
-    // ===== one tile: the app's icon with the name under it =====
-    // No button any more: no white cap, outline, ring, shadow or mint-to-cyan lit look,
-    // and no chip behind the name. Just the icon and the name straight on the screen.
-    // Pointer over it (or the arrow keys have it) the icon grows a little; pressed, it
-    // shrinks and springs back. ONE animation each for lit and for pressed.
+    // ===== one tile: large dotted smoked-glass HUD frame with app icon & name =====
+    // Inset 6px horizontally / 5px vertically inside the 137.5x168 cell, leaving crisp
+    // open pixel channels where the transparent LCD/desktop background remains visible.
     Component {
         id: tileDelegate
 
@@ -720,11 +831,95 @@ Item {
                 }
             }
 
-            readonly property real iconBox: 100
-            readonly property real iconY: 12
+            readonly property real iconBox: 92
+            readonly property real iconY: 16
 
             width: face.cellW
             height: face.cellH
+
+            // Large individual transparent dotted smoked-glass frame.
+            CyberBox {
+                id: tileGlass
+
+                x: 6
+                y: 5
+                width: tile.width - 12
+                height: tile.height - 10
+                cutTR: 10
+                cutBL: 8
+                fillColor: Qt.tint(
+                    Qt.alpha(mt.hudSurface, face.lcdOn ? 0.56 : 0.80),
+                    Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.14 * tile.litP)
+                )
+                borderWidth: tile.lit ? 2.0 : 1.2
+                borderColor: tile.lit ? mt.accentCyan : Qt.alpha(mt.hudBorder, 0.72)
+
+                // Shared GPU micro-dot tile (zero per-tile Canvas overhead).
+                Image {
+                    anchors.fill: parent
+                    anchors.leftMargin: 6
+                    anchors.rightMargin: 10
+                    anchors.topMargin: 8
+                    anchors.bottomMargin: 8
+                    source: face.hudDotTile
+                    fillMode: Image.Tile
+                    mipmap: true
+                    opacity: 0.28 + 0.22 * tile.litP
+                }
+
+                // Subtle cyan HUD glass sheen on hover / keyboard pick.
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.leftMargin: 2
+                    anchors.rightMargin: 11
+                    anchors.topMargin: 2
+                    height: Math.round(parent.height * 0.42)
+                    opacity: 0.22 * tile.litP
+                    visible: opacity > 0.005
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: mt.accentCyan }
+                        GradientStop { position: 1.0; color: "transparent" }
+                    }
+                }
+
+                // Target-lock corner ticks: top-left cyan, bottom-right yellow.
+                Rectangle {
+                    x: 0
+                    y: 0
+                    width: 10 + 8 * tile.litP
+                    height: 2
+                    color: mt.accentCyan
+                    opacity: 0.45 + 0.55 * tile.litP
+                }
+                Rectangle {
+                    x: 0
+                    y: 0
+                    width: 2
+                    height: 10 * tile.litP
+                    color: mt.accentCyan
+                    opacity: tile.litP
+                    visible: opacity > 0.01
+                }
+                Rectangle {
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    width: 8 + 10 * tile.litP
+                    height: 2
+                    color: mt.accentYellow
+                    opacity: 0.25 + 0.75 * tile.litP
+                }
+                Rectangle {
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    width: 2
+                    height: 10 * tile.litP
+                    color: mt.accentYellow
+                    opacity: tile.litP
+                    visible: opacity > 0.01
+                }
+            }
 
             // The path is looked up once per icon (AppSource.iconFor), not on
             // every tile that is built. Empty = the app has no icon (or the theme has
@@ -741,11 +936,11 @@ Item {
                 asynchronous: true
                 visible: !tile.noIcon
                 transformOrigin: Item.Center
-                scale: (1 + 0.10 * tile.litP) * (1 - 0.08 * tile.pressP)
+                scale: (1 + 0.08 * tile.litP) * (1 - 0.08 * tile.pressP)
                 source: tile.iconPath
             }
 
-            // An app with no icon: a coloured key with its first letter (AppPlaceholder.qml),
+            // An app with no icon: a chamfered cyber monogram badge (AppPlaceholder.qml),
             // lit and pressed like a real icon.
             Loader {
                 active: tile.noIcon
@@ -754,7 +949,7 @@ Item {
                 width: 72
                 height: 72
                 transformOrigin: Item.Center
-                scale: (1 + 0.10 * tile.litP) * (1 - 0.08 * tile.pressP)
+                scale: (1 + 0.08 * tile.litP) * (1 - 0.08 * tile.pressP)
                 sourceComponent: AppPlaceholder {
                     size: 72
                     name: tile.modelData.name
@@ -764,27 +959,23 @@ Item {
             Text {
                 id: nameText
 
-                x: 4
-                y: tile.iconY + tile.iconBox + 14
-                width: parent.width - 8
+                x: 12
+                y: tile.iconY + tile.iconBox + 4
+                width: parent.width - 24
                 horizontalAlignment: Text.AlignHCenter
                 // Up to two lines (long names wrapped at a space, or anywhere when there is
-                // none), cut with "..." after that. A name that fits on one line sits exactly
-                // where it did. Two lines of this size end inside the cell (168 px tall).
+                // none), cut with "..." after that. Two lines sit cleanly inside the glass tile.
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
-                lineHeight: 0.88
+                lineHeight: 0.90
                 lineHeightMode: Text.ProportionalHeight
                 elide: Text.ElideRight
                 text: tile.modelData.name
-                // Over the wallpaper there is no chip to read on any more, so the name
-                // goes white with a thin dark edge; on the plain screen it is the usual ink.
-                // On the cursor plate it is the dark ink the mint keys use, wallpaper or not.
-                color: tile.picked ? mt.colBorder : (face.lcdOn ? "#ffffff" : mt.pInk)
+                color: tile.picked ? mt.accentCyan : (tile.lit ? "#ffffff" : "#e8f2ff")
                 style: face.lcdOn && !tile.picked ? Text.Outline : Text.Normal
-                styleColor: Qt.rgba(0.10, 0.10, 0.22, 0.85)
+                styleColor: Qt.rgba(0.05, 0.07, 0.14, 0.90)
                 font.family: mt.fontFamily
-                font.pixelSize: 18
+                font.pixelSize: 16
                 font.weight: Font.ExtraBold
                 font.styleName: mt.fontStyleBold
             }

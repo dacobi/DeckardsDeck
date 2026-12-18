@@ -1,16 +1,13 @@
 import QtQuick
 import Quickshell
 import qs.modules.common
+import qs.modules.common.widgets
 
-// The icon an app gets in the Apps screen when its .desktop entry has no icon (or names one
-// the icon theme does not have, or one that fails to load): a rounded key in one of the five
-// card-attribute colours (picked from the app's name, so it is the same colour every time)
-// with the app's first letter on it, in the same outline and hard shadow as ShellBadge.qml.
-// Three plain shapes and one text: cheap enough to sit in a grid.
+// Fallback icon an app gets when its .desktop entry has no icon (or fails to load):
+// a crisp chamfered cyberpunk monogram badge with dark HUD surface fill, attribute-coloured
+// border + corner tick, and bold first-letter glyph.
 //
 //   AppPlaceholder { size: 72; name: "Some App" }
-//
-// The shadow is drawn outside the box (down-right, `size * 0.05`), like ShellBadge.
 Item {
     id: root
 
@@ -34,54 +31,36 @@ Item {
             h = (h * 31 + s.charCodeAt(i)) | 0
         return Math.abs(h) % mt.attributeColors.length
     }
-    readonly property color ink: mt.mono ? mt.colBorder : "#555473"
-    readonly property real outline: Math.max(2, root.size * 0.055)
+    readonly property color accent: mt.attributeColors[root.kind]
+    readonly property real outline: Math.max(1.5, root.size * 0.032)
 
     width: root.size
     height: root.size
 
-    // Hard shadow.
-    Rectangle {
-        x: Math.round(root.size * 0.05)
-        y: Math.round(root.size * 0.05)
-        width: root.size
-        height: root.size
-        radius: root.size * 0.30
-        color: root.ink
-        antialiasing: true
-    }
-
-    // Outline + pastel fill.
-    Rectangle {
+    CyberBox {
         anchors.fill: parent
-        radius: root.size * 0.30
-        color: mt.attributeColors[root.kind]
-        border.width: root.outline
-        border.color: root.ink
-        antialiasing: true
-    }
+        cutTR: Math.max(5, Math.round(root.size * 0.16))
+        cutBL: Math.max(4, Math.round(root.size * 0.14))
+        fillColor: Qt.tint(Qt.alpha(mt.hudSurface, 0.90), Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.22))
+        borderWidth: root.outline
+        borderColor: root.accent
 
-    // A soft highlight, top-left, so it reads as a raised key.
-    Rectangle {
-        x: root.size * 0.17
-        y: root.size * 0.13
-        width: root.size * 0.30
-        height: root.size * 0.13
-        radius: height / 2
-        rotation: -24
-        color: Qt.rgba(1, 1, 1, 0.5)
-        antialiasing: true
+        // Top-left crisp HUD corner bar (straight, zero tilt).
+        Rectangle {
+            x: 0
+            y: 0
+            width: Math.max(6, Math.round(root.size * 0.28))
+            height: Math.max(2, Math.round(root.size * 0.045))
+            color: root.accent
+        }
     }
 
     Text {
         anchors.centerIn: parent
         text: root.letter
-        color: "#ffffff"
-        style: Text.Outline
-        styleColor: root.ink
-        font.family: mt.fontFamily
-        font.pixelSize: Math.round(root.size * 0.5)
+        color: "#eef6ff"
+        font.family: mt.monoFontFamily
+        font.pixelSize: Math.round(root.size * 0.48)
         font.weight: Font.ExtraBold
-        font.styleName: mt.fontStyleBold
     }
 }

@@ -1,0 +1,68 @@
+// node tests/launcher-test/dock_launcher_cyber_test.js
+//
+// Source verification for Dock hover flag / stack straightening and Cyberdeck
+// Apps view styling (search bar, outer smoked-glass HUD outline, individual
+// large dotted smoked-glass app tiles, keyboard pickPlate, LauncherExtras rows,
+// ExtraFrame, AppResultRow, and AppPlaceholder).
+const assert = require("assert")
+const fs = require("fs")
+const path = require("path")
+const locate = require("../lib/locate")
+
+const top = path.join(__dirname, "..", "..")
+const readRaw = rel => fs.readFileSync(locate(rel), "utf8")
+
+// 1. Dotted smoked-glass tile asset
+const dotTilePath = path.join(top, "assets", "images", "hud-dot-tile.png")
+assert.ok(fs.existsSync(dotTilePath), "assets/images/hud-dot-tile.png exists")
+const png = fs.readFileSync(dotTilePath)
+assert.strictEqual(png.slice(1, 4).toString(), "PNG", "hud-dot-tile.png is a valid PNG")
+assert.strictEqual(png.readUInt32BE(16), 12, "hud-dot-tile.png width is 12")
+assert.strictEqual(png.readUInt32BE(20), 12, "hud-dot-tile.png height is 12")
+
+// 2. Dock hover flag & multi-window stack cards have no playful tilt
+const dock = readRaw("modules/sekai/dock/Dock.qml")
+const flagIdx = dock.indexOf("id: flag")
+assert.ok(flagIdx > 0, "Dock.qml defines id: flag")
+const flagSection = dock.slice(flagIdx, dock.indexOf("Row {", flagIdx))
+assert.ok(!/rotation:/.test(flagSection), "Dock hover popup flag has no rotation")
+const stackIdx = dock.indexOf("// The stack:")
+const stackSection = dock.slice(stackIdx, dock.indexOf("Loader {", stackIdx))
+assert.ok(!/rotation:/.test(stackSection), "Dock multi-window stack cards have no rotation")
+
+// 3. LauncherFace cyberpunk styling
+const face = readRaw("modules/sekai/launcher/LauncherFace.qml")
+assert.ok(/readonly property bool edgy:\s*mt\.quickEdgy/.test(face), "LauncherFace tracks mt.quickEdgy")
+assert.ok(/readonly property bool classicPanel:\s*!edgy/.test(face), "LauncherFace sets classicPanel: !edgy")
+assert.ok(/Directories\.asset\("images\/hud-dot-tile\.png"\)/.test(face), "LauncherFace loads hud-dot-tile.png")
+assert.ok(/CyberBox\s*\{\s*id:\s*pill/.test(face), "Search bar uses CyberBox")
+assert.ok(/CyberBox\s*\{\s*id:\s*gridOutline/.test(face), "Outer grid outline uses CyberBox")
+assert.ok(/mode:\s*"grid"/.test(face) && /mode:\s*"chevrons"/.test(face), "Outer grid outline has reticle grid and chevron telemetry")
+assert.ok(/CyberBox\s*\{\s*id:\s*tileGlass/.test(face), "Each app icon tile uses its own CyberBox smoked-glass frame")
+assert.ok(/fillMode:\s*Image\.Tile/.test(face), "App icon tiles tile hud-dot-tile.png")
+
+const pickSection = face.slice(face.indexOf("id: pickPlate"), face.indexOf("id: tileDelegate"))
+assert.ok(/CyberBox\s*\{/.test(pickSection), "Keyboard pickPlate uses CyberBox")
+assert.ok(!/accentMint/.test(pickSection), "Keyboard pickPlate no longer uses bright mint rounded plate")
+
+// 4. LauncherExtras rows, ExtraFrame, AppResultRow, AppPlaceholder
+const extras = readRaw("modules/sekai/launcher/LauncherExtras.qml")
+const rowsSection = extras.slice(extras.indexOf("id: rowItem"))
+assert.ok(/CyberBox\s*\{/.test(rowsSection), "LauncherExtras action rows use CyberBox")
+assert.ok(!/radius:\s*height\s*\/\s*2/.test(rowsSection), "LauncherExtras action rows have no capsule radius")
+
+const extraFrame = readRaw("modules/sekai/launcher/ExtraFrame.qml")
+assert.ok(/CyberBox\s*\{/.test(extraFrame), "ExtraFrame uses CyberBox")
+assert.ok(/CyberStripe\s*\{/.test(extraFrame), "ExtraFrame includes CyberStripe HUD grid")
+assert.ok(!/WashiTape/.test(extraFrame), "ExtraFrame removes WashiTape")
+assert.ok(!/rotation:/.test(extraFrame), "ExtraFrame has no rotated decorations")
+
+const resultRow = readRaw("modules/sekai/launcher/AppResultRow.qml")
+assert.ok(/CyberBox\s*\{/.test(resultRow), "AppResultRow uses CyberBox")
+assert.ok(!/radius:\s*height\s*\/\s*2/.test(resultRow), "AppResultRow has no capsule radius")
+
+const placeholder = readRaw("modules/sekai/launcher/AppPlaceholder.qml")
+assert.ok(/CyberBox\s*\{/.test(placeholder), "AppPlaceholder uses CyberBox")
+assert.ok(!/rotation:/.test(placeholder), "AppPlaceholder has no rotated highlight")
+
+console.log("dock_launcher_cyber_test: ok")

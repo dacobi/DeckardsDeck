@@ -2456,27 +2456,26 @@ PanelWindow {
                     NumberAnimation { duration: 140 }
                 }
 
-                // The stack: one sheet behind the key for two windows, two for three or
-                // more. They are the key's own size and peek out at the corners.
+                // The stack: one stepped card behind the key for two windows, two for three or
+                // more. Straight cyberpunk layers (no playful fan rotation).
                 Rectangle {
                     z: -2
                     visible: slot.isKey && slot.agg.count > 2
-                    x: -3
-                    y: -2
+                    x: -6
+                    y: -6
                     width: slot.width
                     height: slot.height - mt.shadowOffset
                     radius: dockWindow.capKeys ? height / 2 : mt.radiusBadge
                     color: dockWindow.capKeys ? mt.capBody : mt.surface
                     border.width: dockWindow.capKeys ? mt.capDotRing : mt.borderWidth
                     border.color: dockWindow.capKeys ? mt.capRim : mt.line
-                    rotation: -10
                     antialiasing: true
                 }
 
                 Rectangle {
                     z: -1
                     visible: slot.isKey && slot.agg.count > 1
-                    x: 2
+                    x: -3
                     y: -3
                     width: slot.width
                     height: slot.height - mt.shadowOffset
@@ -2484,7 +2483,6 @@ PanelWindow {
                     color: dockWindow.capKeys ? mt.capBody : mt.surface
                     border.width: dockWindow.capKeys ? mt.capDotRing : mt.borderWidth
                     border.color: dockWindow.capKeys ? mt.capRim : mt.line
-                    rotation: 7
                     antialiasing: true
                 }
 
@@ -2586,7 +2584,6 @@ PanelWindow {
                 height: (flag.hint !== "" ? 50 : 38) + shadowDy
                 scale: Math.max(0.05, flag.shown)
                 opacity: Math.min(1, flag.shown * 1.6)
-                rotation: -2.5 + (1 - Math.min(1, flag.shown)) * 8
                 transformOrigin: dockWindow.vertical
                     ? (dockWindow.position === "left" ? Item.Left : Item.Right)
                     : (dockWindow.position === "bottom" ? Item.Bottom : Item.Top)
@@ -2608,7 +2605,7 @@ PanelWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 10
                         height: 10
-                        radius: 3
+                        radius: 0
                         rotation: 45
                         color: slot.running ? mt.accentMint : mt.ringWhite
                         border.width: 2

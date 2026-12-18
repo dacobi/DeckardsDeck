@@ -36,35 +36,37 @@ Item {
 
     implicitHeight: 58
 
-    // Resting fill is a light grey (not transparent) so the rows read
-    // as separate stadiums inside the white card, matching "Frame 6
-    // Transition When Searching" in the design reference. Hover
-    // lightens it further; keyboard selection gets its own cyan wash
-    // so it's still obvious with the mouse sitting somewhere else.
-    Rectangle {
+    // Cyberpunk smoked-glass row surface with sharp chamfered corners.
+    CyberBox {
         anchors.fill: parent
-        radius: height / 2
-        color: row.confirming ? (mt.dark ? Qt.tint(mt.surface, Qt.rgba(0.91, 0.53, 0.44, 0.3)) : "#fde3da")
-            : row.selected ? Qt.rgba(0.016, 0.996, 0.933, 0.35)
-            : (area.containsMouse ? mt.paperHover : mt.paper)
-        // Keyboard selection also gets the bar's navy outline, so it
-        // reads as "stamped" even against the warm paper.
-        border.width: (row.selected || row.confirming) ? 2.5 : 0
-        border.color: row.confirming ? ScrapbookTheme.tapeCoral : mt.line
-        Behavior on color { ColorAnimation { duration: 100 } }
+        cutTR: 8
+        cutBL: 8
+        fillColor: row.confirming
+            ? Qt.tint(Qt.alpha(mt.hudSurface, 0.90), Qt.rgba(1.0, 0.35, 0.25, 0.28))
+            : row.selected
+                ? Qt.tint(Qt.alpha(mt.hudSurface, 0.88), Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.22))
+                : (area.containsMouse
+                    ? Qt.tint(Qt.alpha(mt.hudSurface, 0.84), Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.10))
+                    : Qt.alpha(mt.hudSurface, 0.72))
+        borderWidth: (row.selected || row.confirming || area.containsMouse) ? 1.8 : 1.0
+        borderColor: row.confirming
+            ? mt.accentYellow
+            : ((row.selected || area.containsMouse) ? mt.accentCyan : Qt.alpha(mt.hudBorder, 0.65))
+        Behavior on fillColor { ColorAnimation { duration: 100 } }
     }
 
-    // Soft rounded-square backing behind the icon, so a missing or
-    // slow-to-load icon still reads as a tile rather than a blank gap
-    // — the grey placeholder squares in the design reference.
-    Rectangle {
+    // Sharp chamfered backing behind the icon.
+    CyberBox {
         anchors.left: parent.left
         anchors.leftMargin: row.leftPad
         anchors.verticalCenter: parent.verticalCenter
         width: row.iconSize
         height: row.iconSize
-        radius: 9
-        color: mt.paperEdge
+        cutTR: 5
+        cutBL: 5
+        fillColor: Qt.darker(mt.hudSurface, 1.25)
+        borderWidth: 1
+        borderColor: Qt.alpha(mt.hudBorder, 0.55)
     }
 
     // An app with no icon (none named, none in the theme, or one that fails to load) gets
@@ -98,7 +100,7 @@ Item {
         }
     }
 
-    // an action's icon is a Material glyph on the same rounded tile
+    // an action's icon is a Material glyph on the same chamfered bay
     MaterialIcon {
         anchors.left: parent.left
         anchors.leftMargin: row.leftPad + (row.iconSize - size) / 2
@@ -107,7 +109,7 @@ Item {
         name: row.isAction ? row.app.glyph : ""
         size: 24
         weight: 600
-        color: row.confirming ? ScrapbookTheme.tapeCoral : mt.ink
+        color: row.confirming ? mt.accentYellow : mt.accentCyan
     }
 
     Column {
@@ -122,7 +124,7 @@ Item {
             width: parent.width
             text: row.isAction ? row.app.title : (row.app ? row.app.name : "")
             elide: Text.ElideRight
-            color: mt.ink
+            color: row.confirming ? mt.accentYellow : "#eef6ff"
             font.family: mt.fontFamily
             font.pixelSize: mt.fontSizeTitle + 2
             font.weight: Font.DemiBold
@@ -130,13 +132,13 @@ Item {
 
         Text {
             width: parent.width
-            text: row.isAction ? (row.confirming ? "Press Enter again to confirm" : row.app.sub)
+            text: row.isAction ? (row.confirming ? "PRESS ENTER AGAIN TO CONFIRM" : row.app.sub)
                 : (row.app ? row.app.genericName : "")
             visible: text !== ""
             elide: Text.ElideRight
-            color: mt.inkSub
-            font.family: mt.fontFamily
-            font.pixelSize: mt.fontSizeSub + 2
+            color: row.confirming ? mt.accentYellow : Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.72)
+            font.family: row.confirming ? mt.monoFontFamily : mt.fontFamily
+            font.pixelSize: mt.fontSizeSub + 1
         }
     }
 

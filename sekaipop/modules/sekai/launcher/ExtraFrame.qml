@@ -3,13 +3,10 @@ import Quickshell
 import qs.modules.common
 import qs.modules.common.widgets
 
-// The paper-and-outline frame every launcher extras card sits in -- the
-// same white face, navy outline and hard offset shadow as the results card
-// under the search pill, with two strips of washi tape on top. Cards put
-// their content inside it (it lands in `inner`, above the face) and it
-// pops in when the card is created: a short fade + rise.
-//
-// The card's size is the frame's width/height; the shadow hangs outside it.
+// Cyberpunk smoked-glass HUD frame every launcher extras card sits in (Calculator,
+// Clipboard, Color, Emoji, Web). Cards put their content inside `inner` and pop in
+// with a short fade + rise. Compatibility properties (`radius`, `tape`, `tapeLeft`,
+// `tapeRight`) are retained for callers that still specify them.
 Item {
     id: root
 
@@ -40,25 +37,39 @@ Item {
         easing.type: Easing.OutCubic
     }
 
-    // hard shadow
-    Rectangle {
-        x: mt.shadowOffset
-        y: mt.shadowOffset
-        width: root.width
-        height: root.height
-        radius: root.radius
-        color: mt.lineShadow
-    }
-
-    Rectangle {
+    CyberBox {
         id: face
         anchors.fill: parent
-        radius: root.radius
-        color: mt.colBg
-        border.width: mt.borderWidth
-        border.color: mt.line
-        clip: true
-        antialiasing: true
+        cutTR: 14
+        cutBL: 12
+        fillColor: Qt.alpha(mt.hudSurface, 0.92)
+        borderWidth: 2
+        borderColor: mt.accentFrame
+
+        CyberStripe {
+            anchors.fill: parent
+            anchors.margins: 10
+            mode: "grid"
+            color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.11)
+            gridStep: 28
+            crossSize: 3
+        }
+
+        // Cyberdeck corner accent ticks.
+        Rectangle {
+            x: 0
+            y: 0
+            width: 22
+            height: 3
+            color: mt.accentCyan
+        }
+        Rectangle {
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            width: 24
+            height: 3
+            color: mt.accentYellow
+        }
 
         // eats clicks on the card's own padding so they don't fall through
         // to the launcher's click-outside-to-close
@@ -69,26 +80,7 @@ Item {
         Item {
             id: inner
             anchors.fill: parent
-            anchors.margins: mt.borderWidth
+            anchors.margins: 4
         }
-    }
-
-    WashiTape {
-        visible: root.tape
-        x: 30
-        y: -12
-        width: 68
-        height: 22
-        rotation: -6
-        color: root.tapeLeft
-    }
-    WashiTape {
-        visible: root.tape
-        x: root.width - 30 - 68
-        y: -12
-        width: 68
-        height: 22
-        rotation: 5
-        color: root.tapeRight
     }
 }
