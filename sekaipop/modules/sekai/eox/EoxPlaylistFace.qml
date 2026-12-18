@@ -19,14 +19,10 @@ Item {
 
     signal dragRequested()
     signal resizeRequested()
-    signal tearOffReleased(real dx, real dy)
+    signal tearOffStarted()
+    signal tearOffTriggered(real dx, real dy)
     signal dockedResizeApplied(real newW, real newH)
     signal dockedResizeFinished(real deltaW)
-
-    readonly property bool tearingOff: dragArea.torn
-
-    opacity: face.tearingOff ? 0.58 : 1.0
-    Behavior on opacity { NumberAnimation { duration: 100 } }
 
     component PlBtn: Item {
         id: pb
@@ -85,8 +81,8 @@ Item {
         cutTR: 12
         cutBL: 10
         fillColor: Qt.alpha(mt.hudSurface, 0.94)
-        borderWidth: face.tearingOff ? 2.2 : 1.8
-        borderColor: face.tearingOff ? mt.accentCyan : mt.hudBorder
+        borderWidth: 1.8
+        borderColor: mt.hudBorder
 
         Image {
             anchors.fill: parent
@@ -107,7 +103,7 @@ Item {
         }
     }
 
-    // Titlebar: free drag when undocked, tear-off / re-snap drag (>24px) when docked
+    // Titlebar: free drag when undocked, immediate tear-off (>16px) when docked
     Item {
         id: plHeader
         x: 8
@@ -118,11 +114,17 @@ Item {
         MouseArea {
             id: dragArea
             anchors.fill: parent
+            hoverEnabled: true
             cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
 
             property real pressX: 0
             property real pressY: 0
-            property bool torn: false
+            property bool fired: false
+
+            onEntered: {
+                if (face.docked)
+                    EoxService.prepareWindowAnchor()
+            }
 
             onPressed: mouse => {
                 if (!face.docked) {
@@ -131,30 +133,23 @@ Item {
                 }
                 pressX = mouse.x
                 pressY = mouse.y
-                torn = false
+                fired = false
+                face.tearOffStarted()
             }
 
             onPositionChanged: mouse => {
-                if (!face.docked || !pressed)
+                if (!face.docked || !pressed || fired)
                     return
                 const dx = mouse.x - pressX
                 const dy = mouse.y - pressY
-                if (!torn && Math.hypot(dx, dy) >= 24)
-                    torn = true
+                if (Math.hypot(dx, dy) >= 16) {
+                    fired = true
+                    face.tearOffTriggered(dx, dy)
+                }
             }
 
-            onReleased: mouse => {
-                if (!face.docked)
-                    return
-                const wasTorn = torn
-                const dx = mouse.x - pressX
-                const dy = mouse.y - pressY
-                torn = false
-                if (wasTorn)
-                    face.tearOffReleased(dx, dy)
-            }
-
-            onCanceled: torn = false
+            onReleased: fired = false
+            onCanceled: fired = false
         }
 
         Rectangle {
@@ -189,8 +184,8 @@ Item {
         Text {
             id: plTitle
             anchors.centerIn: parent
-            text: face.tearingOff ? "DETACH / DROP TO SNAP" : ("EOX // PLAYLIST (" + EoxService.playlist.length + ")")
-            color: face.tearingOff ? mt.accentCyan : mt.ink
+            text: "EOX // PLAYLIST (" + EoxService.playlist.length + ")"
+            color: mt.ink
             font.family: mt.monoFontFamily
             font.pixelSize: 10
             font.weight: Font.Black

@@ -184,34 +184,45 @@ eq(posL.y, 500, "left docked taller playlist aligns top edge");
 eq(EM.dockedPlaylistPos(mainRect, { x: 0, y: 0, w: 460, h: 300 }, "top"), null, "top dock side not supported");
 eq(EM.dockedPlaylistPos(mainRect, { x: 0, y: 0, w: 460, h: 300 }, "free"), null, "free dock side returns null");
 
-// detectPlaylistSnap: bottom with wider playlist -> aligns left edge
-const snapBottomWide = EM.detectPlaylistSnap(mainRect, { x: 1020, y: 710, w: 640, h: 300 }, 28, 36);
-ok(snapBottomWide !== null, "detects bottom snap within 28px");
+// detectPlaylistSnap: bottom with wider playlist -> aligns left edge (default 14px radius)
+const snapBottomWide = EM.detectPlaylistSnap(mainRect, { x: 1012, y: 706, w: 640, h: 300 });
+ok(snapBottomWide !== null, "detects bottom snap within 14px");
 eq(snapBottomWide.side, "bottom", "snap side is bottom");
 eq(snapBottomWide.x, 1000, "wider playlist on bottom aligns along left edge");
 eq(snapBottomWide.y, 696, "wider playlist snaps flush under main");
 
+// Verify tighter 14px radius rejects 22px gap
+eq(EM.detectPlaylistSnap(mainRect, { x: 1000, y: 718, w: 460, h: 300 }), null, "22px gap outside 14px snap radius does NOT snap");
+
 // detectPlaylistSnap: side-by-side right with taller playlist -> aligns top edge
-const snapRightTall = EM.detectPlaylistSnap(mainRect, { x: 1478, y: 486, w: 460, h: 420 }, 28, 36);
-ok(snapRightTall !== null, "detects right snap within 28px");
+const snapRightTall = EM.detectPlaylistSnap(mainRect, { x: 1470, y: 492, w: 460, h: 420 });
+ok(snapRightTall !== null, "detects right snap within 14px");
 eq(snapRightTall.side, "right", "snap side is right");
 eq(snapRightTall.x, 1460, "right snap x flush to main right edge");
 eq(snapRightTall.y, 500, "taller playlist on right aligns along top edge");
 
 // detectPlaylistSnap: side-by-side left with taller playlist -> aligns top edge
-const snapLeftTall = EM.detectPlaylistSnap(mainRect, { x: 525, y: 520, w: 460, h: 420 }, 28, 36);
-ok(snapLeftTall !== null, "detects left snap within 28px");
+const snapLeftTall = EM.detectPlaylistSnap(mainRect, { x: 530, y: 510, w: 460, h: 420 });
+ok(snapLeftTall !== null, "detects left snap within 14px");
 eq(snapLeftTall.side, "left", "snap side is left");
 eq(snapLeftTall.x, 540, "left snap x flush to main left edge");
 eq(snapLeftTall.y, 500, "taller playlist on left aligns along top edge");
 
 // detectPlaylistSnap: NEVER snaps on top of main
-const snapTopAttempt = EM.detectPlaylistSnap(mainRect, { x: 1000, y: 195, w: 460, h: 300 }, 28, 36);
+const snapTopAttempt = EM.detectPlaylistSnap(mainRect, { x: 1000, y: 195, w: 460, h: 300 });
 eq(snapTopAttempt, null, "playlist placed directly above main does NOT snap");
 
 // detectPlaylistSnap: far away undocks
-const snapFar = EM.detectPlaylistSnap(mainRect, { x: 1800, y: 900, w: 460, h: 300 }, 28, 36);
+const snapFar = EM.detectPlaylistSnap(mainRect, { x: 1800, y: 900, w: 460, h: 300 });
 eq(snapFar, null, "playlist dragged far away returns null (undocked)");
+
+// detachedPlaylistPos guarantees >=24px separation outside 14px snap zone
+const detB = EM.detachedPlaylistPos(1000, 696, "bottom", 2, 18, 28);
+ok(detB.y >= 696 + 24, "bottom detach clears 14px snap radius (" + detB.y + ")");
+const detR = EM.detachedPlaylistPos(1460, 500, "right", 20, 4, 28);
+ok(detR.x >= 1460 + 24, "right detach clears 14px snap radius (" + detR.x + ")");
+const detL = EM.detachedPlaylistPos(540, 500, "left", -20, 0, 28);
+ok(detL.x <= 540 - 24, "left detach clears 14px snap radius (" + detL.x + ")");
 
 // ===== 6c. MediaOwner.js title resolution for EOX Quickshell window =====
 const ownerSrc = read("modules/sekai/mediaControls/MediaOwner.js");
@@ -233,7 +244,8 @@ for (const fn of ["setShown", "snapshot", "restore", "persist", "play", "pause",
 ok(svcSrc.includes("EqualizerService.openRequested()"), "EoxService opens Settings -> Equalizer");
 ok(svcSrc.includes('target: "eox"'), "EoxService exposes IPC target eox");
 ok(svcSrc.includes("EM.detectPlaylistSnap(") && svcSrc.includes("EM.compositeLayout("), "EoxService runs composite snap controller");
-ok(svcSrc.includes("handleDockedPlaylistDrop("), "EoxService handles tear-off drop");
+ok(svcSrc.includes("detachDockedPlaylist(") && svcSrc.includes("_pinMainAt("), "EoxService pins Main anchor on detach/merge");
+ok(svcSrc.includes('event.name !== "openwindow"'), "EoxService places detached Playlist immediately on openwindow");
 
 const eqSvcSrc = read("services/EqualizerService.qml");
 ok(eqSvcSrc.includes('"echoes of xmms"') && eqSvcSrc.includes('"eox"'), "EqualizerService Auto-EQ recognizes EOX");
@@ -252,7 +264,7 @@ ok(winSrc.includes("onClosed: EoxService.close()"), "EoxWindow syncs compositor 
 ok(winSrc.includes("EoxPlaylistFace") && winSrc.includes("mask: Region"), "EoxWindow hosts composite snapped EoxPlaylistFace with L-shaped click-through mask");
 
 const plFaceSrc = read("modules/sekai/eox/EoxPlaylistFace.qml");
-ok(plFaceSrc.includes("tearOffReleased") && plFaceSrc.includes("Math.hypot(dx, dy) >= 24"), "EoxPlaylistFace supports >24px tear-off drag");
+ok(plFaceSrc.includes("tearOffTriggered") && plFaceSrc.includes("Math.hypot(dx, dy) >= 16"), "EoxPlaylistFace supports immediate 16px tear-off drag");
 
 const plSrc = read("modules/sekai/eox/EoxPlaylistWindow.qml");
 ok(plSrc.includes("FloatingWindow"), "EoxPlaylistWindow uses Quickshell FloatingWindow");
@@ -291,6 +303,7 @@ ok(desktopSrc.includes("Name=Echoes Of XMMS") && desktopSrc.includes("Icon=eox")
 
 const rulesSrc = fs.readFileSync(path.join(repoRoot, "hypr/hyprland/rules.lua"), "utf8");
 ok(rulesSrc.includes('title = "^(Echoes Of XMMS|EOX Playlist)$"'), "Hyprland rules.lua has EOX float/borderless rules");
+ok(rulesSrc.includes('no_anim = true'), "Hyprland rules.lua disables swoop animations on EOX windows");
 
 const engineSrc = read("native/eox-engine/eox_engine.c");
 ok(engineSrc.includes("libavformat/avformat.h") && engineSrc.includes("pulse/simple.h"), "eox_engine.c uses FFmpeg + libpulse-simple");

@@ -9,6 +9,7 @@ hl.window_rule({match = {title = "^(Echoes Of XMMS|EOX Playlist)$" },        flo
 hl.window_rule({match = {title = "^(Echoes Of XMMS|EOX Playlist)$" },        border_size = 0})
 hl.window_rule({match = {title = "^(Echoes Of XMMS|EOX Playlist)$" },        no_shadow = true})
 hl.window_rule({match = {title = "^(Echoes Of XMMS|EOX Playlist)$" },        no_blur = true})
+hl.window_rule({match = {title = "^(Echoes Of XMMS|EOX Playlist)$" },        no_anim = true})
 
 hl.window_rule({match = {title = "^(Open File)(.*)$" },                      center = true})
 hl.window_rule({match = {title = "^(Open File)(.*)$" },                      float = true})

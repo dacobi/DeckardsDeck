@@ -89,6 +89,13 @@ FloatingWindow {
         anchors.fill: parent
         focus: true
 
+        HoverHandler {
+            onHoveredChanged: {
+                if (hovered)
+                    EoxService.prepareWindowAnchor()
+            }
+        }
+
         Keys.onPressed: event => {
             if (eoxWin.layout.docked && event.key === Qt.Key_Delete && dockedPl.selectedIndex >= 0) {
                 EoxService.removeTrackAt(dockedPl.selectedIndex)
@@ -174,8 +181,9 @@ FloatingWindow {
                 width: eoxWin.layout.plW
                 height: eoxWin.layout.plH
 
-                onTearOffReleased: (dx, dy) => {
-                    EoxService.handleDockedPlaylistDrop(dx * eoxWin.factor, dy * eoxWin.factor, eoxWin.factor)
+                onTearOffStarted: EoxService.prepareWindowAnchor()
+                onTearOffTriggered: (dx, dy) => {
+                    EoxService.detachDockedPlaylist(dx * eoxWin.factor, dy * eoxWin.factor, eoxWin.factor)
                 }
 
                 onDockedResizeApplied: (newW, newH) => {
@@ -185,7 +193,7 @@ FloatingWindow {
                 onDockedResizeFinished: deltaW => {
                     EoxService.persist()
                     if (EoxService.dockSide === "left" && Math.abs(deltaW) > 1)
-                        EoxService.shiftMainWindowX(-Math.round(deltaW * eoxWin.factor))
+                        EoxService.pinMainAfterResize()
                 }
             }
         }
