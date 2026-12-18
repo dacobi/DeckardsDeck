@@ -453,11 +453,25 @@ Singleton {
             return
         const anchor = root._captureMainAnchor()
         root.playlistOpen = next
-        root._pinMainForCurrentLayout(anchor)
-        if (next && root.dockSide === "free")
-            root.notifyWindowActivity()
-        else
+        if (!next) {
+            hideFreePlTimer.stop()
+            revealFreePlTimer.stop()
+            revealFreePlFallback.stop()
+            root._pendingDetachMain = null
+            root._pendingFreePos = null
+            root.freePlaylistMapped = false
+            root.freePlaylistReady = true
             root._resetSnapTracking()
+        } else if (root.dockSide === "free") {
+            hideFreePlTimer.stop()
+            root.freePlaylistReady = true
+            root.freePlaylistMapped = true
+            root.notifyWindowActivity()
+        } else {
+            root.freePlaylistMapped = false
+            root._resetSnapTracking()
+        }
+        root._pinMainForCurrentLayout(anchor)
         root.persist()
     }
 
@@ -496,6 +510,8 @@ Singleton {
     property double _suppressSnapUntil: 0
     property double _fastPollUntil: 0
     property var _pendingFreePos: null
+    property var _pendingDetachMain: null
+    property bool freePlaylistMapped: false
     property bool freePlaylistReady: true
     property var _pinMainJob: null
     property var _pinPlJob: null
@@ -574,21 +590,47 @@ Singleton {
         }
     }
 
+    function _completeDetachSwap() {
+        revealFreePlTimer.stop()
+        revealFreePlFallback.stop()
+        root.freePlaylistReady = true
+        const d = root._pendingDetachMain
+        root._pendingDetachMain = null
+        if (root.dockSide !== "free") {
+            root.dockSide = "free"
+            if (d && d.addr) {
+                Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(d.addr, d.w, d.h, d.x, d.y)])
+                root._pinMainAt(d.addr, d.x, d.y)
+            }
+            root.notifyWindowActivity()
+            root.persist()
+        }
+        Hyprland.refreshToplevels()
+    }
+
     Timer {
         id: revealFreePlTimer
-        interval: 8
+        interval: 12
         repeat: false
-        onTriggered: {
-            root.freePlaylistReady = true
-            Hyprland.refreshToplevels()
-        }
+        onTriggered: root._completeDetachSwap()
     }
 
     Timer {
         id: revealFreePlFallback
-        interval: 120
+        interval: 140
         repeat: false
-        onTriggered: root.freePlaylistReady = true
+        onTriggered: root._completeDetachSwap()
+    }
+
+    Timer {
+        id: hideFreePlTimer
+        interval: 28
+        repeat: false
+        onTriggered: {
+            if (root.dockSide !== "free")
+                root.freePlaylistMapped = false
+            Hyprland.refreshToplevels()
+        }
     }
 
     function _pinMainAt(addr, targetX, targetY) {
@@ -766,13 +808,17 @@ Singleton {
     }
 
     // Immediate detach when user pulls a docked Playlist titlebar past 16px:
-    // Mounts detached EoxPlaylistWindow immediately in parallel (opacity 0 until openwindow places it ~8ms later)
-    // while atomically shrinking+pinning Echoes Of XMMS at (anchorX, anchorY).
+    // Overlap handoff: keeps docked Playlist VISIBLE inside EoxWindow while the pre-warmed
+    // EoxPlaylistWindow maps invisibly (opacity 0) and positions on openwindow, then swaps
+    // in a single tick (_completeDetachSwap) for 0 invisible frames and 0 monitor-center flash.
     function detachDockedPlaylist(dxPx, dyPx, factor) {
+        hideFreePlTimer.stop()
         const anchor = root._captureMainAnchor()
         if (!anchor) {
             root._pendingFreePos = null
+            root._pendingDetachMain = null
             root.freePlaylistReady = true
+            root.freePlaylistMapped = true
             root._resetSnapTracking()
             root.dockSide = "free"
             root.notifyWindowActivity()
@@ -787,23 +833,23 @@ Singleton {
         const dropPos = EM.detachedPlaylistPos(anchor.plX, anchor.plY, anchor.prevSide, dxPx, dyPx, 28)
 
         root._pendingFreePos = { x: dropPos.x, y: dropPos.y, ws: anchor.ws }
+        root._pendingDetachMain = { addr: anchor.addr, w: targetW, h: targetH, x: anchor.anchorX, y: anchor.anchorY }
         root.freePlaylistReady = false
-        revealFreePlFallback.restart()
         root._resetSnapTracking()
-        root._suppressSnapUntil = Date.now() + 450
-
-        root.dockSide = "free"
-        Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(anchor.addr, targetW, targetH, anchor.anchorX, anchor.anchorY)])
-        root._pinMainAt(anchor.addr, anchor.anchorX, anchor.anchorY)
-        root.notifyWindowActivity()
-        root.persist()
+        root._suppressSnapUntil = Date.now() + 500
+        // Keep dockSide unchanged (dockedPl stays visible!) while pre-warmed free window maps invisibly
+        root.freePlaylistMapped = true
+        revealFreePlFallback.restart()
     }
 
     // Merge a free Playlist into Main's bottom / right / left edge.
     // Rule: Main ALWAYS stays completely still at (main.x, main.y); only Playlist moves.
-    // Flips dockSide + fires atomic hyprctl --batch resize+move together so Qt commits the full
-    // transparent composite buffer in lockstep (no unrendered square box flash in the L-cutout!).
+    // Overlap handoff: keeps freePlaylistMapped visible for ~28ms while EoxWindow commits its
+    // resized transparent composite buffer, eliminating the 1-frame snap blink.
     function _mergeFreePlaylistIntoSide(side, main, pl) {
+        revealFreePlTimer.stop()
+        revealFreePlFallback.stop()
+        root._pendingDetachMain = null
         const f = Math.max(0.25, root.lastUiFactor || 1.0)
         root.setPlaylistSize(Math.round(pl.w / f), Math.round(pl.h / f), false)
         const mainDesignH = root.shadeMode ? 28 : 196
@@ -821,6 +867,7 @@ Singleton {
             Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(main.addr, targetW, targetH, targetWinX, targetWinY)])
             root._pinMainAt(main.addr, targetWinX, targetWinY)
         }
+        hideFreePlTimer.restart()
         root.persist()
     }
 
@@ -1165,9 +1212,19 @@ Singleton {
         root.shown = next
         if (next) {
             root.ensureEngine()
-            if (root.playlistOpen)
+            if (root.playlistOpen && root.dockSide === "free") {
+                root.freePlaylistReady = true
+                root.freePlaylistMapped = true
                 root.notifyWindowActivity()
+            }
         } else {
+            hideFreePlTimer.stop()
+            revealFreePlTimer.stop()
+            revealFreePlFallback.stop()
+            root._pendingDetachMain = null
+            root._pendingFreePos = null
+            root.freePlaylistMapped = false
+            root.freePlaylistReady = true
             root._resetSnapTracking()
             if (root.playbackState === "stopped" && engineProc.running)
                 engineProc.write(JSON.stringify({ cmd: "quit" }) + "\n")
@@ -1225,6 +1282,8 @@ Singleton {
         root.dockSide = st.dockSide
         root.playlistW = st.playlistW
         root.playlistH = st.playlistH
+        root.freePlaylistReady = true
+        root.freePlaylistMapped = st.shown && st.playlistOpen && st.dockSide === "free"
         root.shadeMode = st.shadeMode
         root.doubleSize = st.doubleSize
         root.alwaysOnTop = st.alwaysOnTop

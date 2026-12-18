@@ -16,7 +16,7 @@ FloatingWindow {
     readonly property real factor: plWin.uiScale * plWin.zoom
 
     title: "EOX Playlist"
-    visible: EoxService.loaded && EoxService.shown && EoxService.playlistOpen && EoxService.dockSide === "free"
+    visible: EoxService.loaded && EoxService.shown && EoxService.playlistOpen && EoxService.freePlaylistMapped
     color: "transparent"
 
     implicitWidth: Math.round(EoxService.playlistW * plWin.factor)
@@ -44,7 +44,10 @@ FloatingWindow {
         }
     }
 
-    onClosed: EoxService.setPlaylistOpen(false)
+    onClosed: {
+        if (EoxService.dockSide === "free" && EoxService.freePlaylistMapped)
+            EoxService.setPlaylistOpen(false)
+    }
 
     Timer {
         id: pinTimer

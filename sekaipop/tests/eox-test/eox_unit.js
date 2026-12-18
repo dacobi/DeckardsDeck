@@ -270,8 +270,8 @@ const plSrc = read("modules/sekai/eox/EoxPlaylistWindow.qml");
 ok(plSrc.includes("FloatingWindow"), "EoxPlaylistWindow uses Quickshell FloatingWindow");
 ok(plSrc.includes('title: "EOX Playlist"'), "EoxPlaylistWindow title is EOX Playlist");
 ok(plSrc.includes("startSystemResize("), "EoxPlaylistWindow supports native resize");
-ok(plSrc.includes("onClosed: EoxService.setPlaylistOpen(false)"), "EoxPlaylistWindow syncs compositor close");
-ok(plSrc.includes('EoxService.dockSide === "free"'), "EoxPlaylistWindow only maps when detached");
+ok(plSrc.includes("onClosed:") && plSrc.includes("EoxService.setPlaylistOpen(false)"), "EoxPlaylistWindow syncs compositor close");
+ok(plSrc.includes("EoxService.freePlaylistMapped"), "EoxPlaylistWindow visibility gated by overlap handoff freePlaylistMapped");
 ok(plSrc.includes("EoxService.freePlaylistReady ? 1.0 : 0.0"), "EoxPlaylistWindow stays invisible until placed at detach coordinates");
 
 const editModeSrc = read("services/EditMode.qml");
@@ -305,6 +305,7 @@ ok(desktopSrc.includes("Name=Echoes Of XMMS") && desktopSrc.includes("Icon=eox")
 const rulesSrc = fs.readFileSync(path.join(repoRoot, "hypr/hyprland/rules.lua"), "utf8");
 ok(rulesSrc.includes('title = "^(Echoes Of XMMS|EOX Playlist)$"'), "Hyprland rules.lua has EOX float/borderless rules");
 ok(rulesSrc.includes('no_anim = true'), "Hyprland rules.lua disables swoop animations on EOX windows");
+ok(rulesSrc.includes('no_dim = true') && rulesSrc.includes('rounding = 0'), "Hyprland rules.lua disables dim box and rounding on EOX windows");
 
 const engineSrc = read("native/eox-engine/eox_engine.c");
 ok(engineSrc.includes("libavformat/avformat.h") && engineSrc.includes("pulse/simple.h"), "eox_engine.c uses FFmpeg + libpulse-simple");

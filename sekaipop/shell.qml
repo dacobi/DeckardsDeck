@@ -755,8 +755,9 @@ ShellRoot {
         EoxWindow {}
     }
 
+    // Pre-warmed while EOX is open so unsnap skips QML instantiation (visible gated by freePlaylistMapped)
     LazyLoader {
-        active: EoxService.loaded && EoxService.shown && EoxService.playlistOpen && EoxService.dockSide === "free"
+        active: EoxService.loaded && EoxService.shown
         EoxPlaylistWindow {}
     }
 
