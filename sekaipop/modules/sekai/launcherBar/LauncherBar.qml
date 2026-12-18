@@ -220,7 +220,7 @@ PanelWindow {
         id: addGraceTimer
         interval: 600
         onTriggered: {
-            if (!launcherWin.anchorHovered && !launcherWin.actionHovered && !launcherWin.pickingHere)
+            if (!launcherWin.barPointerInside && !launcherWin.actionHovered && !launcherWin.pickingHere)
                 launcherWin.addRevealed = false
         }
     }
@@ -250,7 +250,7 @@ PanelWindow {
             }
             if (launcherWin.locked || launcherWin.iconsHidden)
                 launcherWin.addRevealed = false
-            else if (launcherWin.addRevealed && !launcherWin.actionHovered && !launcherWin.pickingHere)
+            else if (launcherWin.addRevealed && !launcherWin.barPointerInside && !launcherWin.actionHovered && !launcherWin.pickingHere)
                 addGraceTimer.restart()
         }
     }
@@ -317,15 +317,21 @@ PanelWindow {
     }
     onAutoShrinkChanged: launcherWin.updateAutoShrink()
     onShrinkHoverOpenChanged: launcherWin.updateAutoShrink()
-    onBarPointerInsideChanged: launcherWin.updateAutoShrink()
+    onBarPointerInsideChanged: {
+        launcherWin.updateAutoShrink()
+        if (launcherWin.barPointerInside)
+            addGraceTimer.stop()
+        else if (launcherWin.addRevealed && !launcherWin.actionHovered && !launcherWin.pickingHere)
+            addGraceTimer.restart()
+    }
     onPickingHereChanged: {
-        if (!launcherWin.pickingHere && !launcherWin.anchorHovered && !launcherWin.actionHovered)
+        if (!launcherWin.pickingHere && !launcherWin.barPointerInside && !launcherWin.actionHovered)
             launcherWin.addRevealed = false
     }
     onActionHoveredChanged: {
         if (launcherWin.actionHovered)
             addGraceTimer.stop()
-        else if (launcherWin.addRevealed && !launcherWin.anchorHovered && !launcherWin.pickingHere)
+        else if (launcherWin.addRevealed && !launcherWin.barPointerInside && !launcherWin.pickingHere)
             addGraceTimer.restart()
     }
     onDragOverAnchorChanged: {
@@ -807,9 +813,14 @@ PanelWindow {
     readonly property real slideDy: launcherWin.position === "top" ? -launcherWin.slideDist * launcherWin.hideSlide
         : (launcherWin.position === "bottom" ? launcherWin.slideDist * launcherWin.hideSlide : 0)
 
-    // Where slots start inside `pillBox` measured inward from the Anchor Strip.
-    readonly property real actionStartOffset: launcherWin.anchorLength + launcherWin.anchorGap
-    readonly property real appRowStartOffset: launcherWin.actionStartOffset + launcherWin.actionBlockLength
+    // Where slots start inside `pillBox` measured inward from the Anchor Strip:
+    // - Drag-to-remove "X" opens right beside the Anchor Strip (where the user holds the dragged icon).
+    // - Hover-revealed "+" opens at the far end of the icon list so existing icons never shift.
+    readonly property real appRowStartOffset: launcherWin.anchorLength + launcherWin.anchorGap
+        + (launcherWin.actionSlotIsRemove ? launcherWin.actionBlockLength : 0)
+    readonly property real actionStartOffset: launcherWin.actionSlotIsRemove
+        ? (launcherWin.anchorLength + launcherWin.anchorGap)
+        : (launcherWin.appRowStartOffset + (launcherWin.visualAppSlots > 0 ? (launcherWin.appBlockLength + launcherWin.iconGap) : 0))
 
     function axisCoord(distFromAnchor, itemLen) {
         return launcherWin.anchorAtEnd

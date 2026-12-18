@@ -70,6 +70,7 @@ ok(/function\s+axisCoord\(/.test(barSrc) && /function\s+distFromAnchor\(/.test(b
 ok(/openAppsForLauncher\(/.test(barSrc) && /openAppsForLauncher\(/.test(qpSrc) && /pickingLauncherId/.test(svcSrc), "Clicking '+' opens Cyberdeck Apps in single-pick mode for that Launcher");
 ok(/pickingForLauncher/.test(faceSrc), "LauncherFace indicates Launcher add-pick mode");
 ok(/actionSlotIsRemove \? "close" : "add"/.test(barSrc), "LauncherBar transforms '+' into 'X' removal field on drag to Anchor Strip");
+ok(/actionStartOffset:\s*launcherWin\.actionSlotIsRemove[\s\S]{0,220}appBlockLength \+ launcherWin\.iconGap/.test(barSrc), "LauncherBar places '+' at the far end of the icon list while keeping 'X' beside the Anchor Strip");
 ok(/!launcherWin\.locked/.test(barSrc) && /LauncherBarService\.removeAppAt\(launcherWin\.launcherId, from\)/.test(barSrc), "LauncherBar respects lock and removes via drag-to-X");
 ok(/DockRunDot/.test(barSrc) && /runningInfoForApp/.test(barSrc) && /LauncherBarService\.ownerLauncherForClass/.test(barSrc), "LauncherBar displays running-app indicators & controls for owned apps");
 ok(/DockService\.hold\(/.test(barSrc) && /DockService\.covers\(/.test(barSrc), "LauncherBar supports Dock-parity Smart Hide");
