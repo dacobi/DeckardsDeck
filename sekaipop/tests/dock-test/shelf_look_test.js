@@ -24,8 +24,8 @@ assert.ok(/fullW: root\.listW \+ 16/.test(C) && /x: root\.vpMargin - 8 \+/.test(
 
 // the look
 assert.ok(/DotField \{[\s\S]*?corner: "tr"/.test(C), 'halftone wall')
-assert.strictEqual((C.match(/WashiTape \{/g) || []).length, 2, 'two strips of tape')
-assert.ok(/ScrapbookTheme\.tapeMint/.test(C) && /ScrapbookTheme\.tapePink/.test(C), 'the same two tapes as the Edit Desktop shelf')
+assert.strictEqual((C.match(/WashiTape \{/g) || []).length, 0, 'no decorative washi tape strips in cyberpunk mode')
+assert.ok(!/ScrapbookTheme\.tape/.test(C), 'no scrapbook tape colors on DockShelfCard')
 assert.ok(/gradient: plankFill/.test(C) && /border\.color: Theme\.line/.test(C) && /color: Theme\.lineShadow/.test(C), 'accent gradient, navy outline, hard shadow')
 assert.ok(/Math\.min\(1\.12, root\.shown\)/.test(C), 'the plank springs out with the pop')
 assert.ok(/property real shown/.test(D), 'DockCard has `shown`')

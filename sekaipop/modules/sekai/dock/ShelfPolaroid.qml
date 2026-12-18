@@ -104,17 +104,4 @@ Item {
             }
         }
     }
-
-    // a bit of tape holding it to the wall
-    Rectangle {
-        x: (parent.width - width) / 2
-        y: -5
-        width: 26
-        height: 11
-        radius: 2
-        rotation: 5
-        color: ScrapbookTheme.tapeMint
-        opacity: 0.85
-        antialiasing: true
-    }
 }

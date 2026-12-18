@@ -629,23 +629,4 @@ DockCard {
             }
         }
     }
-
-    // ===== tape holding the wall up =====
-    WashiTape {
-        x: 30
-        y: -root.ringWidth - 10
-        width: 84
-        height: 22
-        rotation: -5
-        color: ScrapbookTheme.tapeMint
-    }
-
-    WashiTape {
-        x: root.listW + 2 * root.pad - 30 - 84
-        y: -root.ringWidth - 10
-        width: 84
-        height: 22
-        rotation: 4
-        color: ScrapbookTheme.tapePink
-    }
 }

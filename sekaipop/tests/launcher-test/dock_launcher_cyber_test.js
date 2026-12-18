@@ -88,4 +88,10 @@ assert.ok(/CyberBox\s*\{\s*id:\s*clearBtn/.test(searchPill), "SearchPill clear b
 const roundBtn = readRaw("modules/common/widgets/SettingRoundButton.qml")
 assert.ok((roundBtn.match(/CyberBox\s*\{/g) || []).length >= 2, "SettingRoundButton uses CyberBox for shadow and cap")
 
+// 7. Dock Shelf popup & polaroid remove decorative WashiTape / ScrapbookTheme tape
+const shelfCard = readRaw("modules/sekai/dock/DockShelfCard.qml")
+assert.ok(!/WashiTape/.test(shelfCard), "DockShelfCard removes top corner WashiTape")
+const shelfPol = readRaw("modules/sekai/dock/ShelfPolaroid.qml")
+assert.ok(!/ScrapbookTheme\.tape/.test(shelfPol), "ShelfPolaroid removes tilted tape strip")
+
 console.log("dock_launcher_cyber_test: ok")
