@@ -133,6 +133,10 @@ eq(def.playlistW, 460, "default playlistW is 460");
 eq(def.playlistH, 300, "default playlistH is 300");
 eq(EM.normalizeState({ playlistW: 100, playlistH: 50 }).playlistW, 380, "playlistW clamps to min 380");
 eq(EM.normalizeState({ playlistW: 100, playlistH: 50 }).playlistH, 210, "playlistH clamps to min 210");
+eq(EM.snapPlaylistWidth(456, 460, 8), 460, "width 456 snaps to exact 460");
+eq(EM.snapPlaylistWidth(466, 460, 8), 460, "width 466 snaps to exact 460");
+eq(EM.snapPlaylistWidth(475, 460, 8), 475, "width 475 outside ±8px stays 475");
+eq(EM.snapPlaylistWidth(445, 460, 8), 445, "width 445 outside ±8px stays 445");
 
 // ===== 6a. Composite single-window layout (0ms lag, 0px seam) =====
 const layBottom = EM.compositeLayout(460, 196, 620, 320, "bottom", true);
@@ -245,6 +249,7 @@ ok(svcSrc.includes("EqualizerService.openRequested()"), "EoxService opens Settin
 ok(svcSrc.includes('target: "eox"'), "EoxService exposes IPC target eox");
 ok(svcSrc.includes("EM.detectPlaylistSnap(") && svcSrc.includes("EM.compositeLayout("), "EoxService runs composite snap controller");
 ok(svcSrc.includes("detachDockedPlaylist(") && svcSrc.includes("_batchResizeMoveCmd("), "EoxService uses atomic hyprctl --batch resize+move on detach/merge");
+ok(svcSrc.includes("EM.snapPlaylistWidth(") && svcSrc.includes("root.playlistW = 460"), "EoxService snaps width to 460 and resets width on Playlist close");
 ok(svcSrc.includes('event.name !== "openwindow"') && svcSrc.includes("freePlaylistReady"), "EoxService places detached Playlist on openwindow before revealing");
 
 const eqSvcSrc = read("services/EqualizerService.qml");

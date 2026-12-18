@@ -39,6 +39,8 @@ FloatingWindow {
 
     implicitWidth: eoxWin.winW
     implicitHeight: eoxWin.winH
+    width: eoxWin.winW
+    height: eoxWin.winH
     minimumSize: Qt.size(1, 1)
     maximumSize: Qt.size(4096, 4096)
 

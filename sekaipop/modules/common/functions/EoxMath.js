@@ -297,6 +297,14 @@ function normalizeState(raw) {
     }
 }
 
+// Snap Playlist width to Main's exact width (460) when within ±tol design px so right edges align pixel-perfectly.
+function snapPlaylistWidth(w, mainW, tol) {
+    var mw = Math.round(num(mainW, 460))
+    var t = Math.max(0, num(tol, 8))
+    var clamped = Math.round(clamp(num(w, mw), 380, 1400))
+    return Math.abs(clamped - mw) <= t ? mw : clamped
+}
+
 // Composite single-window layout in design pixels when Playlist is snapped to Main.
 //   - bottom: Main at (0,0), Playlist at (0, mainH) -> wider Playlist aligns along left edge.
 //   - right:  Main at (0,0), Playlist at (mainW, 0) -> taller Playlist aligns along top edge.
