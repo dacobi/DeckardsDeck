@@ -116,6 +116,8 @@ Item {
     readonly property bool isHudKey: !root.isHudCard && (root.width >= 44 || root.height >= 26)
     readonly property real cutTR: root.isHudCard ? 14 : (root.isHudKey ? 6 : 3.5)
     readonly property real cutBL: root.isHudCard ? 12 : (root.isHudKey ? 5 : 3)
+    readonly property real effCutTR: Math.max(0, Math.min(root.cutTR, root.capWidth * 0.45, root.capHeight * 0.45))
+    readonly property real effCutBL: Math.max(0, Math.min(root.cutBL, root.capWidth * 0.45, root.capHeight * 0.45))
     readonly property real notchW: root.isHudCard
         ? Math.min(64, Math.round((root.hudVertical ? root.capHeight : root.capWidth) * 0.24))
         : 0
@@ -146,70 +148,68 @@ Item {
         height: root.capHeight
 
         ShapePath {
-            readonly property real c1: Math.min(root.cutTR, hudShadow.width * 0.45, hudShadow.height * 0.45)
-            readonly property real c2: Math.min(root.cutBL, hudShadow.width * 0.45, hudShadow.height * 0.45)
             strokeWidth: 1.2
             strokeColor: root.capRim ? mt.capShade
                 : Qt.rgba(mt.line.r, mt.line.g, mt.line.b, mt.dark ? 0.72 : 0.38)
             fillColor: Qt.rgba(0.02, 0.02, 0.05, mt.dark ? 0.78 : 0.28)
-            startX: root.hudNotchEdge === "right" ? c1 : 0
+            startX: root.hudNotchEdge === "right" ? root.effCutTR : 0
             startY: 0
             PathLine {
-                x: root.hudNotchEdge === "right" ? hudShadow.width : Math.max(0, hudShadow.width - c1)
+                x: root.hudNotchEdge === "right" ? hudShadow.width : Math.max(0, hudShadow.width - root.effCutTR)
                 y: 0
             }
             PathLine {
                 x: hudShadow.width
                 y: root.hudNotchEdge === "right"
-                    ? Math.min(Math.max(0, hudShadow.height - c2), root.notchW)
-                    : Math.min(hudShadow.height, c1)
+                    ? Math.min(Math.max(0, hudShadow.height - root.effCutBL), root.notchW)
+                    : Math.min(hudShadow.height, root.effCutTR)
             }
             PathLine {
                 x: root.hudNotchEdge === "right" ? hudShadow.width - root.notchH : hudShadow.width
                 y: root.hudNotchEdge === "right"
-                    ? Math.min(Math.max(0, hudShadow.height - c2), root.notchW + root.notchH)
+                    ? Math.min(Math.max(0, hudShadow.height - root.effCutBL), root.notchW + root.notchH)
                     : hudShadow.height
             }
             PathLine {
                 x: root.hudNotchEdge === "right"
                     ? hudShadow.width - root.notchH
                     : (root.hudNotchEdge === "left"
-                        ? Math.min(hudShadow.width, root.notchH + c2)
-                        : Math.max(c2, hudShadow.width - root.notchW))
+                        ? Math.min(hudShadow.width, root.notchH + root.effCutBL)
+                        : Math.max(root.effCutBL, hudShadow.width - root.notchW))
                 y: root.hudNotchEdge === "right"
-                    ? Math.max(Math.min(hudShadow.height, root.notchW + root.notchH), hudShadow.height - c2)
+                    ? Math.max(Math.min(hudShadow.height, root.notchW + root.notchH), hudShadow.height - root.effCutBL)
                     : hudShadow.height
             }
             PathLine {
                 x: root.hudNotchEdge === "right"
-                    ? Math.max(0, hudShadow.width - root.notchH - c2)
+                    ? Math.max(0, hudShadow.width - root.notchH - root.effCutBL)
                     : (root.hudNotchEdge === "left"
                         ? root.notchH
-                        : Math.max(c2, hudShadow.width - root.notchW - root.notchH))
+                        : Math.max(root.effCutBL, hudShadow.width - root.notchW - root.notchH))
                 y: root.hudNotchEdge === "right"
                     ? hudShadow.height
                     : (root.hudNotchEdge === "left"
-                        ? Math.max(Math.min(hudShadow.height, root.notchW + root.notchH), hudShadow.height - c2)
+                        ? Math.max(Math.min(hudShadow.height, root.notchW + root.notchH), hudShadow.height - root.effCutBL)
                         : hudShadow.height - root.notchH)
             }
             PathLine {
-                x: root.hudNotchEdge === "right" ? 0 : (root.hudNotchEdge === "left" ? root.notchH : c2)
+                x: root.hudNotchEdge === "right" ? 0 : (root.hudNotchEdge === "left" ? root.notchH : root.effCutBL)
                 y: root.hudNotchEdge === "right"
                     ? hudShadow.height
                     : (root.hudNotchEdge === "left"
-                        ? Math.min(Math.max(0, hudShadow.height - c2), root.notchW + root.notchH)
+                        ? Math.min(Math.max(0, hudShadow.height - root.effCutBL), root.notchW + root.notchH)
                         : hudShadow.height - root.notchH)
             }
             PathLine {
                 x: 0
                 y: root.hudNotchEdge === "right"
-                    ? Math.min(hudShadow.height, c1)
+                    ? Math.min(hudShadow.height, root.effCutTR)
                     : (root.hudNotchEdge === "left"
-                        ? Math.min(Math.max(0, hudShadow.height - c2), root.notchW)
-                        : Math.max(0, hudShadow.height - root.notchH - c2))
+                        ? Math.min(Math.max(0, hudShadow.height - root.effCutBL), root.notchW)
+                        : Math.max(0, hudShadow.height - root.notchH - root.effCutBL))
             }
             PathLine {
-                x: root.hudNotchEdge === "right" ? c1 : 0
+                x: root.hudNotchEdge === "right" ? root.effCutTR : 0
                 y: 0
             }
         }
@@ -334,70 +334,68 @@ Item {
             }
 
             ShapePath {
-                readonly property real c1: Math.min(root.cutTR, hudFace.width * 0.45, hudFace.height * 0.45)
-                readonly property real c2: Math.min(root.cutBL, hudFace.width * 0.45, hudFace.height * 0.45)
                 strokeWidth: root.isHudCard ? 1.6 : 1.3
                 strokeColor: hudFace.strokeCol
                 fillColor: root.fillGradient ? hudFace.gradStart : hudFace.baseFill
                 fillGradient: root.fillGradient ? hudFace.hudGrad : null
-                startX: root.hudNotchEdge === "right" ? c1 : 0
+                startX: root.hudNotchEdge === "right" ? root.effCutTR : 0
                 startY: 0
                 PathLine {
-                    x: root.hudNotchEdge === "right" ? hudFace.width : Math.max(0, hudFace.width - c1)
+                    x: root.hudNotchEdge === "right" ? hudFace.width : Math.max(0, hudFace.width - root.effCutTR)
                     y: 0
                 }
                 PathLine {
                     x: hudFace.width
                     y: root.hudNotchEdge === "right"
-                        ? Math.min(Math.max(0, hudFace.height - c2), root.notchW)
-                        : Math.min(hudFace.height, c1)
+                        ? Math.min(Math.max(0, hudFace.height - root.effCutBL), root.notchW)
+                        : Math.min(hudFace.height, root.effCutTR)
                 }
                 PathLine {
                     x: root.hudNotchEdge === "right" ? hudFace.width - root.notchH : hudFace.width
                     y: root.hudNotchEdge === "right"
-                        ? Math.min(Math.max(0, hudFace.height - c2), root.notchW + root.notchH)
+                        ? Math.min(Math.max(0, hudFace.height - root.effCutBL), root.notchW + root.notchH)
                         : hudFace.height
                 }
                 PathLine {
                     x: root.hudNotchEdge === "right"
                         ? hudFace.width - root.notchH
                         : (root.hudNotchEdge === "left"
-                            ? Math.min(hudFace.width, root.notchH + c2)
-                            : Math.max(c2, hudFace.width - root.notchW))
+                            ? Math.min(hudFace.width, root.notchH + root.effCutBL)
+                            : Math.max(root.effCutBL, hudFace.width - root.notchW))
                     y: root.hudNotchEdge === "right"
-                        ? Math.max(Math.min(hudFace.height, root.notchW + root.notchH), hudFace.height - c2)
+                        ? Math.max(Math.min(hudFace.height, root.notchW + root.notchH), hudFace.height - root.effCutBL)
                         : hudFace.height
                 }
                 PathLine {
                     x: root.hudNotchEdge === "right"
-                        ? Math.max(0, hudFace.width - root.notchH - c2)
+                        ? Math.max(0, hudFace.width - root.notchH - root.effCutBL)
                         : (root.hudNotchEdge === "left"
                             ? root.notchH
-                            : Math.max(c2, hudFace.width - root.notchW - root.notchH))
+                            : Math.max(root.effCutBL, hudFace.width - root.notchW - root.notchH))
                     y: root.hudNotchEdge === "right"
                         ? hudFace.height
                         : (root.hudNotchEdge === "left"
-                            ? Math.max(Math.min(hudFace.height, root.notchW + root.notchH), hudFace.height - c2)
+                            ? Math.max(Math.min(hudFace.height, root.notchW + root.notchH), hudFace.height - root.effCutBL)
                             : hudFace.height - root.notchH)
                 }
                 PathLine {
-                    x: root.hudNotchEdge === "right" ? 0 : (root.hudNotchEdge === "left" ? root.notchH : c2)
+                    x: root.hudNotchEdge === "right" ? 0 : (root.hudNotchEdge === "left" ? root.notchH : root.effCutBL)
                     y: root.hudNotchEdge === "right"
                         ? hudFace.height
                         : (root.hudNotchEdge === "left"
-                            ? Math.min(Math.max(0, hudFace.height - c2), root.notchW + root.notchH)
+                            ? Math.min(Math.max(0, hudFace.height - root.effCutBL), root.notchW + root.notchH)
                             : hudFace.height - root.notchH)
                 }
                 PathLine {
                     x: 0
                     y: root.hudNotchEdge === "right"
-                        ? Math.min(hudFace.height, c1)
+                        ? Math.min(hudFace.height, root.effCutTR)
                         : (root.hudNotchEdge === "left"
-                            ? Math.min(Math.max(0, hudFace.height - c2), root.notchW)
-                            : Math.max(0, hudFace.height - root.notchH - c2))
+                            ? Math.min(Math.max(0, hudFace.height - root.effCutBL), root.notchW)
+                            : Math.max(0, hudFace.height - root.notchH - root.effCutBL))
                 }
                 PathLine {
-                    x: root.hudNotchEdge === "right" ? c1 : 0
+                    x: root.hudNotchEdge === "right" ? root.effCutTR : 0
                     y: 0
                 }
             }
@@ -445,8 +443,8 @@ Item {
             Rectangle {
                 x: root.hudNotchEdge === "right"
                     ? 4
-                    : (root.hudNotchEdge === "left" ? parent.width - 6 : parent.width - root.cutTR - 8)
-                y: root.hudVertical ? root.cutTR + 4 : 4
+                    : (root.hudNotchEdge === "left" ? parent.width - 6 : parent.width - root.effCutTR - 8)
+                y: root.hudVertical ? root.effCutTR + 4 : 4
                 width: root.hudVertical ? 2 : 4
                 height: root.hudVertical ? 4 : 2
                 color: mt.accentCyan
@@ -457,7 +455,7 @@ Item {
             Rectangle {
                 x: root.hudNotchEdge === "right"
                     ? parent.width - 2
-                    : (root.hudNotchEdge === "left" ? 0 : Math.max(root.cutBL + 8, parent.width - root.notchW))
+                    : (root.hudNotchEdge === "left" ? 0 : Math.max(root.effCutBL + 8, parent.width - root.notchW))
                 y: root.hudVertical ? 4 : parent.height - 2
                 width: root.hudVertical ? 2 : Math.max(0, root.notchW - 6)
                 height: root.hudVertical ? Math.max(0, root.notchW - 6) : 2
@@ -467,7 +465,7 @@ Item {
 
             // Micro-telemetry serial number in bottom-left notch step
             Text {
-                x: root.cutBL + 6
+                x: root.effCutBL + 6
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: root.notchH + 1
                 visible: !root.hudVertical && parent.width >= 220 && parent.height >= 90

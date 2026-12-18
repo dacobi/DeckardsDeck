@@ -72,6 +72,10 @@ assert.ok(/readonly property bool hudVertical:\s*root\.hudNotchEdge === "left" \
           "Pill derives hudVertical from hudNotchEdge")
 assert.ok(/root\.hudVertical[\s\S]{0,80}root\.height >= 160 && root\.width >= 54/.test(pill),
           "Pill treats tall side HUD docks as isHudCard")
+assert.ok(/readonly property real effCutTR:/.test(pill) && /readonly property real effCutBL:/.test(pill),
+          "Pill computes effCutTR/effCutBL on root (accessible inside PathLine)")
+assert.ok(!/ShapePath\s*\{\s*readonly property/.test(pill),
+          "Pill does not put unqualified helper properties inside ShapePath")
 assert.ok(/hudNotchEdge:\s*dockWindow\.vertical \? dockWindow\.position : "bottom"/.test(dock),
           "Dock passes vertical position to Pill.hudNotchEdge")
 
