@@ -49,17 +49,23 @@ do
         return is_stacked_vertically(ba, bb)
     end
 
-    local function is_in_target_half(ba, bb, bc, portrait)
+    local function is_already_full_half(ba, bb, bc, portrait)
         if portrait then
-            local top_bottom_edge = math.max(ba.y + ba.h, bb.y + bb.h)
+            local top_edge = math.min(ba.y, bb.y)
+            local bottom_edge = math.max(ba.y + ba.h, bb.y + bb.h)
             local total_w = math.max(ba.x + ba.w, bb.x + bb.w, bc.x + bc.w)
                           - math.min(ba.x, bb.x, bc.x)
-            return bc.y >= top_bottom_edge - TOL and bc.w >= total_w * 0.75
+            local on_bottom = bc.y >= bottom_edge - TOL
+            local on_top = bc.y + bc.h <= top_edge + TOL
+            return (on_bottom or on_top) and bc.w >= total_w * 0.75
         end
-        local left_right_edge = math.max(ba.x + ba.w, bb.x + bb.w)
+        local left_edge = math.min(ba.x, bb.x)
+        local right_edge = math.max(ba.x + ba.w, bb.x + bb.w)
         local total_h = math.max(ba.y + ba.h, bb.y + bb.h, bc.y + bc.h)
                       - math.min(ba.y, bb.y, bc.y)
-        return bc.x >= left_right_edge - TOL and bc.h >= total_h * 0.75
+        local on_right = bc.x >= right_edge - TOL
+        local on_left = bc.x + bc.w <= left_edge + TOL
+        return (on_right or on_left) and bc.h >= total_h * 0.75
     end
 
     local function focus_addr(addr)
@@ -67,7 +73,7 @@ do
     end
 
     local function rearrange(win_addr, ws_id)
-        if busy then return end
+        if busy or _G.__deckards_suppress_rearrange then return end
 
         local target = hl.get_window("address:" .. win_addr)
         if not target or target.floating or target.pinned or not target.mapped or target.hidden then
@@ -104,7 +110,7 @@ do
         local ba, bb, bc = get_box(others[1]), get_box(others[2]), get_box(target)
         if not (ba and bb and bc) then return end
 
-        if not is_pair_aligned(ba, bb, portrait) or is_in_target_half(ba, bb, bc, portrait) then
+        if not is_pair_aligned(ba, bb, portrait) or is_already_full_half(ba, bb, bc, portrait) then
             return
         end
 
@@ -174,11 +180,29 @@ do
     end
 
     local function schedule_rearrange(win, ws)
+        if busy or _G.__deckards_suppress_rearrange then return end
         if not win or not win.address or win.floating or win.pinned then return end
         local target_ws = ws or win.workspace
         if not target_ws or target_ws.special or not target_ws.id or target_ws.id < 0 then
             return
         end
+        if target_ws.tiled_layout ~= "dwindle" then return end
+
+        -- Only schedule when arriving onto an existing 2-window aligned pair so windows #1 and #2
+        -- of a multi-window layout restore do not queue stale timers that misfire once #3 arrives.
+        local portrait = is_portrait_monitor(target_ws.monitor or win.monitor)
+        local others = {}
+        for _, w in ipairs(hl.get_workspace_windows(target_ws) or {}) do
+            if w.mapped and not w.hidden and not w.floating and not w.pinned then
+                if w.address ~= win.address then
+                    table.insert(others, w)
+                end
+            end
+        end
+        if #others ~= 2 then return end
+        local ba, bb = get_box(others[1]), get_box(others[2])
+        if not (ba and bb) or not is_pair_aligned(ba, bb, portrait) then return end
+
         local addr, ws_id = win.address, target_ws.id
         -- Always defer briefly so follow=true workspace moves and float/tile window rules settle first.
         hl.timer(function()

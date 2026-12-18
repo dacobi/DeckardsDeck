@@ -166,8 +166,10 @@ Singleton {
 
     // Dispatches a sequence of Hyprland commands; when `noWarp` is true (e.g.
     // workspace switching via Workspace Clip), temporarily sets `cursor:no_warps = true`
-    // atomically around the dispatches so the mouse cursor stays put.
-    function dispatchBatch(luaStmts, classicCmds, noWarp) {
+    // atomically around the dispatches so the mouse cursor stays put. When
+    // `suppressRearrange` is true, briefly suppresses the custom 3rd-window Lua
+    // rearrange hook during scripted layout restores (e.g. Clip Show All).
+    function dispatchBatch(luaStmts, classicCmds, noWarp, suppressRearrange) {
         if (!luaStmts || luaStmts.length === 0)
             return
         if (noWarp === true) {
@@ -175,10 +177,18 @@ Singleton {
                 const calls = []
                 for (let i = 0; i < luaStmts.length; i++)
                     calls.push("pcall(hl.dispatch, " + luaStmts[i] + ")")
-                const script = "local _nw = hl.get_config(\"cursor:no_warps\"); "
+                const suppressPre = suppressRearrange === true
+                    ? "_G.__deckards_suppress_rearrange = true; "
+                    : ""
+                const suppressPost = suppressRearrange === true
+                    ? "; hl.timer(function() _G.__deckards_suppress_rearrange = false end, { timeout = 250, type = \"oneshot\" })"
+                    : ""
+                const script = suppressPre
+                    + "local _nw = hl.get_config(\"cursor:no_warps\"); "
                     + "hl.config({ cursor = { no_warps = true } }); "
                     + calls.join("; ") + "; "
                     + "hl.config({ cursor = { no_warps = _nw } })"
+                    + suppressPost
                 Quickshell.execDetached(["hyprctl", "eval", script])
             } else {
                 const parts = ["keyword cursor:no_warps true"]

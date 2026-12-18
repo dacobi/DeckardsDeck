@@ -332,7 +332,7 @@ Singleton {
             return
         root.origins = nextOrigins
         root.hiddenLayouts = nextLayouts
-        WorkspaceSyncService.dispatchBatch(allLua, allClassic, true)
+        WorkspaceSyncService.dispatchBatch(allLua, allClassic, true, true)
     }
 
     // ===== geometry for smart hide =====

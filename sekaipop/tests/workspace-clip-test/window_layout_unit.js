@@ -73,4 +73,29 @@ const movedAddrs = plan4.classic.filter(c => c.startsWith("movetoworkspacesilent
 eq(movedAddrs.length, 4, "quad grid moves all 4 tiled windows");
 ok(plan4.classic.filter(c => c.startsWith("layoutmsg preselect ")).length === 3, "quad grid emits 3 preselects");
 
+// 6. Regression test for DP-3:21 (herdr on left full-height half + 2 stacked Consoles on right half)
+const dp3Ws21 = [
+    { address: "0x55826a22fef0", at: [3856, 620], size: [1696, 1364] },  // herdr (left)
+    { address: "0x55826a40fd10", at: [5568, 620], size: [1696, 674] },   // Console 1 (top-right)
+    { address: "0x55826a343730", at: [5568, 1310], size: [1696, 674] }   // Console 2 (bottom-right)
+];
+const dp3Tree = WLM.buildBspTree(dp3Ws21);
+eq(dp3Tree.type, "split", "DP-3:21 root is a split");
+eq(dp3Tree.axis, "vertical", "DP-3:21 root splits left (herdr) from right (stacked Consoles)");
+eq(dp3Tree.first.client.address, "0x55826a22fef0", "herdr stays on the left side");
+eq(dp3Tree.second.axis, "horizontal", "two Consoles stack vertically on the right");
+const dp3Plan = WLM.buildRestoreBatch(21, dp3Ws21, [], [], "0x55826a22fef0");
+eq(dp3Plan.classic[0], "movetoworkspacesilent 21,address:0x55826a22fef0", "moves herdr first to anchor left half");
+ok(dp3Plan.classic.includes("layoutmsg preselect r"), "places Console 1 to the right of herdr");
+ok(dp3Plan.classic.includes("layoutmsg preselect d"), "places Console 2 below Console 1");
+
+// 7. Source assertions for Hyprland 3rd-window rule & Show All rearrange suppression guard
+const generalLuaSrc = fs.readFileSync(path.join(__dirname, "..", "..", "..", "hypr", "custom", "general.lua"), "utf8");
+const dockSvcSrc = fs.readFileSync(path.join(__dirname, "..", "..", "services", "DockService.qml"), "utf8");
+const wsSyncSrc = fs.readFileSync(path.join(__dirname, "..", "..", "services", "WorkspaceSyncService.qml"), "utf8");
+ok(/is_already_full_half/.test(generalLuaSrc) && /on_left/.test(generalLuaSrc) && /on_top/.test(generalLuaSrc), "general.lua preserves existing full-height left or full-width top half panes");
+ok(/__deckards_suppress_rearrange/.test(generalLuaSrc) && /if #others ~= 2 then return end/.test(generalLuaSrc), "general.lua checks existing 2-window pair at event time and honors restore suppression flag");
+ok(/suppressRearrange/.test(wsSyncSrc) && /__deckards_suppress_rearrange/.test(wsSyncSrc), "WorkspaceSyncService.dispatchBatch supports Lua rearrange suppression");
+ok(/WorkspaceSyncService\.dispatchBatch\(allLua, allClassic, true, true\)/.test(dockSvcSrc), "DockService.showAllOnWorkspaces suppresses 3rd-window rearrange during restore batch");
+
 console.log(`window_layout_unit: ${n} checks passed`);
