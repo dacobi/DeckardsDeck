@@ -626,8 +626,17 @@ Singleton {
             ImageService.addEmpty(here, cx * ui, cy * ui)
             return
         }
-        // The Launcher tile adds a new Launcher snapped to the nearest screen edge at the drop position.
+        // The Launcher tile adds a new Launcher — snapping onto the monitor's Clip if dropped near it,
+        // otherwise docking to the nearest screen edge at the drop position.
         if (id === "launcherbar") {
+            const liveClip = ClipService.active ? ClipService.liveAnchorFor(here) : null
+            const clipSnap = liveClip ? LBM.detectClipSnap(cx, cy, liveClip, roomW, roomH) : null
+            if (clipSnap && !LauncherBarService.hasAttachedLauncher(here, clipSnap.edge, "")) {
+                const newId = LauncherBarService.addLauncher(here, clipSnap.position, -1, ui, clipSnap.orientation)
+                if (newId !== "")
+                    LauncherBarService.snapToClip(newId, here, clipSnap.edge)
+                return
+            }
             const edge = LBM.nearestEdge(cx, cy, roomW, roomH)
             LauncherBarService.addLauncher(here, edge.position, edge.edgeOffset, ui)
             return

@@ -33,7 +33,7 @@ const presetSrc = read("services/PresetWidgets.qml");
 
 // 1. LauncherBarMath pure helpers
 ok(/^\.pragma library/.test(mathSrc), "LauncherBarMath is a QML JS library");
-for (const fn of ["anchorThickness", "defaultOrientation", "isEdgeVertical", "isAnchorAtEnd", "checkCornerTurn", "normalize", "migrateState", "nearestEdge", "clampEdgeOffset", "matchesApp"]) {
+for (const fn of ["anchorThickness", "defaultOrientation", "isEdgeVertical", "isAnchorAtEnd", "checkCornerTurn", "shouldBreakLoose", "clipSnapPlacement", "clipSnappedOrigin", "detectClipSnap", "shouldDetachFromClip", "normalize", "migrateState", "nearestEdge", "clampEdgeOffset", "matchesApp"]) {
     ok(new RegExp("function\\s+" + fn + "\\s*\\(").test(mathSrc), "LauncherBarMath defines " + fn + "()");
 }
 
@@ -41,6 +41,7 @@ for (const fn of ["anchorThickness", "defaultOrientation", "isEdgeVertical", "is
 ok(/^pragma Singleton/.test(svcSrc), "LauncherBarService is a singleton");
 for (const fn of [
     "setShown", "ensureOne", "addLauncher", "removeLauncher", "updateLauncher",
+    "hasAttachedLauncher", "clipInheritPatch", "snapToClip", "detachFromClip", "syncAttachedLaunchers",
     "addApp", "removeAppAt", "removeApp", "moveApp", "clearApps", "launch",
     "claimLaunch", "ownerLauncherForClass", "ownsRunningClass", "matchesWindowClass",
     "addDrop", "snapshot", "restore", "persist"
@@ -77,6 +78,10 @@ ok(!/EditPreview\s*\{/.test(barSrc), "LauncherBar does not use competing per-ins
 ok(/LBM\.checkCornerTurn\(/.test(barSrc) && /id:\s*cornerSnapCooldown/.test(barSrc), "LauncherBar supports corner-turn edge snapping in Edit Desktop");
 ok(/id:\s*autoShrinkTimer/.test(barSrc) && /id:\s*shrinkExpandTimer/.test(barSrc) && /launcherWin\.setCollapsed\(/.test(barSrc), "LauncherBar supports locked click-to-shrink and auto-shrink timers");
 ok(/AppDragService\.registerTarget\(launcherWin\)/.test(barSrc), "LauncherBar registers with AppDragService");
+ok(/id:\s*clipSnapGhost/.test(barSrc) && /LBM\.detectClipSnap\(/.test(barSrc) && /LBM\.clipSnappedOrigin\(/.test(barSrc), "LauncherBar renders Clip snap preview ghost and snaps to Clip free edge");
+ok(/id:\s*barGlassBody/.test(barSrc) && /hud-dot-tile\.png/.test(barSrc), "LauncherBar renders cyberpunk transparent dotted smoked glass in Bar mode");
+ok(/Detach from Clip/.test(menuSrc) && /detachClipRequested/.test(menuSrc), "LauncherAnchorMenu exposes Detach from Clip when snapped");
+ok(/LBM\.detectClipSnap\(/.test(editSrc) && /LauncherBarService\.snapToClip\(/.test(editSrc), "EditMode supports snapping newly dropped Launchers onto Clip");
 
 // 5. LauncherAnchorMenu controls
 ok(/Lock Launcher/.test(menuSrc) && /Auto-shrink/.test(menuSrc) && /Hover to open/.test(menuSrc) && /Stay visible/.test(menuSrc) && /Orientation/.test(menuSrc) && /Growth direction/.test(menuSrc) && /Always on top/.test(menuSrc) && /Smart/.test(menuSrc) && /\+ Hover delay/.test(menuSrc) && /Delete Launcher/.test(menuSrc), "LauncherAnchorMenu exposes Lock, Auto-shrink, Hover-to-open, Stay visible, Alignment, Orientation, Growth direction, Hiding, Always on Top, Hover Delay, and Delete");

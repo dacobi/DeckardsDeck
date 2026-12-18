@@ -25,6 +25,78 @@ Singleton {
     // so Dock.qml and WorkspaceClip instances update reactively.
     property int rev: 0
 
+    // Non-persisted live monitor-relative design-pixel Anchor geometry & runtime
+    // reveal/fade state published by each active WorkspaceClip instance so
+    // snapped Launchers stay aligned to the exact pixel and share hide/fade state.
+    property var liveAnchors: ({})
+    property int liveRev: 0
+
+    // Non-persisted map of screenName -> { launcherId: bool } reporting active
+    // hover / popup state from any Launcher snapped to that monitor's Clip.
+    property var attachedHoverByScreen: ({})
+    property int attachedHoverRev: 0
+
+    function publishLiveAnchor(screenName, info) {
+        const key = String(screenName || "")
+        if (key === "" || !info || typeof info !== "object")
+            return
+        const next = Object.assign({}, root.liveAnchors)
+        next[key] = info
+        root.liveAnchors = next
+        root.liveRev++
+    }
+
+    function clearLiveAnchor(screenName) {
+        const key = String(screenName || "")
+        if (key === "" || !root.liveAnchors[key])
+            return
+        const next = Object.assign({}, root.liveAnchors)
+        delete next[key]
+        root.liveAnchors = next
+        root.liveRev++
+    }
+
+    function liveAnchorFor(screenName) {
+        const key = String(screenName || "")
+        return (key !== "" && root.liveAnchors[key]) ? root.liveAnchors[key] : null
+    }
+
+    function setAttachedHover(screenName, launcherId, active) {
+        const key = String(screenName || "")
+        const lid = String(launcherId || "")
+        if (key === "" || lid === "")
+            return
+        const prevMap = root.attachedHoverByScreen[key] || ({})
+        const nextVal = active === true
+        if ((prevMap[lid] === true) === nextVal)
+            return
+        const nextScreenMap = Object.assign({}, prevMap)
+        if (nextVal)
+            nextScreenMap[lid] = true
+        else
+            delete nextScreenMap[lid]
+        const nextAll = Object.assign({}, root.attachedHoverByScreen)
+        if (Object.keys(nextScreenMap).length > 0)
+            nextAll[key] = nextScreenMap
+        else
+            delete nextAll[key]
+        root.attachedHoverByScreen = nextAll
+        root.attachedHoverRev++
+    }
+
+    function attachedHoverFor(screenName) {
+        const _rev = root.attachedHoverRev
+        const key = String(screenName || "")
+        const m = (key !== "") ? root.attachedHoverByScreen[key] : null
+        if (!m)
+            return false
+        for (const k in m) {
+            if (m[k] === true)
+                return true
+        }
+        return false
+    }
+
     readonly property bool active: SettingsService.loaded && SettingsService.flag("clip.visible")
     readonly property bool hidesDockAutoSlots: root.active && SettingsService.flag("clip.hideFromDock")
     readonly property bool splitCombined: SettingsService.flag("clip.splitCombined")

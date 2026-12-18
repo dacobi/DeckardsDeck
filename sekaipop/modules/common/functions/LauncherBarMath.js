@@ -25,6 +25,10 @@ var MIN_SHRINK_STAY_MS = 400
 var MAX_SHRINK_STAY_MS = 10000
 var DEFAULT_SHRINK_STAY_MS = 2000
 
+var DEFAULT_BREAK_LOOSE_PX = 42
+var DEFAULT_CLIP_SNAP_RADIUS_PX = 76
+var DEFAULT_CLIP_SNAP_GAP_PX = 4
+
 function clamp(v, lo, hi) {
     v = Number(v)
     if (!isFinite(v))
@@ -128,6 +132,8 @@ function defaults(id) {
         shrinkHoverDelayMs: DEFAULT_SHRINK_HOVER_MS,
         shrinkStayMs: DEFAULT_SHRINK_STAY_MS,
         addHoverDelayMs: DEFAULT_HOVER_DELAY_MS,
+        clipAttached: false,
+        clipEdge: "",
         apps: []
     }
 }
@@ -174,12 +180,14 @@ function normalize(raw) {
         alwaysOnTop: raw.alwaysOnTop !== undefined ? raw.alwaysOnTop === true : d.alwaysOnTop,
         reserveSpace: reserve,
         locked: raw.locked === true,
-        collapsed: raw.locked === true && raw.collapsed === true,
+        collapsed: (raw.locked === true || raw.clipAttached === true) && raw.collapsed === true,
         autoShrink: raw.autoShrink === true,
         shrinkHoverOpen: raw.shrinkHoverOpen === true,
         shrinkHoverDelayMs: Math.round(clamp(num(raw.shrinkHoverDelayMs, d.shrinkHoverDelayMs), MIN_SHRINK_HOVER_MS, MAX_SHRINK_HOVER_MS)),
         shrinkStayMs: Math.round(clamp(num(raw.shrinkStayMs, d.shrinkStayMs), MIN_SHRINK_STAY_MS, MAX_SHRINK_STAY_MS)),
         addHoverDelayMs: Math.round(clamp(num(raw.addHoverDelayMs, d.addHoverDelayMs), MIN_HOVER_DELAY_MS, MAX_HOVER_DELAY_MS)),
+        clipAttached: raw.clipAttached === true,
+        clipEdge: raw.clipAttached === true ? pick(POSITIONS, raw.clipEdge, "") : "",
         apps: apps
     }
 }
@@ -365,6 +373,163 @@ function pickNewPlacement(existingItems, screenName) {
         }
     }
     return { position: bestPos, orientation: defaultOrientation(bestPos), edgeOffset: 80 + minC * 120 }
+}
+
+// ===== Edit Desktop Break-Loose & Workspace Clip Snapping =====
+
+// Returns true once an edge-docked Launcher has been pulled inward off its
+// docked screen edge past `threshold` design pixels so it can free-drag across
+// the desktop to snap onto a Clip or another screen edge.
+function shouldBreakLoose(position, rawX, rawY, fixedX, fixedY, threshold) {
+    var thr = Math.max(12, num(threshold, DEFAULT_BREAK_LOOSE_PX))
+    var dx = num(rawX, fixedX) - num(fixedX, 0)
+    var dy = num(rawY, fixedY) - num(fixedY, 0)
+    if (position === "left")
+        return dx >= thr
+    if (position === "right")
+        return (-dx) >= thr
+    if (position === "top")
+        return dy >= thr
+    if (position === "bottom")
+        return (-dy) >= thr
+    return Math.hypot(dx, dy) >= thr
+}
+
+// Compute the exact snapped Launcher edge, orientation, growth direction, and
+// alignment geometry against a Workspace Clip's free (non-icon) edge.
+// `clip` uses monitor-relative design pixels:
+//   { anchorX, anchorY, anchorSize, position, orientation, vertical }
+function clipSnapPlacement(clip, screenW, screenH, dragCx, dragCy, preferredEdge, gapPx) {
+    if (!clip || typeof clip !== "object")
+        return null
+    var L = Math.max(24, num(clip.anchorSize, 58))
+    var ax = num(clip.anchorX, 0)
+    var ay = num(clip.anchorY, 0)
+    var sw = Math.max(1, num(screenW, 1920))
+    var sh = Math.max(1, num(screenH, 1080))
+    var gap = Math.max(0, num(gapPx, DEFAULT_CLIP_SNAP_GAP_PX))
+    var clipPos = pick(POSITIONS, clip.position, "right")
+    var clipVert = (clip.vertical !== undefined)
+        ? (clip.vertical === true)
+        : isVertical(clipPos, clip.orientation)
+
+    var edge = ""
+    var orientation = ""
+    var growReverse = false
+    var position = ""
+
+    if (clipVert) {
+        // Clip icons run vertically -> Launcher snaps horizontally to the free left/right edge.
+        if (clipPos === "left") {
+            edge = "right"
+        } else if (clipPos === "right") {
+            edge = "left"
+        } else if (preferredEdge === "left" || preferredEdge === "right") {
+            edge = preferredEdge
+        } else if (dragCx !== undefined && dragCx !== null && isFinite(Number(dragCx))) {
+            edge = (Number(dragCx) >= ax + L / 2) ? "right" : "left"
+        } else {
+            edge = (ax + L / 2 < sw / 2) ? "right" : "left"
+        }
+        orientation = "horizontal"
+        growReverse = (edge === "left")
+        position = (clipPos === "top" || clipPos === "bottom")
+            ? clipPos
+            : ((ay + L / 2 < sh / 2) ? "top" : "bottom")
+    } else {
+        // Clip icons run horizontally -> Launcher snaps vertically to the free top/bottom edge.
+        if (clipPos === "top") {
+            edge = "bottom"
+        } else if (clipPos === "bottom") {
+            edge = "top"
+        } else if (preferredEdge === "top" || preferredEdge === "bottom") {
+            edge = preferredEdge
+        } else if (dragCy !== undefined && dragCy !== null && isFinite(Number(dragCy))) {
+            edge = (Number(dragCy) >= ay + L / 2) ? "bottom" : "top"
+        } else {
+            edge = (ay + L / 2 < sh / 2) ? "bottom" : "top"
+        }
+        orientation = "vertical"
+        growReverse = (edge === "top")
+        position = (clipPos === "left" || clipPos === "right")
+            ? clipPos
+            : ((ax + L / 2 < sw / 2) ? "left" : "right")
+    }
+
+    return {
+        edge: edge,
+        position: position,
+        orientation: orientation,
+        growReverse: growReverse,
+        anchorAtEnd: isAnchorAtEnd(position, orientation, growReverse),
+        pillThickness: L,
+        clipAnchorX: ax,
+        clipAnchorY: ay,
+        clipAnchorSize: L,
+        gap: gap
+    }
+}
+
+// Compute the top-left (x, y) in monitor design pixels for a Launcher of size
+// (pillW, pillH) snapped according to `snapGeo` from `clipSnapPlacement()`.
+function clipSnappedOrigin(snapGeo, pillW, pillH) {
+    if (!snapGeo || typeof snapGeo !== "object")
+        return { x: 0, y: 0 }
+    var ax = num(snapGeo.clipAnchorX, 0)
+    var ay = num(snapGeo.clipAnchorY, 0)
+    var L = Math.max(24, num(snapGeo.clipAnchorSize, 58))
+    var gap = Math.max(0, num(snapGeo.gap, DEFAULT_CLIP_SNAP_GAP_PX))
+    var pw = Math.max(0, num(pillW, L))
+    var ph = Math.max(0, num(pillH, L))
+    if (snapGeo.edge === "right")
+        return { x: Math.round(ax + L + gap), y: Math.round(ay) }
+    if (snapGeo.edge === "left")
+        return { x: Math.round(ax - pw - gap), y: Math.round(ay) }
+    if (snapGeo.edge === "bottom")
+        return { x: Math.round(ax), y: Math.round(ay + L + gap) }
+    if (snapGeo.edge === "top")
+        return { x: Math.round(ax), y: Math.round(ay - ph - gap) }
+    return { x: Math.round(ax), y: Math.round(ay) }
+}
+
+// Returns a `clipSnapPlacement` object when a dragged Launcher point `(dragCx, dragCy)`
+// enters the magnetic snap zone around the Clip's Anchor or free non-icon edge, else null.
+function detectClipSnap(dragCx, dragCy, clip, screenW, screenH, snapRadius, gapPx) {
+    var geo = clipSnapPlacement(clip, screenW, screenH, dragCx, dragCy, "", gapPx)
+    if (!geo)
+        return null
+    var L = geo.clipAnchorSize
+    var ax = geo.clipAnchorX
+    var ay = geo.clipAnchorY
+    var rad = Math.max(L * 0.9, num(snapRadius, DEFAULT_CLIP_SNAP_RADIUS_PX))
+
+    var cx = num(dragCx, -1e6)
+    var cy = num(dragCy, -1e6)
+    var anchorCx = ax + L / 2
+    var anchorCy = ay + L / 2
+    var edgeCx = anchorCx
+    var edgeCy = anchorCy
+    if (geo.edge === "right")
+        edgeCx = ax + L
+    else if (geo.edge === "left")
+        edgeCx = ax
+    else if (geo.edge === "bottom")
+        edgeCy = ay + L
+    else if (geo.edge === "top")
+        edgeCy = ay
+
+    var dAnchor = Math.hypot(cx - anchorCx, cy - anchorCy)
+    var dEdge = Math.hypot(cx - edgeCx, cy - edgeCy)
+    if (Math.min(dAnchor, dEdge) <= rad)
+        return geo
+    return null
+}
+
+// Returns true once an already-snapped Launcher is dragged far enough away
+// from its snapped origin to detach cleanly back into free-drag.
+function shouldDetachFromClip(dragX, dragY, snappedX, snappedY, threshold) {
+    var thr = Math.max(12, num(threshold, DEFAULT_BREAK_LOOSE_PX))
+    return Math.hypot(num(dragX, 0) - num(snappedX, 0), num(dragY, 0) - num(snappedY, 0)) >= thr
 }
 
 // ===== App / Window Class Matching =====

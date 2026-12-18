@@ -16,6 +16,7 @@ const names = [
     "isEdgeVertical", "defaultOrientation", "isVertical", "isAnchorAtEnd", "anchorThickness",
     "normalizeApp", "defaults", "normalize", "migrateState",
     "nearestEdge", "clampEdgeOffset", "checkCornerTurn", "pickNewPlacement",
+    "shouldBreakLoose", "clipSnapPlacement", "clipSnappedOrigin", "detectClipSnap", "shouldDetachFromClip",
     "normClassKey", "classTokens", "appTokens", "matchesApp"
 ];
 const LBM = new Function(src + "; return {" + names.map(n => n + ":" + n).join(",") + "};")();
@@ -178,5 +179,74 @@ const vs = { id: "code", name: "Visual Studio Code", icon: "code", exec: "code",
 ok(LBM.matchesApp("code-url-handler", vs), "matches explicit wmClass");
 ok(LBM.matchesApp("Code", vs), "matches case-insensitive id");
 ok(LBM.matchesApp("unknown-class", vs, "code.desktop"), "matches via heuristic desktopId");
+
+// 8. Clip snap schema, geometry, detection, break-loose & detach
+const normClip = LBM.normalize({ id: "lb_snap", clipAttached: true, clipEdge: "right", locked: false, collapsed: true });
+eq(normClip.clipAttached, true, "normalize preserves clipAttached");
+eq(normClip.clipEdge, "right", "normalize preserves clipEdge when attached");
+eq(normClip.collapsed, true, "snapped launcher allows collapsed auto-shrink even when unlocked");
+
+const normDetached = LBM.normalize({ id: "lb_free", clipAttached: false, clipEdge: "right", locked: false, collapsed: true });
+eq(normDetached.clipAttached, false, "detached launcher clipAttached=false");
+eq(normDetached.clipEdge, "", "detached launcher clears clipEdge");
+eq(normDetached.collapsed, false, "detached unlocked launcher clears collapsed");
+
+// Example from spec: Clip in top-left corner with icons down vertically -> Launcher snaps to right edge, horizontal towards right, flush top/bottom
+const clipTLVert = { anchorX: 14, anchorY: 56, anchorSize: 58, position: "left", orientation: "vertical", vertical: true };
+const snapTL = LBM.clipSnapPlacement(clipTLVert, 1920, 1080);
+eq(snapTL.edge, "right", "top-left vertical Clip snaps Launcher to right edge");
+eq(snapTL.orientation, "horizontal", "snapped Launcher is horizontal");
+eq(snapTL.growReverse, false, "snapped Launcher grows towards the right");
+eq(snapTL.anchorAtEnd, false, "Anchor strip sits at left end flush against Clip's right edge");
+eq(snapTL.pillThickness, 58, "Launcher thickness matches Clip side length exactly");
+const origTL = LBM.clipSnappedOrigin(snapTL, 220, 58);
+eq(origTL.x, 14 + 58 + 4, "Launcher starts right beside Clip's right edge");
+eq(origTL.y, 56, "Launcher top/bottom align flush with Clip's top/bottom edges");
+
+// Clip in top-right corner with icons down vertically -> Launcher snaps to left edge, horizontal towards left
+const clipTRVert = { anchorX: 1848, anchorY: 56, anchorSize: 58, position: "right", orientation: "vertical", vertical: true };
+const snapTR = LBM.clipSnapPlacement(clipTRVert, 1920, 1080);
+eq(snapTR.edge, "left", "top-right vertical Clip snaps Launcher to left edge");
+eq(snapTR.orientation, "horizontal", "top-right snapped Launcher is horizontal");
+eq(snapTR.growReverse, true, "top-right snapped Launcher grows towards the left");
+eq(snapTR.anchorAtEnd, true, "Anchor strip sits at right end flush against Clip's left edge");
+const origTR = LBM.clipSnappedOrigin(snapTR, 220, 58);
+eq(origTR.x, 1848 - 220 - 4, "Launcher ends flush against Clip's left edge");
+eq(origTR.y, 56, "Launcher top/bottom align flush with Clip's top/bottom edges");
+
+// Clip in top-left corner with icons horizontal right -> Launcher snaps to bottom edge, vertical down
+const clipTLHoriz = { anchorX: 14, anchorY: 14, anchorSize: 60, position: "top", orientation: "horizontal", vertical: false };
+const snapTLH = LBM.clipSnapPlacement(clipTLHoriz, 1920, 1080);
+eq(snapTLH.edge, "bottom", "top-left horizontal Clip snaps Launcher to bottom edge");
+eq(snapTLH.orientation, "vertical", "Launcher is vertical");
+eq(snapTLH.growReverse, false, "Launcher grows downward");
+eq(snapTLH.anchorAtEnd, false, "Anchor strip sits at top end flush against Clip's bottom edge");
+const origTLH = LBM.clipSnappedOrigin(snapTLH, 60, 200);
+eq(origTLH.x, 14, "Launcher left/right align flush with Clip's left/right edges");
+eq(origTLH.y, 14 + 60 + 4, "Launcher starts right below Clip's bottom edge");
+
+// Clip in bottom-right corner with icons horizontal left -> Launcher snaps to top edge, vertical up
+const clipBRHoriz = { anchorX: 1846, anchorY: 1006, anchorSize: 60, position: "bottom", orientation: "horizontal", vertical: false };
+const snapBRH = LBM.clipSnapPlacement(clipBRHoriz, 1920, 1080);
+eq(snapBRH.edge, "top", "bottom-right horizontal Clip snaps Launcher to top edge");
+eq(snapBRH.orientation, "vertical", "Launcher is vertical");
+eq(snapBRH.growReverse, true, "Launcher grows upward");
+eq(snapBRH.anchorAtEnd, true, "Anchor strip sits at bottom end flush against Clip's top edge");
+const origBRH = LBM.clipSnappedOrigin(snapBRH, 60, 200);
+eq(origBRH.x, 1846, "Launcher left/right align flush with Clip");
+eq(origBRH.y, 1006 - 200 - 4, "Launcher ends flush against Clip's top edge");
+
+// Custom perpendicular Clip in middle of left edge (icons horizontal right) -> snaps to nearest top/bottom free edge
+const clipMidLeft = { anchorX: 14, anchorY: 500, anchorSize: 58, position: "left", orientation: "horizontal", vertical: false };
+eq(LBM.clipSnapPlacement(clipMidLeft, 1920, 1080, 40, 480).edge, "top", "dragging above mid-left Clip snaps to top free edge");
+eq(LBM.clipSnapPlacement(clipMidLeft, 1920, 1080, 40, 580).edge, "bottom", "dragging below mid-left Clip snaps to bottom free edge");
+
+// Magnetic Clip snap detection & break-loose / detach thresholds
+ok(LBM.detectClipSnap(82, 85, clipTLVert, 1920, 1080) !== null, "detectClipSnap hits near Clip's free right edge");
+eq(LBM.detectClipSnap(900, 500, clipTLVert, 1920, 1080), null, "detectClipSnap returns null far from Clip");
+ok(LBM.shouldBreakLoose("left", 60, 400, 8, 400), "pulling right past threshold breaks loose from left edge");
+ok(!LBM.shouldBreakLoose("left", 30, 400, 8, 400), "small pull does not break loose from left edge");
+ok(LBM.shouldDetachFromClip(140, 90, 76, 56), "dragging far from snapped origin detaches from Clip");
+ok(!LBM.shouldDetachFromClip(85, 62, 76, 56), "small jitter stays snapped to Clip");
 
 console.log("launcherbar_math_unit: all " + n + " checks passed");

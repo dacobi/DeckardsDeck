@@ -653,7 +653,8 @@ PanelWindow {
         id: hideGrace
         interval: clipWin.hideDelayMs
     }
-    readonly property bool anyHover: stripHover.hovered || clipWin.edgeRevealed || anchorMenu.hovered || appMenu.hovered
+    readonly property bool attachedLauncherHover: ClipService.attachedHoverFor(clipWin.screenName)
+    readonly property bool anyHover: stripHover.hovered || clipWin.edgeRevealed || anchorMenu.hovered || appMenu.hovered || clipWin.attachedLauncherHover
     onAnyHoverChanged: {
         if (!clipWin.anyHover && clipWin.autoHideOn && clipWin.wantsHidden)
             hideGrace.restart()
@@ -694,6 +695,7 @@ PanelWindow {
         && clipWin.idleFade
         && clipWin.idleFadeTransparency > 0
     readonly property bool idleFadeBusy: clipWin.barPointerInside
+        || clipWin.attachedLauncherHover
         || clipWin.anchorMenuOpen
         || clipWin.appMenuOpen
         || clipWin.editing
@@ -939,6 +941,60 @@ PanelWindow {
         onFinished: clipWin.syncPillPosition()
     }
 
+    // Publish live monitor-relative design-pixel Anchor geometry & hide/fade state
+    // so Launchers snapped to this Clip align flush to the exact pixel and inherit settings live.
+    readonly property real liveAnchorLocalX: clipWin.vertical ? 0 : clipWin.axisCoord(0, clipWin.anchorLength)
+    readonly property real liveAnchorLocalY: clipWin.vertical ? clipWin.axisCoord(0, clipWin.anchorLength) : 0
+    readonly property var liveAnchorSnapshot: {
+        if (!clipWin.visible || clipWin.screenName === "")
+            return null
+        const sc = Math.max(0.25, clipWin.uiScale)
+        const bx = clipWin.editDragging ? pillBox.x : clipWin.baseX
+        const by = clipWin.editDragging ? pillBox.y : clipWin.baseY
+        return {
+            screen: clipWin.screenName,
+            anchorX: bx + clipWin.liveAnchorLocalX + clipWin.windowOffsetX / sc,
+            anchorY: by + clipWin.liveAnchorLocalY + clipWin.windowOffsetY / sc,
+            anchorSize: clipWin.anchorLength,
+            position: clipWin.position,
+            orientation: clipWin.orientation,
+            vertical: clipWin.vertical,
+            growReverse: clipWin.growReverse,
+            anchorAtEnd: clipWin.anchorAtEnd,
+            corner: clipWin.corner,
+            iconSize: clipWin.iconSize,
+            keyPad: clipWin.keyPad,
+            keySize: clipWin.keySize,
+            iconGap: clipWin.iconGap,
+            padAcross: clipWin.padAcross,
+            padEnd: clipWin.padEnd,
+            style: clipWin.look,
+            hideMode: clipWin.hideMode,
+            hideHoverDelayMs: clipWin.hideHoverDelayMs,
+            hideDelayMs: clipWin.hideDelayMs,
+            idleFade: clipWin.idleFade,
+            idleFadeDelayMs: clipWin.idleFadeDelayMs,
+            idleFadeTransparency: clipWin.idleFadeTransparency,
+            alwaysOnTop: clipWin.alwaysOnTop,
+            autoShrink: clipWin.autoShrink,
+            shrinkHoverOpen: clipWin.shrinkHoverOpen,
+            shrinkHoverDelayMs: clipWin.shrinkHoverDelayMs,
+            shrinkStayMs: clipWin.shrinkStayMs,
+            revealed: clipWin.revealed,
+            idleFaded: clipWin.idleFaded,
+            idleTargetOpacity: clipWin.idleTargetOpacity
+        }
+    }
+
+    function syncLiveAnchor() {
+        if (clipWin.liveAnchorSnapshot)
+            ClipService.publishLiveAnchor(clipWin.screenName, clipWin.liveAnchorSnapshot)
+        else if (clipWin.screenName !== "")
+            ClipService.clearLiveAnchor(clipWin.screenName)
+    }
+
+    onLiveAnchorSnapshotChanged: clipWin.syncLiveAnchor()
+
     Component.onCompleted: {
         clipWin.holdKey = DockService.newHoldKey("clip-" + clipWin.screenName)
         DockService.hold(clipWin.holdKey, clipWin.smartOn)
@@ -946,10 +1002,13 @@ PanelWindow {
         clipWin.syncPillPosition()
         clipWin.updateAutoShrink()
         clipWin.scheduleReservedRefresh()
+        clipWin.syncLiveAnchor()
     }
     Component.onDestruction: {
         if (clipWin.holdKey !== "")
             DockService.hold(clipWin.holdKey, false)
+        if (clipWin.screenName !== "")
+            ClipService.clearLiveAnchor(clipWin.screenName)
     }
 
     // ===== Layer-shell configuration =====

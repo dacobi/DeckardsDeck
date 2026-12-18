@@ -14,7 +14,9 @@ DockCard {
 
     property string launcherId: ""
     property var rec: null
+    property bool snappedToClip: false
     signal growReversePicked(bool reverse)
+    signal detachClipRequested()
     signal closeRequested()
 
     readonly property real menuW: 256
@@ -248,14 +250,71 @@ DockCard {
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: "LAUNCHER SETTINGS"
-                color: mt.inkSub
+                text: root.snappedToClip ? "LAUNCHER · SNAPPED TO CLIP" : "LAUNCHER SETTINGS"
+                color: root.snappedToClip ? mt.accentCyan : mt.inkSub
                 font.family: mt.fontFamily
                 font.pixelSize: 12
                 font.weight: Font.ExtraBold
                 font.styleName: mt.fontStyleBold
                 font.letterSpacing: 0.9
             }
+        }
+
+        // Clip attachment info + Detach action when snapped to a Workspace Clip
+        Rectangle {
+            visible: root.snappedToClip
+            width: root.menuW
+            height: 36
+            radius: mt.edgy ? 5 : 10
+            color: detachArea.containsMouse
+                ? Qt.rgba(mt.accentAmber.r, mt.accentAmber.g, mt.accentAmber.b, detachArea.pressed ? 0.34 : 0.22)
+                : Qt.rgba(mt.accentAmber.r, mt.accentAmber.g, mt.accentAmber.b, 0.12)
+            border.width: 1
+            border.color: detachArea.containsMouse ? mt.accentAmber : Qt.rgba(mt.accentAmber.r, mt.accentAmber.g, mt.accentAmber.b, 0.45)
+            antialiasing: true
+
+            MaterialIcon {
+                x: 10
+                anchors.verticalCenter: parent.verticalCenter
+                name: "link_off"
+                size: 18
+                color: mt.accentAmber
+            }
+
+            Text {
+                x: 36
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - 46
+                elide: Text.ElideRight
+                text: "Detach from Clip"
+                color: mt.accentAmber
+                font.family: mt.fontFamily
+                font.pixelSize: 13
+                font.weight: Font.ExtraBold
+            }
+
+            MouseArea {
+                id: detachArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    root.closeRequested()
+                    root.detachClipRequested()
+                }
+            }
+        }
+
+        Text {
+            visible: root.snappedToClip
+            x: 8
+            width: root.menuW - 16
+            wrapMode: Text.WordWrap
+            text: "Position, orientation, size, style, hiding & auto-shrink follow the Clip."
+            color: mt.inkSub
+            font.family: mt.fontFamily
+            font.pixelSize: 11
+            font.weight: Font.Medium
         }
 
         // Lock Launcher
@@ -266,9 +325,9 @@ DockCard {
             onToggled: root.patch({ locked: !root.curLocked })
         }
 
-        // Auto-shrink (available when Launcher is locked)
+        // Auto-shrink (available when standalone Launcher is locked; inherited when snapped to Clip)
         ToggleRow {
-            visible: root.curLocked
+            visible: !root.snappedToClip && root.curLocked
             icon: "unfold_less"
             label: "Auto-shrink"
             checked: root.curAutoShrink
@@ -276,7 +335,7 @@ DockCard {
         }
 
         ToggleRow {
-            visible: root.curLocked && root.curAutoShrink
+            visible: !root.snappedToClip && root.curLocked && root.curAutoShrink
             icon: "ads_click"
             label: "Hover to open"
             checked: root.curShrinkHoverOpen
@@ -284,7 +343,7 @@ DockCard {
         }
 
         StepRow {
-            visible: root.curLocked && root.curAutoShrink && root.curShrinkHoverOpen
+            visible: !root.snappedToClip && root.curLocked && root.curAutoShrink && root.curShrinkHoverOpen
             icon: "hourglass_top"
             label: "Open hover"
             valueText: root.curShrinkHoverMs === 0 ? "0.0s" : (root.curShrinkHoverMs / 1000).toFixed(1) + "s"
@@ -293,7 +352,7 @@ DockCard {
         }
 
         StepRow {
-            visible: root.curLocked && root.curAutoShrink
+            visible: !root.snappedToClip && root.curLocked && root.curAutoShrink
             icon: "schedule"
             label: "Stay visible"
             valueText: (root.curShrinkStayMs / 1000).toFixed(1) + "s"
@@ -301,10 +360,11 @@ DockCard {
             onInc: root.patch({ shrinkStayMs: Math.min(LBM.MAX_SHRINK_STAY_MS, root.curShrinkStayMs + 200) })
         }
 
-        Rectangle { width: root.menuW; height: 2; radius: 1; color: mt.surfaceDivider }
+        Rectangle { visible: !root.snappedToClip; width: root.menuW; height: 2; radius: 1; color: mt.surfaceDivider }
 
         // Alignment: Up / Down / Left / Right
         Text {
+            visible: !root.snappedToClip
             x: 8
             text: "Alignment"
             color: mt.inkSub
@@ -314,6 +374,7 @@ DockCard {
         }
 
         Row {
+            visible: !root.snappedToClip
             width: root.menuW
             spacing: 4
             readonly property real cw: Math.floor((root.menuW - 12) / 4)
@@ -338,6 +399,7 @@ DockCard {
 
         // Orientation: Horizontal / Vertical
         Text {
+            visible: !root.snappedToClip
             x: 8
             text: "Orientation"
             color: mt.inkSub
@@ -347,6 +409,7 @@ DockCard {
         }
 
         Row {
+            visible: !root.snappedToClip
             width: root.menuW
             spacing: 4
             readonly property real cw: Math.floor((root.menuW - 4) / 2)
@@ -363,7 +426,7 @@ DockCard {
 
         // Growth direction when oriented parallel to the docked screen edge
         Text {
-            visible: root.curParallel
+            visible: !root.snappedToClip && root.curParallel
             x: 8
             text: "Growth direction"
             color: mt.inkSub
@@ -373,7 +436,7 @@ DockCard {
         }
 
         Row {
-            visible: root.curParallel
+            visible: !root.snappedToClip && root.curParallel
             width: root.menuW
             spacing: 4
             readonly property real cw: Math.floor((root.menuW - 4) / 2)
@@ -395,6 +458,7 @@ DockCard {
 
         // Hiding mode (Always / Auto-hide / Smart hide)
         Text {
+            visible: !root.snappedToClip
             x: 8
             text: "Hiding"
             color: mt.inkSub
@@ -404,6 +468,7 @@ DockCard {
         }
 
         Row {
+            visible: !root.snappedToClip
             width: root.menuW
             spacing: 4
             readonly property real cw: Math.floor((root.menuW - 8) / 3)
@@ -423,6 +488,7 @@ DockCard {
         }
 
         ToggleRow {
+            visible: !root.snappedToClip
             icon: "flip_to_front"
             label: "Always on top"
             checked: root.curOnTop
@@ -430,6 +496,7 @@ DockCard {
         }
 
         ToggleRow {
+            visible: !root.snappedToClip
             icon: "space_dashboard"
             label: "Reserve space"
             checked: root.curReserve
@@ -441,6 +508,7 @@ DockCard {
 
         // Style
         Text {
+            visible: !root.snappedToClip
             x: 8
             text: "Style"
             color: mt.inkSub
@@ -450,6 +518,7 @@ DockCard {
         }
 
         Row {
+            visible: !root.snappedToClip
             width: root.menuW
             spacing: 4
             readonly property real cw: Math.floor((root.menuW - 12) / 4)
@@ -476,6 +545,7 @@ DockCard {
 
         // Size & Hover Delay steppers
         StepRow {
+            visible: !root.snappedToClip
             icon: "format_size"
             label: "Icon size"
             valueText: root.curIconSize + "px"

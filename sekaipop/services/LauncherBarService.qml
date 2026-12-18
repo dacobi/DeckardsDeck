@@ -148,8 +148,10 @@ Singleton {
     }
 
     function removeLauncher(id) {
-        if (!root.byId[id])
+        const old = root.byId[id]
+        if (!old)
             return false
+        ClipService.setAttachedHover(EditMode.homeScreen(old.screen), id, false)
         if (root.pickingLauncherId === id)
             root.pickingLauncherId = ""
         if (EditMode.editTarget === "launcherbar:" + id)
@@ -182,7 +184,12 @@ Singleton {
         } else if (patch.orientation !== undefined && patch.orientation !== old.orientation && patch.growReverse === undefined) {
             merged.growReverse = false
         }
-        if (patch.locked === false)
+        if (patch.clipAttached === false) {
+            merged.clipEdge = ""
+            if (!merged.locked)
+                merged.collapsed = false
+        }
+        if (patch.locked === false && !merged.clipAttached)
             merged.collapsed = false
         const next = LBM.normalize(merged)
         if (!next)
@@ -193,6 +200,142 @@ Singleton {
         else
             root.persist()
         return true
+    }
+
+    // ===== Workspace Clip attachment & live inheritance =====
+    function hasAttachedLauncher(screenName, edge, excludeId) {
+        const home = EditMode.homeScreen(String(screenName || ""))
+        const wantEdge = String(edge || "")
+        for (let i = 0; i < root.items.length; i++) {
+            const r = root.items[i]
+            if (!r || !r.clipAttached || r.id === excludeId)
+                continue
+            if (EditMode.homeScreen(r.screen) !== home)
+                continue
+            if (wantEdge === "" || r.clipEdge === "" || r.clipEdge === wantEdge)
+                return true
+        }
+        return false
+    }
+
+    function clipInheritPatch(screenName, preferredEdge) {
+        const home = EditMode.homeScreen(String(screenName || ""))
+        const clipRec = ClipService.recFor(home)
+        const live = ClipService.liveAnchorFor(home)
+        const scr = Quickshell.screens.find(s => s.name === home) ?? null
+        const ui = scr ? Math.max(0.25, ShellScale.forScreen(scr)) : 1
+        const sw = scr ? (scr.width / ui) : 1920
+        const sh = scr ? (scr.height / ui) : 1080
+        const snapInput = live ?? {
+            anchorX: 0,
+            anchorY: 0,
+            anchorSize: (clipRec ? clipRec.iconSize : LBM.DEFAULT_ICON_SIZE) + 24,
+            position: clipRec ? clipRec.position : "right",
+            orientation: clipRec ? clipRec.orientation : "vertical"
+        }
+        const geo = LBM.clipSnapPlacement(snapInput, sw, sh, null, null, preferredEdge || "")
+        const out = {
+            clipEdge: geo ? geo.edge : (preferredEdge || ""),
+            position: geo ? geo.position : "top",
+            orientation: geo ? geo.orientation : "horizontal",
+            growReverse: geo ? geo.growReverse : false,
+            reserveSpace: false
+        }
+        if (clipRec) {
+            out.iconSize = clipRec.iconSize
+            out.style = clipRec.style
+            out.hideMode = clipRec.hideMode
+            out.alwaysOnTop = clipRec.alwaysOnTop
+            out.autoShrink = clipRec.autoShrink
+            out.shrinkHoverOpen = clipRec.shrinkHoverOpen
+            out.shrinkHoverDelayMs = clipRec.shrinkHoverDelayMs
+            out.shrinkStayMs = clipRec.shrinkStayMs
+        }
+        return out
+    }
+
+    function snapToClip(id, screenName, preferredEdge) {
+        const old = root.byId[id]
+        if (!old || !ClipService.active)
+            return false
+        const home = EditMode.homeScreen(String(screenName || old.screen || ""))
+        const inherited = root.clipInheritPatch(home, preferredEdge)
+        const patch = Object.assign({
+            screen: home,
+            clipAttached: true
+        }, inherited)
+        const targetEdge = patch.clipEdge
+        const nextList = root.items.map(r => {
+            if (r.id === id)
+                return LBM.normalize(Object.assign({}, r, patch, { id: id }))
+            if (r.clipAttached && EditMode.homeScreen(r.screen) === home
+                    && (targetEdge === "" || r.clipEdge === "" || r.clipEdge === targetEdge)) {
+                ClipService.setAttachedHover(home, r.id, false)
+                return LBM.normalize(Object.assign({}, r, {
+                    clipAttached: false,
+                    clipEdge: "",
+                    collapsed: r.locked ? r.collapsed : false
+                }))
+            }
+            return r
+        }).filter(Boolean)
+        root.commit(nextList, false)
+        root.saveNow()
+        return true
+    }
+
+    function detachFromClip(id, extraPatch) {
+        const old = root.byId[id]
+        if (!old)
+            return false
+        ClipService.setAttachedHover(EditMode.homeScreen(old.screen), id, false)
+        const patch = Object.assign({}, (extraPatch && typeof extraPatch === "object") ? extraPatch : {}, {
+            clipAttached: false,
+            clipEdge: ""
+        })
+        if (!old.locked && patch.locked !== true)
+            patch.collapsed = false
+        return root.updateLauncher(id, patch, true)
+    }
+
+    function syncAttachedLaunchers() {
+        if (!root.loaded || !ClipService.active || root.items.length === 0)
+            return
+        let changed = false
+        const nextList = root.items.map(r => {
+            if (!r || !r.clipAttached)
+                return r
+            const home = EditMode.homeScreen(r.screen)
+            const inh = root.clipInheritPatch(home, r.clipEdge)
+            const candidate = LBM.normalize(Object.assign({}, r, inh, { id: r.id, clipAttached: true }))
+            if (!candidate)
+                return r
+            if (candidate.clipEdge !== r.clipEdge
+                    || candidate.position !== r.position
+                    || candidate.orientation !== r.orientation
+                    || candidate.growReverse !== r.growReverse
+                    || candidate.iconSize !== r.iconSize
+                    || candidate.style !== r.style
+                    || candidate.hideMode !== r.hideMode
+                    || candidate.alwaysOnTop !== r.alwaysOnTop
+                    || candidate.autoShrink !== r.autoShrink
+                    || candidate.shrinkHoverOpen !== r.shrinkHoverOpen
+                    || candidate.shrinkHoverDelayMs !== r.shrinkHoverDelayMs
+                    || candidate.shrinkStayMs !== r.shrinkStayMs) {
+                changed = true
+                return candidate
+            }
+            return r
+        })
+        if (changed) {
+            root.commit(nextList, false)
+            root.persist()
+        }
+    }
+
+    Connections {
+        target: ClipService
+        function onRevChanged() { root.syncAttachedLaunchers() }
     }
 
     function setPosition(x, y, screen, scale) {
