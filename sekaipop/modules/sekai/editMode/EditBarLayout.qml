@@ -53,15 +53,19 @@ Item {
     readonly property real ctlW: 244
     readonly property real ctlGap: 26
     readonly property real lanesW: Math.max(0, root.width - root.ctlW - root.ctlGap)
+    readonly property real headerH: 26
+    readonly property real headerGap: 6
+    readonly property real lanesY: root.headerH + root.headerGap
+    readonly property real laneH: Math.max(76, root.height - root.lanesY)
 
     // What the pointer is over ("" = nothing), so the heading can name it.
     property string styleHover: ""
     property string positionHover: ""
 
     // ===== keycap sizes =====
-    readonly property real flowSpacing: 8
-    // The keycaps start 34px down in a lane and keep 10px clear of its bottom edge.
-    readonly property int maxRows: Math.max(1, Math.floor((root.height - 34 - 10 + root.flowSpacing) / (root.chipH + root.flowSpacing)))
+    readonly property real flowSpacing: 6
+    // The keycaps start 28px down in a lane and keep 6px clear of its bottom edge.
+    readonly property int maxRows: Math.max(1, Math.floor((root.laneH - 28 - 6 + root.flowSpacing) / (root.chipH + root.flowSpacing)))
     property var chipWidths: ({})
     property real iconW: 44
 
@@ -126,7 +130,7 @@ Item {
     function laneMin(zone, compact) {
         const ids = root.idsIn(zone)
         if (ids.length === 0)
-            return 120
+            return compact ? 68 : 96
         let lo = 0
         let hi = 0
         for (const id of ids) {
@@ -140,7 +144,7 @@ Item {
             else
                 lo = mid + 1
         }
-        return lo + 28
+        return lo + 20
     }
 
     // When the keycaps with their names would not all fit (a small screen, or
@@ -163,7 +167,7 @@ Item {
         }
         const mine = root.laneMin(zone, root.compact)
         if (sumMin >= avail)
-            return Math.max(60, avail * mine / sumMin)
+            return Math.max(0, avail * mine / Math.max(1, sumMin))
         return mine + (avail - sumMin) * root.weight(zone) / sumWeight
     }
 
@@ -271,8 +275,8 @@ Item {
         const ids = root.idsIn(zone)
 
         let before = 0
-        let mx = laneRow.x + lane.x + 14
-        let my = 34
+        let mx = laneRow.x + lane.x + 10
+        let my = laneRow.y + 28
         for (let i = 0; i < ids.length; i++) {
             if (ids[i] === root.dragId)
                 continue
@@ -437,10 +441,137 @@ Item {
         }
     }
 
+    // ===== dedicated lanes header strip: label + RESET / CLEAR ALL =====
+    Item {
+        id: laneHeader
+        x: root.ctlW + root.ctlGap
+        y: 0
+        width: root.lanesW
+        height: root.headerH
+
+        Text {
+            x: 2
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.max(0, keyRow.x - 10)
+            elide: Text.ElideRight
+            text: laneHeader.width >= 520 ? "BAR MODULES \u002f\u002f DRAG TO MOVE \u00b7 CLICK NEXT \u00b7 R-CLICK REMOVE" : "BAR MODULES"
+            color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.72)
+            font.family: mt.monoFontFamily
+            font.pixelSize: 10
+            font.weight: Font.Bold
+            font.letterSpacing: 1.1
+        }
+
+        Row {
+            id: keyRow
+            layoutDirection: Qt.RightToLeft
+            spacing: 8
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+
+            Item {
+                id: resetKey
+                visible: (BarLayoutService.customizedFor(root.screenName) || root.idsIn("off").some(id => BarLayoutService.onByDefault(id))) && root.dragId === ""
+                width: 78
+                height: 24
+
+                Pill {
+                    anchors.fill: parent
+                    cornerRadius: 8
+                    ringWidth: 3
+                    shadowDy: 2
+                    pressed: resetArea.pressed
+                    fillColor: resetArea.containsMouse ? mt.pSurfaceHover : mt.pSurface
+
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        MaterialIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "restart_alt"
+                            size: 13
+                            weight: 700
+                            color: mt.pInk
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "RESET"
+                            color: mt.pInk
+                            font.family: mt.monoFontFamily
+                            font.pixelSize: 10
+                            font.weight: Font.Bold
+                            font.letterSpacing: 0.6
+                        }
+                    }
+                }
+
+                MouseArea {
+                    id: resetArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: BarLayoutService.resetAll(root.screenName)
+                }
+            }
+
+            Item {
+                id: clearKey
+                visible: root.dragId === "" && root.zoneNames.some(z => root.idsIn(z).length > 0)
+                width: 92
+                height: 24
+
+                Pill {
+                    anchors.fill: parent
+                    cornerRadius: 8
+                    ringWidth: 3
+                    shadowDy: 2
+                    pressed: clearArea.pressed
+                    fillColor: clearArea.containsMouse ? mt.pSurfaceHover : mt.pSurface
+
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        MaterialIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "delete_sweep"
+                            size: 13
+                            weight: 700
+                            color: mt.pInk
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "CLEAR ALL"
+                            color: mt.pInk
+                            font.family: mt.monoFontFamily
+                            font.pixelSize: 10
+                            font.weight: Font.Bold
+                            font.letterSpacing: 0.6
+                        }
+                    }
+                }
+
+                MouseArea {
+                    id: clearArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: BarLayoutService.clearAll(root.screenName)
+                }
+            }
+        }
+    }
+
     // ===== the lanes =====
     Row {
         id: laneRow
         x: root.ctlW + root.ctlGap
+        y: root.lanesY
         spacing: root.laneGap
 
         Repeater {
@@ -455,7 +586,7 @@ Item {
                 readonly property bool hot: root.dragId !== "" && root.dropZone === lane.zone
 
                 width: root.laneWidth(lane.zone)
-                height: root.height
+                height: root.laneH
 
                 Behavior on width {
                     NumberAnimation { duration: 180; easing.type: Easing.OutQuad }
@@ -465,169 +596,116 @@ Item {
                     return rep.itemAt(i)
                 }
 
-                Rectangle {
+                CyberBox {
                     anchors.fill: parent
-                    radius: 16
-                    color: lane.hot ? Qt.alpha(mt.accentMint, 0.2) : mt.pSurfaceHover
-                    border.width: 2
-                    border.color: lane.hot ? mt.accentMint : mt.pSurfaceDivider
-                    antialiasing: true
+                    cutTR: 10
+                    cutBL: 8
+                    fillColor: lane.hot
+                        ? Qt.tint(Qt.alpha(mt.hudSurface, 0.90),
+                                  Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.24))
+                        : Qt.alpha(mt.hudSurface, 0.64)
+                    borderWidth: lane.hot ? 1.8 : 1.2
+                    borderColor: lane.hot ? mt.accentCyan : Qt.alpha(mt.hudBorder, 0.72)
 
-                    Behavior on color {
-                        ColorAnimation { duration: 120 }
+                    Rectangle {
+                        x: 0
+                        y: 0
+                        width: Math.min(18, parent.width - 12)
+                        height: 2
+                        color: lane.zone === "off" ? mt.accentYellow : mt.accentCyan
+                        opacity: lane.hot ? 1.0 : 0.65
                     }
                 }
 
                 Text {
-                    x: 16
-                    y: 9
+                    x: 10
+                    y: 7
+                    width: Math.max(0, parent.width - 20)
+                    elide: Text.ElideRight
                     text: root.zoneTitles[lane.zone]
-                    color: mt.pInk
-                    font.family: mt.fontFamily
-                    font.pixelSize: 12
-                    font.weight: Font.ExtraBold
-                    font.styleName: mt.fontStyleBold
+                    color: lane.zone === "off" ? mt.accentYellow : mt.accentCyan
+                    font.family: mt.monoFontFamily
+                    font.pixelSize: 11
+                    font.weight: Font.Bold
                     font.letterSpacing: 1.2
                 }
 
                 Text {
-                    anchors.centerIn: parent
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.margins: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenterOffset: 10
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
                     visible: root.idsIn(lane.zone).length === 0 && root.dragId === ""
-                    text: lane.zone === "off" ? "nothing removed" : "drop modules here"
+                    text: lane.zone === "off"
+                        ? (lane.width < 92 ? "empty" : "nothing removed")
+                        : "drop modules here"
                     color: mt.pInkSub
                     font.family: mt.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: 11
                     font.weight: Font.DemiBold
                 }
 
-                Flow {
-                    x: 14
-                    y: 34
-                    width: lane.width - 28
-                    spacing: root.flowSpacing
+                Flickable {
+                    id: laneFlick
+                    x: 10
+                    y: 28
+                    width: Math.max(0, lane.width - 20)
+                    height: Math.max(0, lane.height - 34)
+                    clip: true
+                    flickableDirection: Flickable.VerticalFlick
+                    boundsBehavior: Flickable.StopAtBounds
+                    contentWidth: width
+                    contentHeight: chipFlow.implicitHeight
 
-                    Repeater {
-                        id: rep
-                        model: root.idsIn(lane.zone)
+                    WheelHandler {
+                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                        onWheel: event => {
+                            const hi = Math.max(0, laneFlick.contentHeight - laneFlick.height)
+                            if (hi <= 0)
+                                return
+                            laneFlick.cancelFlick()
+                            laneFlick.contentY = Math.max(0, Math.min(hi, laneFlick.contentY - mt.wheelPx(event)))
+                            event.accepted = true
+                        }
+                    }
 
-                        EditBarChip {
-                            required property string modelData
+                    Flow {
+                        id: chipFlow
+                        width: laneFlick.width
+                        spacing: root.flowSpacing
 
-                            moduleId: modelData
-                            editor: root
-                            iconOnly: root.compact
-                            lifted: root.dragId === modelData
-                            off: lane.zone === "off"
+                        Repeater {
+                            id: rep
+                            model: root.idsIn(lane.zone)
+
+                            EditBarChip {
+                                required property string modelData
+
+                                moduleId: modelData
+                                editor: root
+                                iconOnly: root.compact
+                                lifted: root.dragId === modelData
+                                off: lane.zone === "off"
+                            }
                         }
                     }
                 }
-            }
-        }
-    }
 
-    // ===== RESET and CLEAR ALL =====
-    Row {
-        id: keyRow
-        layoutDirection: Qt.RightToLeft
-        spacing: 8
-        x: root.width - keyRow.width - 12
-        y: 6
-
-        Item {
-            id: resetKey
-            visible: (BarLayoutService.customizedFor(root.screenName) || root.idsIn("off").some(id => BarLayoutService.onByDefault(id))) && root.dragId === ""
-            width: 78
-            height: 26
-
-            Pill {
-                anchors.fill: parent
-                cornerRadius: 9
-                ringWidth: 3
-                shadowDy: 3
-                pressed: resetArea.pressed
-                fillColor: resetArea.containsMouse ? mt.pSurfaceHover : mt.pSurface
-
-                Row {
-                    anchors.centerIn: parent
-                    spacing: 4
-
-                    MaterialIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        name: "restart_alt"
-                        size: 13
-                        weight: 700
-                        color: mt.pInk
-                    }
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "RESET"
-                        color: mt.pInk
-                        font.family: mt.fontFamily
-                        font.pixelSize: 10
-                        font.weight: Font.ExtraBold
-                        font.styleName: mt.fontStyleBold
-                        font.letterSpacing: 0.6
-                    }
+                // Slim cyan scroll thumb when chips overflow vertically (e.g. after CLEAR ALL).
+                Rectangle {
+                    readonly property real maxS: Math.max(0, laneFlick.contentHeight - laneFlick.height)
+                    visible: maxS > 1
+                    anchors.right: parent.right
+                    anchors.rightMargin: 3
+                    y: laneFlick.y + (maxS > 0 ? (laneFlick.contentY / maxS) * Math.max(0, laneFlick.height - height) : 0)
+                    width: 3
+                    height: Math.max(18, laneFlick.height * laneFlick.height / Math.max(1, laneFlick.contentHeight))
+                    color: mt.accentCyan
+                    opacity: 0.65
                 }
-            }
-
-            MouseArea {
-                id: resetArea
-                anchors.fill: parent
-                hoverEnabled: true
-                acceptedButtons: Qt.LeftButton
-                cursorShape: Qt.PointingHandCursor
-                onClicked: BarLayoutService.resetAll(root.screenName)
-            }
-        }
-
-        Item {
-            id: clearKey
-            visible: root.dragId === "" && root.zoneNames.some(z => root.idsIn(z).length > 0)
-            width: 92
-            height: 26
-
-            Pill {
-                anchors.fill: parent
-                cornerRadius: 9
-                ringWidth: 3
-                shadowDy: 3
-                pressed: clearArea.pressed
-                fillColor: clearArea.containsMouse ? mt.pSurfaceHover : mt.pSurface
-
-                Row {
-                    anchors.centerIn: parent
-                    spacing: 4
-
-                    MaterialIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        name: "delete_sweep"
-                        size: 13
-                        weight: 700
-                        color: mt.pInk
-                    }
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "CLEAR ALL"
-                        color: mt.pInk
-                        font.family: mt.fontFamily
-                        font.pixelSize: 10
-                        font.weight: Font.ExtraBold
-                        font.styleName: mt.fontStyleBold
-                        font.letterSpacing: 0.6
-                    }
-                }
-            }
-
-            MouseArea {
-                id: clearArea
-                anchors.fill: parent
-                hoverEnabled: true
-                acceptedButtons: Qt.LeftButton
-                cursorShape: Qt.PointingHandCursor
-                onClicked: BarLayoutService.clearAll(root.screenName)
             }
         }
     }

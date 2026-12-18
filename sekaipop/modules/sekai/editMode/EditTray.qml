@@ -76,6 +76,8 @@ PanelWindow {
 
     // The tabs made of little pick keys (DOCK, CLIP, VIEWS): a click changes it, and it applies at once.
     readonly property bool pickTab: win.tab === "dock" || win.tab === "clip" || win.tab === "views"
+    // Two-tier stacked layout on narrow / portrait screens (< 1680 design px wide).
+    readonly property bool stacked: EditMode.stackedTray
 
     // EditMode asks for a tab when it opens (or while it is open), and wants
     // to know which one is showing (Ctrl+Shift+T closes it from the THEME tab).
@@ -325,7 +327,7 @@ PanelWindow {
 
             x: 22
             width: parent.width - 44
-            height: 192
+            height: win.stacked ? 288 : 192
             y: parent.height - 14 - tray.height + tray.slide
 
             cornerRadius: mt.radiusOuter
@@ -338,7 +340,7 @@ PanelWindow {
             Column {
                 id: info
                 x: 16
-                anchors.verticalCenter: parent.verticalCenter
+                y: win.stacked ? 18 : Math.round((parent.height - height) / 2)
                 width: 214
                 spacing: 6
 
@@ -427,6 +429,7 @@ PanelWindow {
                 }
 
                 HintRow {
+                    visible: !win.stacked
                     keyText: PanelImages.framing !== "" ? "" : (win.tab === "bar" ? "" : "L")
                     keyIcon: PanelImages.framing !== "" ? "open_with" : (win.tab === "bar" ? "open_with" : "")
                     label: PanelImages.framing !== "" ? "Drag: move the picture"
@@ -438,6 +441,7 @@ PanelWindow {
                 }
 
                 HintRow {
+                    visible: !win.stacked
                     keyText: PanelImages.framing !== "" ? "" : (win.tab === "bar" ? "L" : (win.tab === "theme" && themeBoard.tuning ? "Esc" : (win.tab === "theme" || win.pickTab ? "" : "R")))
                     keyIcon: PanelImages.framing !== "" ? "mouse" : (win.tab === "theme" && themeBoard.tuning ? "" : (win.tab === "theme" || win.pickTab ? "mouse" : ""))
                     label: PanelImages.framing !== "" ? "Wheel: zoom in and out"
@@ -451,6 +455,7 @@ PanelWindow {
                 // THEME: "Matugen: from wallpaper", or, while it is the theme on, how to reach
                 // its controls; in the controls, what the pin does.
                 HintRow {
+                    visible: !win.stacked
                     readonly property bool matugenOn: ThemeService.themeFor(themeBoard.screenName) === "matugen" && ThemeService.matugenInstalled
                     keyText: PanelImages.framing !== "" ? "Esc" : (win.tab === "bar" ? "R" : (win.tab === "theme" && !themeBoard.tuning && matugenOn ? "L" : ""))
                     keyIcon: PanelImages.framing !== "" ? "" : win.tab === "bar" ? ""
@@ -467,6 +472,7 @@ PanelWindow {
 
             Rectangle {
                 id: dividerLeft
+                visible: !win.stacked
                 x: 16 + 214 + 14
                 anchors.verticalCenter: parent.verticalCenter
                 width: 2
@@ -476,20 +482,20 @@ PanelWindow {
             }
 
             // ===== right: Lock all and Done =====
-            Column {
+            Grid {
                 id: actions
                 anchors.right: parent.right
                 anchors.rightMargin: 16
-                anchors.verticalCenter: parent.verticalCenter
-                width: 170
-                spacing: 12
+                y: win.stacked ? 14 : Math.round((parent.height - height) / 2)
+                columns: win.stacked ? 2 : 1
+                spacing: win.stacked ? 10 : 12
 
                 // Locks every widget at once. Locked widgets can't be moved on the
                 // normal desktop; here, while editing, they can always be dragged,
                 // and the lock applies again after Done.
                 Item {
                     id: lockTile
-                    width: actions.width
+                    width: win.stacked ? 164 : 170
                     height: 54
 
                     Gradient {
@@ -554,7 +560,7 @@ PanelWindow {
 
                 Item {
                     id: doneTile
-                    width: actions.width
+                    width: win.stacked ? 126 : 170
                     height: 54
 
                     Pill {
@@ -607,6 +613,7 @@ PanelWindow {
 
             Rectangle {
                 id: dividerRight
+                visible: !win.stacked
                 anchors.right: actions.left
                 anchors.rightMargin: 14
                 anchors.verticalCenter: parent.verticalCenter
@@ -616,14 +623,29 @@ PanelWindow {
                 color: mt.pSurfaceDivider
             }
 
+            // Horizontal divider separating top chrome from full-width tab stage on portrait screens.
+            Rectangle {
+                id: dividerHoriz
+                visible: win.stacked
+                x: 16
+                y: 80
+                width: parent.width - 32
+                height: 2
+                radius: 1
+                color: mt.pSurfaceDivider
+            }
+
             // ===== the tabs =====
-            // A 4 x 2 block of big keys so all seven built-in tabs sit evenly in two rows.
+            // Wide: 4 x 2 grid beside the info column.
+            // Stacked (portrait/narrow): 7 x 1 single row centered in the top tier.
             Grid {
                 id: tabs
-                anchors.left: dividerLeft.right
-                anchors.leftMargin: 14
-                anchors.verticalCenter: parent.verticalCenter
-                columns: 4
+                x: win.stacked
+                    ? Math.max(info.x + info.width + 12,
+                               Math.round((info.x + info.width + actions.x - width) / 2))
+                    : (dividerLeft.x + dividerLeft.width + 14)
+                y: win.stacked ? 10 : Math.round((parent.height - height) / 2)
+                columns: win.stacked ? 7 : 4
                 spacing: 6
 
                 TabKey {
@@ -694,166 +716,146 @@ PanelWindow {
                 }
             }
 
-            // ===== the bar tab =====
-            EditBarLayout {
-                id: barEditor
-                visible: win.tab === "bar"
-                anchors.left: tabs.right
-                anchors.leftMargin: 14
-                anchors.right: dividerRight.left
-                anchors.rightMargin: 14
-                anchors.top: parent.top
-                anchors.topMargin: 14
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 14
-            }
+            // ===== active tab stage =====
+            // Wide: sits between the tabs and the right actions column.
+            // Stacked (portrait/narrow): spans the full width of the tray below the top bar.
+            Item {
+                id: tabStage
+                x: win.stacked ? 14 : (tabs.x + tabs.width + 14)
+                y: win.stacked ? (dividerHoriz.y + dividerHoriz.height + 4) : 0
+                width: win.stacked
+                    ? Math.max(0, parent.width - 28)
+                    : Math.max(0, dividerRight.x - 14 - x)
+                height: win.stacked
+                    ? Math.max(0, parent.height - y - 4)
+                    : parent.height
 
-            // ===== the dock tab =====
-            EditDockBoard {
-                visible: win.tab === "dock"
-                anchors.left: tabs.right
-                anchors.leftMargin: 14
-                anchors.right: dividerRight.left
-                anchors.rightMargin: 14
-                anchors.top: parent.top
-                anchors.topMargin: 14
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 14
-            }
-
-            // ===== the clip tab =====
-            EditClipBoard {
-                visible: win.tab === "clip"
-                anchors.left: tabs.right
-                anchors.leftMargin: 14
-                anchors.right: dividerRight.left
-                anchors.rightMargin: 14
-                anchors.top: parent.top
-                anchors.topMargin: 14
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 14
-            }
-
-            // ===== the views tab =====
-            EditViewsBoard {
-                visible: win.tab === "views"
-                anchors.left: tabs.right
-                anchors.leftMargin: 14
-                anchors.right: dividerRight.left
-                anchors.rightMargin: 14
-                anchors.top: parent.top
-                anchors.topMargin: 14
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 14
-            }
-
-            // ===== the theme tab =====
-            EditThemeBoard {
-                id: themeBoard
-                visible: win.tab === "theme"
-                anchors.left: tabs.right
-                anchors.leftMargin: 14
-                anchors.right: dividerRight.left
-                anchors.rightMargin: 14
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-
-                // The Matugen controls' hex field took the keyboard; give it back.
-                onFinished: escKeys.forceActiveFocus()
-            }
-
-            // ===== the presets tab =====
-            EditPresetBoard {
-                visible: win.tab === "presets"
-                anchors.left: tabs.right
-                anchors.leftMargin: 14
-                anchors.right: dividerRight.left
-                anchors.rightMargin: 14
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-
-                // The name field took the keyboard; give it back so Esc
-                // still leaves Edit Desktop.
-                onFinished: escKeys.forceActiveFocus()
-            }
-
-            // ===== the shelf =====
-            Flickable {
-                id: shelf
-                visible: win.tab === "widgets"
-                anchors.left: tabs.right
-                anchors.leftMargin: 14
-                anchors.right: dividerRight.left
-                anchors.rightMargin: 14
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-
-                // Room around the row: a slot's tilt, hover lift, corner badge
-                // and name tag all poke out past its frame, so the row sits
-                // inside padding instead of touching the shelf's clip edge.
-                readonly property real padX: 22
-                readonly property real padTop: 20
-                readonly property real padBottom: 18
-
-                contentWidth: Math.max(shelf.width, shelfRow.width + shelf.padX * 2)
-                contentHeight: shelf.height
-                flickableDirection: Flickable.HorizontalFlick
-                boundsBehavior: Flickable.StopAtBounds
-                // Not clipped while everything fits, so a slot's corner badge and
-                // its lift can poke out above the shelf.
-                clip: shelf.contentWidth > shelf.width + 1
-
-                // The wheel scrolls the shelf sideways (a notch moves Theme.wheelStep px,
-                // a touchpad follows the fingers). Dragging still works as before.
-                WheelHandler {
-                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                    onWheel: event => {
-                        const hi = Math.max(0, shelf.contentWidth - shelf.width)
-                        if (hi <= 0)
-                            return
-                        const raw = mt.wheelPx(event, true)
-                        shelf.cancelFlick()
-                        shelf.contentX = Math.max(0, Math.min(hi, shelf.contentX - raw))
-                    }
+                // ===== the bar tab =====
+                EditBarLayout {
+                    id: barEditor
+                    visible: win.tab === "bar"
+                    anchors.fill: parent
+                    anchors.topMargin: win.stacked ? 6 : 14
+                    anchors.bottomMargin: win.stacked ? 8 : 14
                 }
 
-                Row {
-                    id: shelfRow
-                    x: Math.max(shelf.padX, (shelf.width - shelfRow.width) / 2)
-                    y: shelf.padTop
-                    spacing: 32
+                // ===== the dock tab =====
+                EditDockBoard {
+                    visible: win.tab === "dock"
+                    anchors.fill: parent
+                    anchors.topMargin: win.stacked ? 6 : 14
+                    anchors.bottomMargin: win.stacked ? 8 : 14
+                }
 
-                    Repeater {
-                        model: EditMode.shelfList
+                // ===== the clip tab =====
+                EditClipBoard {
+                    visible: win.tab === "clip"
+                    anchors.fill: parent
+                    anchors.topMargin: win.stacked ? 6 : 14
+                    anchors.bottomMargin: win.stacked ? 8 : 14
+                }
 
-                        EditTraySlot {
-                            required property var modelData
-                            required property int index
+                // ===== the views tab =====
+                EditViewsBoard {
+                    visible: win.tab === "views"
+                    anchors.fill: parent
+                    anchors.topMargin: win.stacked ? 6 : 14
+                    anchors.bottomMargin: win.stacked ? 8 : 14
+                }
 
-                            widgetId: modelData.id
-                            title: modelData.title
-                            icon: modelData.icon
-                            thumb: modelData.thumb ?? ""
-                            slotIndex: index
+                // ===== the theme tab =====
+                EditThemeBoard {
+                    id: themeBoard
+                    visible: win.tab === "theme"
+                    anchors.fill: parent
+
+                    // The Matugen controls' hex field took the keyboard; give it back.
+                    onFinished: escKeys.forceActiveFocus()
+                }
+
+                // ===== the presets tab =====
+                EditPresetBoard {
+                    visible: win.tab === "presets"
+                    anchors.fill: parent
+
+                    // The name field took the keyboard; give it back so Esc
+                    // still leaves Edit Desktop.
+                    onFinished: escKeys.forceActiveFocus()
+                }
+
+                // ===== the shelf =====
+                Flickable {
+                    id: shelf
+                    visible: win.tab === "widgets"
+                    anchors.fill: parent
+
+                    // Room around the row: a slot's tilt, hover lift, corner badge
+                    // and name tag all poke out past its frame, so the row sits
+                    // inside padding instead of touching the shelf's clip edge.
+                    readonly property real padX: 22
+                    readonly property real padTop: 20
+                    readonly property real padBottom: 18
+
+                    contentWidth: Math.max(shelf.width, shelfRow.width + shelf.padX * 2)
+                    contentHeight: shelf.height
+                    flickableDirection: Flickable.HorizontalFlick
+                    boundsBehavior: Flickable.StopAtBounds
+                    // Not clipped while everything fits, so a slot's corner badge and
+                    // its lift can poke out above the shelf.
+                    clip: shelf.contentWidth > shelf.width + 1
+
+                    // The wheel scrolls the shelf sideways (a notch moves Theme.wheelStep px,
+                    // a touchpad follows the fingers). Dragging still works as before.
+                    WheelHandler {
+                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                        onWheel: event => {
+                            const hi = Math.max(0, shelf.contentWidth - shelf.width)
+                            if (hi <= 0)
+                                return
+                            const raw = mt.wheelPx(event, true)
+                            shelf.cancelFlick()
+                            shelf.contentX = Math.max(0, Math.min(hi, shelf.contentX - raw))
+                        }
+                    }
+
+                    Row {
+                        id: shelfRow
+                        x: Math.max(shelf.padX, (shelf.width - shelfRow.width) / 2)
+                        y: shelf.padTop
+                        spacing: 32
+
+                        Repeater {
+                            model: EditMode.shelfList
+
+                            EditTraySlot {
+                                required property var modelData
+                                required property int index
+
+                                widgetId: modelData.id
+                                title: modelData.title
+                                icon: modelData.icon
+                                thumb: modelData.thumb ?? ""
+                                slotIndex: index
+                            }
                         }
                     }
                 }
-            }
 
-            // A thin marker under the shelf while it has more than fits: where you are.
-            Rectangle {
-                readonly property real span: Math.max(1, shelf.contentWidth)
-                readonly property bool needed: win.tab === "widgets" && shelf.contentWidth > shelf.width + 1
+                // A thin marker under the shelf while it has more than fits: where you are.
+                Rectangle {
+                    readonly property real span: Math.max(1, shelf.contentWidth)
+                    readonly property bool needed: win.tab === "widgets" && shelf.contentWidth > shelf.width + 1
 
-                visible: needed
-                height: 4
-                radius: 2
-                y: parent.height - 12
-                width: Math.max(36, shelf.width * shelf.width / span)
-                x: shelf.x + (shelf.width - width) * (shelf.contentWidth > shelf.width
-                    ? shelf.contentX / (shelf.contentWidth - shelf.width) : 0)
-                color: mt.pInkSub
-                opacity: 0.55
+                    visible: needed
+                    height: 4
+                    radius: 2
+                    y: parent.height - 10
+                    width: Math.max(36, shelf.width * shelf.width / span)
+                    x: shelf.x + (shelf.width - width) * (shelf.contentWidth > shelf.width
+                        ? shelf.contentX / (shelf.contentWidth - shelf.width) : 0)
+                    color: mt.pInkSub
+                    opacity: 0.55
+                }
             }
         }
 

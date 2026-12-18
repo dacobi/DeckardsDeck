@@ -14,7 +14,7 @@ const keys = T.match(/TabKey \{\s*icon: "[^"]+"\s*label: "[^"]+"/g) || []
 assert.strictEqual(keys.length, 7, 'seven tab keys')
 assert.deepStrictEqual(keys.map(k => k.match(/label: "([^"]+)"/)[1]),
     ['WIDGETS', 'BAR', 'DOCK', 'CLIP', 'VIEWS', 'THEME', 'PRESETS'], 'the order of the tabs')
-assert.ok(/columns: 4/.test(T), 'four columns in the tab grid')
+assert.ok(/columns:\s*(?:win\.stacked\s*\?\s*7\s*:\s*)?4/.test(T), 'four columns in the wide tab grid (seven in stacked portrait mode)')
 assert.ok(/onActivated: \{\s*EditMode\.select\(""\)\s*win\.tab = "views"/.test(T), 'the key opens the tab and lets go of the widget being edited')
 assert.ok(/EditViewsBoard \{\s*visible: win\.tab === "views"/.test(T), 'the board shows on its tab only')
 assert.ok(/win\.tab === "views"\s*\? "[^"]+"/.test(T), 'the heading has a subtitle for it')

@@ -76,7 +76,17 @@ Singleton {
     property real menuY: 0
 
     // ===== layout =====
-    readonly property real trayHeight: 220       // the strip the shelf takes, gap included
+    // Narrow / portrait monitors (effective design width < 1680, e.g. 1440x2560 DP-2)
+    // switch EditTray to a 2-tier stacked layout so every tab gets full tray width.
+    readonly property real stackedThreshold: 1680
+    readonly property bool stackedTray: {
+        const scr = Quickshell.screens.find(s => s.name === root.screenName) ?? Quickshell.screens[0]
+        if (!scr || scr.width <= 0)
+            return false
+        const ui = Math.max(0.25, ShellScale.forScreen(scr))
+        return (scr.width / ui) < root.stackedThreshold
+    }
+    readonly property real trayHeight: root.stackedTray ? 316 : 220   // the strip the shelf takes, gap included
     readonly property real frameWidth: 14        // navy outline + white ring around the card
     readonly property real cardRadius: 22        // the card's own corner
     readonly property real gap: 22               // space between the frame and whatever is next to it
