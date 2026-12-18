@@ -5,17 +5,10 @@ import qs.modules.common
 import qs.modules.common.widgets
 import "../../common/functions/WallhavenMath.js" as WH
 
-// The sort menu while the gallery is on Wallhaven: the same small white card as the folder's
-// (GallerySortCard.qml), with Wallhaven's orders. Relevance needs a search (greyed out
-// without one); Top has its range under it (a day ... a year); Random is new each time.
-// Purely a display and a signal: `sort` / `range` in, selected(sort, range) out.
-//
-// Its width is the widest row's (label + note, or the row of range chips), so nothing in
-// it is ever cut.
+// The sort menu while the gallery is on Wallhaven: chamfered smoked-glass HUD card.
 Item {
     id: root
 
-    // This monitor's theme: Theme.of() gives the shell's own unless the monitor has one.
     readonly property var mt: Theme.of(QsWindow.window)
 
     property string sort: "toplist"
@@ -40,8 +33,6 @@ Item {
     Behavior on opacity { NumberAnimation { duration: 120 } }
     Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
-    // The row of Top ranges, measured once out here (the one in the menu is inside a
-    // repeated row, where the card can't see it).
     Row {
         id: rangesSize
         visible: false
@@ -55,32 +46,57 @@ Item {
         }
     }
 
-    // The widest "label   note" there is, to size the card by.
     TextMetrics {
         id: widest
         font.family: mt.fontFamily
         font.pixelSize: 13
-        font.weight: Font.ExtraBold
-        font.styleName: mt.fontStyleBold
+        font.weight: Font.Bold
         text: "Relevance          needs a search"
     }
 
-    Rectangle {
+    CyberBox {
         x: mt.shadowOffset
         y: mt.shadowOffset
         width: parent.width
         height: parent.height
-        radius: mt.radiusOuter
-        color: mt.lineShadow
+        cutTR: 12
+        cutBL: 10
+        fillColor: Qt.rgba(0.02, 0.02, 0.05, 0.74)
+        borderWidth: 1.2
+        borderColor: Qt.rgba(mt.line.r, mt.line.g, mt.line.b, 0.45)
     }
 
-    Rectangle {
+    CyberBox {
         anchors.fill: parent
-        radius: mt.radiusOuter
-        color: "#ffffff"
-        border.width: mt.borderWidth
-        border.color: mt.line
-        antialiasing: true
+        cutTR: 12
+        cutBL: 10
+        fillColor: Qt.alpha(mt.hudSurface, 0.95)
+        borderWidth: 1.8
+        borderColor: mt.accentFrame
+
+        CyberStripe {
+            anchors.fill: parent
+            anchors.margins: 8
+            mode: "grid"
+            gridStep: 28
+            crossSize: 2.5
+            color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.08)
+        }
+
+        Rectangle {
+            x: 0
+            y: 0
+            width: 18
+            height: 3
+            color: mt.accentCyan
+        }
+        Rectangle {
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            width: 20
+            height: 2
+            color: mt.accentYellow
+        }
 
         MouseArea { anchors.fill: parent }
 
@@ -88,12 +104,11 @@ Item {
             x: 16
             y: 9
             text: "SORT WALLHAVEN BY"
-            color: ScrapbookTheme.inkSoft
-            font.family: mt.fontFamily
-            font.styleName: mt.fontStyleBold
-            font.weight: Font.ExtraBold
-            font.pixelSize: 11
-            font.letterSpacing: 1.2
+            color: mt.accentCyan
+            font.family: mt.monoFontFamily
+            font.weight: Font.Bold
+            font.pixelSize: 10
+            font.letterSpacing: 1.4
         }
 
         Column {
@@ -111,32 +126,38 @@ Item {
                     readonly property bool usable: modelData.id !== "relevance" || root.hasQuery
                     width: parent.width
 
-                    Rectangle {
+                    CyberBox {
                         id: row
                         width: parent.width
                         height: root.rowH
-                        radius: 8
-                        color: rowArea.containsMouse && entry.usable ? mt.colHoverTint : "transparent"
-                        opacity: entry.usable ? 1 : 0.5
+                        cutTR: 6
+                        cutBL: 5
+                        fillColor: entry.active
+                            ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.16)
+                            : (rowArea.containsMouse && entry.usable
+                                ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.09)
+                                : "transparent")
+                        borderWidth: entry.active ? 1.2 : 0
+                        borderColor: mt.accentCyan
+                        opacity: entry.usable ? 1 : 0.45
 
                         MaterialIcon {
                             x: 8
                             anchors.verticalCenter: parent.verticalCenter
                             name: "check"
-                            size: 20
+                            size: 18
                             weight: 600
-                            color: mt.colBorder
+                            color: mt.accentCyan
                             visible: entry.active
                         }
 
                         Text {
-                            x: 36
+                            x: 34
                             anchors.verticalCenter: parent.verticalCenter
                             text: entry.modelData.label
-                            color: mt.colBorder
+                            color: entry.active ? mt.accentCyan : "#eef6ff"
                             font.family: mt.fontFamily
-                            font.styleName: entry.active ? mt.fontStyleBold : ""
-                            font.weight: entry.active ? Font.ExtraBold : Font.Medium
+                            font.weight: entry.active ? Font.Bold : Font.Medium
                             font.pixelSize: 13
                         }
 
@@ -146,9 +167,9 @@ Item {
                             anchors.rightMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
                             text: root.notes[entry.modelData.id] || ""
-                            color: ScrapbookTheme.inkSoft
-                            font.family: mt.fontFamily
-                            font.pixelSize: 11
+                            color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.58)
+                            font.family: mt.monoFontFamily
+                            font.pixelSize: 10
                             font.weight: Font.DemiBold
                         }
 
@@ -162,7 +183,6 @@ Item {
                         }
                     }
 
-                    // Top: over how long.
                     Item {
                         visible: entry.modelData.id === "toplist"
                         width: parent.width

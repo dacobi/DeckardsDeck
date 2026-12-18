@@ -4,15 +4,11 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 
-// One choice in the Wallhaven sort menu (the Top ranges) and the Filters card (categories,
-// shape, minimum size): a small key, lit with the accent gradient when it is on.
-//
-// It is as wide as its own text and icon need, plus 12 px each side, so a label is never
-// cut whatever the font (the design drew some of these too narrow for their words).
+// One choice in the Wallhaven sort menu (Top ranges), Filters card (categories,
+// shape, minimum size), and message actions: chamfered dark HUD CyberBox chip.
 Item {
     id: root
 
-    // This monitor's theme: Theme.of() gives the shell's own unless the monitor has one.
     readonly property var mt: Theme.of(QsWindow.window)
 
     property string text: ""
@@ -28,29 +24,27 @@ Item {
     height: root.keyH + 3
     opacity: root.available ? 1 : 0.45
 
-    Gradient {
-        id: lit
-        orientation: Gradient.Horizontal
-        GradientStop { position: 0.0; color: mt.accentCyan }
-        GradientStop { position: 1.0; color: mt.accentMint }
-    }
-
-    Pill {
-        anchors.fill: parent
-        cornerRadius: 10
-        borderWidth: 2.5
-        ringWidth: root.on ? 3.5 : 2.5
-        shadowDx: 0
-        shadowDy: 3
-        pressed: area.pressed
-        fillColor: area.containsMouse && !root.on ? mt.pSurfaceHover : mt.pSurface
-        fillGradient: root.on ? lit : null
+    CyberBox {
+        y: area.pressed ? 2 : 0
+        width: parent.width
+        height: root.keyH
+        cutTR: 6
+        cutBL: 5
+        fillColor: root.on
+            ? Qt.tint(Qt.alpha(mt.hudSurface, 0.96),
+                      Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.28))
+            : (area.containsMouse
+                ? Qt.tint(Qt.alpha(mt.hudSurface, 0.92),
+                          Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.12))
+                : Qt.darker(mt.hudSurface, 1.12))
+        borderWidth: (root.on || area.containsMouse) ? 1.6 : 1.2
+        borderColor: (root.on || area.containsMouse) ? mt.accentCyan : mt.hudBorder
     }
 
     Row {
         id: row
         x: 12
-        y: (root.keyH - height) / 2
+        y: (root.keyH - height) / 2 + (area.pressed ? 2 : 0)
         spacing: 5
 
         MaterialIcon {
@@ -59,17 +53,16 @@ Item {
             name: root.icon
             size: 15
             weight: 700
-            color: root.on ? mt.colBorder : mt.pInk
+            color: root.on ? mt.accentCyan : "#d8e6f6"
         }
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: root.text
-            color: root.on ? mt.colBorder : mt.pInk
-            font.family: mt.fontFamily
-            font.pixelSize: 12
-            font.weight: root.on ? Font.Black : Font.ExtraBold
-            font.styleName: mt.fontStyleBold
+            color: root.on ? mt.accentCyan : "#eef6ff"
+            font.family: mt.monoFontFamily
+            font.pixelSize: 11
+            font.weight: Font.Bold
         }
     }
 

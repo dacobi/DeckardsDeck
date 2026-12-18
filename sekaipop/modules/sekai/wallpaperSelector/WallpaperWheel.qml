@@ -134,12 +134,9 @@ Item {
             root.syncShown()
     }
 
-    readonly property color markA: root.lockMode ? LockPalette.mint : mt.accentCyan
-    readonly property color markColor: root.lockMode ? LockPalette.pink : mt.accentMint
-    readonly property color otherColor: root.lockMode ? mt.accentCyan : LockPalette.pink
-
-    readonly property var tapeColors: [ScrapbookTheme.tapeTeal, ScrapbookTheme.tapeCoral,
-                                       ScrapbookTheme.tapeMint, ScrapbookTheme.tapePink]
+    readonly property color markA: root.lockMode ? mt.accentYellow : mt.accentCyan
+    readonly property color markColor: root.lockMode ? mt.accentYellow : mt.accentCyan
+    readonly property color otherColor: root.lockMode ? mt.accentCyan : mt.accentYellow
 
     function mod(a, n) {
         return ((a % n) + n) % n
@@ -362,15 +359,14 @@ Item {
     }
 
     // ===== the wheel itself =====
-    // The tray inside the track: the wallpaper board's own (its tray colour and
-    // its dot grid, which follow the colour theme), kept inside the circle.
+    // Smoked-glass HUD wheel bay + subtle cyan reticle dots inside the track.
     Rectangle {
         x: root.cx - root.wheelR
         y: root.pivotY
         width: 2 * root.wheelR
         height: 2 * root.wheelR
         radius: root.wheelR
-        color: Qt.rgba(ScrapbookTheme.boardBg.r, ScrapbookTheme.boardBg.g, ScrapbookTheme.boardBg.b, 0.88)
+        color: Qt.alpha(mt.hudSurface, 0.72)
         antialiasing: true
     }
 
@@ -384,7 +380,7 @@ Item {
             ctx.reset()
             if (width <= 0 || height <= 0)
                 return
-            ctx.fillStyle = String(ScrapbookTheme.boardDot)
+            ctx.fillStyle = String(Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.22))
             const inner = root.wheelR - root.trackHalf - 14
             for (let y = 8; y < height; y += 22) {
                 for (let x = 8; x < width; x += 22) {
@@ -393,7 +389,7 @@ Item {
                     if (dx * dx + dy * dy > inner * inner)
                         continue
                     ctx.beginPath()
-                    ctx.arc(x, y, 1.6, 0, Math.PI * 2)
+                    ctx.arc(x, y, 1.4, 0, Math.PI * 2)
                     ctx.fill()
                 }
             }
@@ -404,18 +400,15 @@ Item {
         Component.onCompleted: requestPaint()
 
         Connections {
-            target: ScrapbookTheme
+            target: root.mt
 
-            function onBoardDotChanged() {
+            function onAccentCyanChanged() {
                 trayDots.requestPaint()
             }
         }
     }
 
-    // The track the pictures hang from: a band in the same layers as the
-    // shell's keys (navy outline, pale fill, navy outline) with the hard
-    // shadow down and right, and the beat diamonds set into it. Three rings:
-    // the band, then its two edges.
+    // The track the pictures hang from: dark HUD track with cyan/frame rims.
     Rectangle {
         // shadow
         x: root.cx - root.wheelR - root.trackHalf + mt.shadowOffset - 1
@@ -425,7 +418,7 @@ Item {
         radius: root.wheelR + root.trackHalf
         color: "transparent"
         border.width: 2 * root.trackHalf
-        border.color: mt.pLineShadow
+        border.color: Qt.rgba(0.02, 0.02, 0.05, 0.70)
         antialiasing: true
     }
 
@@ -438,7 +431,7 @@ Item {
         radius: root.wheelR + root.trackHalf
         color: "transparent"
         border.width: 2 * root.trackHalf
-        border.color: mt.pSurface
+        border.color: Qt.alpha(mt.hudSurface, 0.92)
         antialiasing: true
     }
 
@@ -450,8 +443,8 @@ Item {
         height: 2 * (root.wheelR + root.trackHalf)
         radius: root.wheelR + root.trackHalf
         color: "transparent"
-        border.width: 3
-        border.color: mt.pLine
+        border.width: 2
+        border.color: mt.accentFrame
         antialiasing: true
     }
 
@@ -463,8 +456,8 @@ Item {
         height: 2 * (root.wheelR - root.trackHalf + 3)
         radius: root.wheelR - root.trackHalf + 3
         color: "transparent"
-        border.width: 3
-        border.color: mt.pLine
+        border.width: 2
+        border.color: Qt.alpha(mt.accentCyan, 0.55)
         antialiasing: true
     }
 
@@ -620,27 +613,33 @@ Item {
                 }
             }
 
-            // the picture's hard shadow, then the picture
-            Rectangle {
-                x: 10
-                y: root.hang + 10
+            // the picture's wireframe shadow, then the chamfered HUD frame
+            CyberBox {
+                x: 8
+                y: root.hang + 8
                 width: root.cardW
                 height: root.cardH
-                radius: 22
-                color: mt.pLineShadow
+                cutTR: 16
+                cutBL: 14
+                fillColor: Qt.rgba(0.02, 0.02, 0.05, 0.72)
+                borderWidth: 1.2
+                borderColor: Qt.rgba(mt.line.r, mt.line.g, mt.line.b, 0.45)
             }
 
-            Rectangle {
+            CyberBox {
                 id: body
 
                 x: gon.push
                 y: root.hang + gon.push
                 width: root.cardW
                 height: root.cardH
-                radius: 22
-                color: mt.pSurface
-                border.width: 5
-                border.color: Qt.tint(mt.pLine, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, gon.glow))
+                cutTR: 16
+                cutBL: 14
+                fillColor: Qt.alpha(mt.hudSurface, 0.94)
+                borderWidth: gon.applied ? 3.0 : (2.0 + 1.0 * gon.glow)
+                borderColor: gon.applied
+                    ? root.markColor
+                    : Qt.tint(mt.hudBorder, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, gon.glow))
 
                 Behavior on x {
                     NumberAnimation {
@@ -658,13 +657,27 @@ Item {
                     }
                 }
 
-                // The picture sits in a white frame, like the board's cards:
-                // its corners concentric with the card's own.
+                // Corner accent bars on the chamfered HUD frame.
+                Rectangle {
+                    x: 0
+                    y: 0
+                    width: 28
+                    height: 3
+                    color: gon.applied ? root.markColor : mt.accentCyan
+                }
+                Rectangle {
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    width: 28
+                    height: 3
+                    color: mt.accentYellow
+                }
+
                 ClippingRectangle {
                     anchors.fill: parent
-                    anchors.margins: 11
-                    radius: 11
-                    color: mt.pSurfaceHover
+                    anchors.margins: 10
+                    radius: 2
+                    color: Qt.darker(mt.hudSurface, 1.25)
 
                     Image {
                         id: thumb
@@ -704,200 +717,126 @@ Item {
                         visible: thumb.status !== Image.Ready
                         size: 56
                         name: gon.video ? "movie" : "image"
-                        color: mt.pInkSub
+                        color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.55)
                     }
 
-                    // the further round, the paler
+                    // the further round, the darker (smoked HUD scrim instead of white wash)
                     Rectangle {
                         anchors.fill: parent
-                        color: "#ffffff"
-                        opacity: Math.min(0.5, gon.near * 0.32)
+                        color: mt.hudSurface
+                        opacity: Math.min(0.55, gon.near * 0.36)
                     }
 
-                    // a hairline, so a pale picture still has an edge against its frame
+                    // subtle cyber hairline around the image inset
                     Rectangle {
                         anchors.fill: parent
-                        radius: 11
                         color: "transparent"
-                        border.width: 2
-                        border.color: mt.pLine
-                        opacity: 0.35
-                        antialiasing: true
+                        border.width: 1
+                        border.color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.35)
                     }
 
-                    // a video wears a play badge
-                    Rectangle {
+                    // a video wears a chamfered play badge
+                    CyberBox {
                         visible: gon.video
-                        x: parent.width - width - 14
-                        y: parent.height - height - 14
-                        width: 40
-                        height: 40
-                        radius: 20
-                        color: mt.pSurface
-                        border.width: 3
-                        border.color: mt.pLine
+                        x: parent.width - width - 12
+                        y: parent.height - height - 12
+                        width: 38
+                        height: 38
+                        cutTR: 7
+                        cutBL: 6
+                        fillColor: Qt.alpha(mt.hudSurface, 0.90)
+                        borderWidth: 1.6
+                        borderColor: mt.accentCyan
 
                         MaterialIcon {
                             anchors.centerIn: parent
-                            size: 24
+                            size: 22
                             name: "play_arrow"
-                            color: mt.colBorder
+                            color: mt.accentCyan
                         }
                     }
                 }
 
-                // "this is the one that's applied": a ring round the card, in
-                // the side's colour inside a navy one, as on the board ...
-                Rectangle {
+                // Applied check badge on its top-right corner (chamfered)
+                CyberBox {
                     visible: gon.applied
-                    anchors.fill: parent
-                    anchors.margins: -6
-                    radius: 28
-                    color: "transparent"
-                    border.width: 4
-                    border.color: root.markColor
-                    antialiasing: true
-
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: -3
-                        radius: 31
-                        color: "transparent"
-                        border.width: 3
-                        border.color: mt.pLine
-                        antialiasing: true
-                    }
-                }
-
-                // ... and a check badge on its top-right corner
-                Rectangle {
-                    visible: gon.applied
-                    x: parent.width - 26
-                    y: -22
-                    width: 46
-                    height: 46
-                    radius: 23
-                    border.width: 3
-                    border.color: mt.pLine
-                    antialiasing: true
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: root.markA }
-                        GradientStop { position: 1.0; color: root.markColor }
-                    }
+                    x: parent.width - 28
+                    y: -16
+                    width: 40
+                    height: 40
+                    cutTR: 8
+                    cutBL: 7
+                    fillColor: Qt.alpha(mt.hudSurface, 0.96)
+                    borderWidth: 2
+                    borderColor: root.markColor
 
                     MaterialIcon {
                         anchors.centerIn: parent
-                        size: 28
+                        size: 24
                         name: "check"
                         weight: 700
-                        color: mt.colBorder
+                        color: root.markColor
                     }
                 }
 
-                // "... and also the other side's": a tilted sticker on the
-                // picture's corner, clear of the tape.
-                Item {
+                // "... and also the other side's": straight chamfered HUD badge (zero tilt).
+                CyberBox {
                     visible: gon.other
-                    x: 22
-                    y: 22
+                    x: 18
+                    y: 18
                     width: otherRow.width + 24
-                    height: 34
-                    rotation: -3
+                    height: 32
+                    cutTR: 7
+                    cutBL: 6
+                    fillColor: Qt.alpha(mt.hudSurface, 0.94)
+                    borderWidth: 1.8
+                    borderColor: root.otherColor
 
-                    Rectangle {
-                        x: 3
-                        y: 3
-                        width: parent.width
-                        height: parent.height
-                        radius: 17
-                        color: mt.pLineShadow
-                    }
+                    Row {
+                        id: otherRow
 
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: 17
-                        color: root.otherColor
-                        border.width: 3
-                        border.color: mt.pLine
-                        antialiasing: true
+                        anchors.centerIn: parent
+                        spacing: 6
 
-                        Row {
-                            id: otherRow
+                        MaterialIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: root.lockMode ? "desktop_windows" : "lock"
+                            size: 18
+                            weight: 650
+                            color: root.otherColor
+                        }
 
-                            anchors.centerIn: parent
-                            spacing: 6
-
-                            MaterialIcon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                name: root.lockMode ? "desktop_windows" : "lock"
-                                size: 20
-                                weight: 650
-                                color: mt.colBorder
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: root.lockMode ? "Desktop" : "Lockscreen"
-                                color: mt.colBorder
-                                font.family: mt.fontFamily
-                                font.pixelSize: 14
-                                font.weight: Font.ExtraBold
-                                font.styleName: mt.fontStyleBold
-                            }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.lockMode ? "DESKTOP" : "LOCKSCREEN"
+                            color: root.otherColor
+                            font.family: mt.monoFontFamily
+                            font.pixelSize: 12
+                            font.weight: Font.Bold
+                            font.letterSpacing: 0.8
                         }
                     }
                 }
             }
 
-            // a strip of washi tape over each wire end, in two of the board's
-            // colours; the same pair as the board gives this wallpaper
-            Repeater {
-                model: [-1, 1]
+            // The anchor node the wires hang from on the track: lit cyan/yellow on the front one
+            CyberBox {
+                x: gon.width / 2 - 10
+                y: -10
+                width: 20
+                height: 20
+                cutTR: 5
+                cutBL: 5
+                fillColor: Qt.tint(mt.hudSurface, Qt.rgba(root.markColor.r, root.markColor.g, root.markColor.b,
+                                                          0.65 * (1 - Math.min(1, gon.near * 1.6))))
+                borderWidth: 1.8
+                borderColor: gon.near < 0.5 ? root.markColor : mt.hudBorder
 
-                delegate: WashiTape {
-                    required property int modelData
-
-                    x: gon.width / 2 + modelData * root.wireDx - width / 2 + body.x
-                    y: body.y - 12
-                    width: 70
-                    height: 26
-                    rotation: modelData * -8 + gon.tapeTilt * 0.6
-                    color: root.tapeColors[(gon.variant + (modelData > 0 ? 1 : 0)) % 4]
-                }
-            }
-
-            // a star on the front picture's corner, like the ones on the screen's backdrop
-            MaterialIcon {
-                x: -16 + body.x
-                y: body.y - 28
-                size: 44
-                name: "star"
-                rotation: -14
-                color: mt.attributeColors[2]
-                opacity: Math.max(0, 1 - gon.near * 2.4)
-            }
-
-            // the bolt the wires hang from, set in the track: lit on the one in front
-            Rectangle {
-                x: gon.width / 2 - 11
-                y: -11
-                width: 22
-                height: 22
-                radius: 11
-                color: Qt.tint(mt.pSurface, Qt.rgba(root.markColor.r, root.markColor.g, root.markColor.b,
-                                                       1 - Math.min(1, gon.near * 1.6)))
-                border.width: 3
-                border.color: mt.pLine
-                antialiasing: true
-
-                // the small round head of the bolt
                 Rectangle {
                     anchors.centerIn: parent
                     width: 6
                     height: 6
-                    radius: 3
-                    color: mt.pLine
+                    color: gon.near < 0.5 ? mt.accentYellow : mt.accentCyan
                 }
             }
 
@@ -937,12 +876,15 @@ Item {
         z: 200
 
         // The name, as the clock's sticker text: it hops each time it changes.
-        StickerText {
+        Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 0
-            text: root.shortName(root.shownName)
-            pixelSize: 27
-            fillColor: root.markColor
+            y: 4
+            text: root.shortName(root.shownName).toUpperCase()
+            color: root.markColor
+            font.family: mt.monoFontFamily
+            font.pixelSize: 22
+            font.weight: Font.Bold
+            font.letterSpacing: 1.4
         }
 
         // The counter stays in the middle; the "On your ..." tags fade in on
@@ -950,7 +892,7 @@ Item {
         Item {
             id: tagRow
 
-            y: 50
+            y: 48
             width: parent.width
             height: 44
 
@@ -958,13 +900,14 @@ Item {
                 id: countTag
 
                 x: root.cx - width / 2
-                text: (root.shownIndex + 1) + " / " + root.count
+                text: (root.shownIndex + 1) + " // " + root.count
             }
 
             Tag {
                 x: countTag.x + countTag.width + 12
-                text: "On your desktop"
+                text: "ON DESKTOP"
                 lit: true
+                accent: mt.accentCyan
                 opacity: root.shownPath !== "" && root.shownPath === root.desktopPath ? 1 : 0
                 visible: opacity > 0.01
 
@@ -975,10 +918,9 @@ Item {
 
             Tag {
                 x: countTag.x - 12 - width
-                text: "On your lockscreen"
+                text: "ON LOCKSCREEN"
                 lit: true
-                litA: LockPalette.pink
-                litB: LockPalette.mint
+                accent: mt.accentYellow
                 opacity: root.shownPath !== "" && root.shownPath === root.lockPath ? 1 : 0
                 visible: opacity > 0.01
 
@@ -1031,51 +973,39 @@ Item {
         }
     }
 
-    // A small leaning plate, like the Settings' keys: the counter and the
-    // "On your ..." tags. `lit` washes it in the side's colours (litA -> litB,
-    // the desktop's cyan -> mint unless told otherwise).
+    // Chamfered dark HUD telemetry tag (counter & active Desktop/Lockscreen indicators).
     component Tag: Item {
         id: tag
 
-        // This monitor's theme: Theme.of() gives the shell's own unless the monitor has one.
         readonly property var mt: Theme.of(QsWindow.window)
 
         property string text: ""
         property bool lit: false
-        property color litA: mt.accentMint
-        property color litB: mt.accentCyan
+        property color accent: mt.accentCyan
 
-        implicitWidth: tagKey.capW + 7
-        implicitHeight: tagKey.capH + 4
+        implicitWidth: tagLabel.implicitWidth + 30
+        implicitHeight: 34
 
-        SekaiKey {
-            id: tagKey
-
-            capW: tagLabel.implicitWidth + 40
-            capH: 40
-            radius: 15
-            lit: tag.lit
-            ringExtra: 4
-            borderBase: 3
-            borderLit: 3
-            shadowBaseX: 3
-            shadowBaseY: 3
-            litGradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: tag.litA }
-                GradientStop { position: 1.0; color: tag.litB }
-            }
+        CyberBox {
+            anchors.fill: parent
+            cutTR: 7
+            cutBL: 6
+            fillColor: tag.lit
+                ? Qt.tint(Qt.alpha(mt.hudSurface, 0.94),
+                          Qt.rgba(tag.accent.r, tag.accent.g, tag.accent.b, 0.22))
+                : Qt.alpha(mt.hudSurface, 0.90)
+            borderWidth: tag.lit ? 1.8 : 1.4
+            borderColor: tag.lit ? tag.accent : mt.hudBorder
 
             Text {
                 id: tagLabel
-
                 anchors.centerIn: parent
                 text: tag.text
-                color: Qt.tint(mt.pInk, Qt.rgba(mt.colBorder.r, mt.colBorder.g, mt.colBorder.b, tagKey.litP))
-                font.family: mt.fontFamily
-                font.pixelSize: 16
-                font.weight: Font.ExtraBold
-                font.styleName: mt.fontStyleBold
+                color: tag.lit ? tag.accent : "#eef6ff"
+                font.family: mt.monoFontFamily
+                font.pixelSize: 13
+                font.weight: Font.Bold
+                font.letterSpacing: 1.0
             }
         }
     }

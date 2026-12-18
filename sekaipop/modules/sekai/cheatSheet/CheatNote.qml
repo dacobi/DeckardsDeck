@@ -4,15 +4,9 @@ import "CheatBinds.js" as CB
 import qs.modules.common
 import qs.modules.common.widgets
 
-// One paper note on the cheatsheet board: a category's binds as rows of
-// little keycaps + a label. The paper depends on the category (`kind`):
-//   sticky / pink / mint   plain sticky notes
-//   index                  ruled index card with a red header line
-//   notebook               ruled page with punched holes down the side
-//   polaroid               white frame with a "photo" strip on top
-// Odd slots are held by a push-pin, even ones by washi tape (same idea as
-// OverviewWorkspaceCard). While searching, rows that don't match dim and a
-// note with no match at all fades back; hovering straightens + lifts it.
+// One smoked-glass tactical HUD category card on the cheatsheet matrix:
+// a category's binds as rows of sharp chamfered dark HUD keycaps + labels.
+// While searching, non-matching rows dim and empty cards fade back.
 //
 // Size comes from CheatBinds.js, which CheatSheet uses to lay the board out.
 Item {
@@ -20,27 +14,28 @@ Item {
 
     // This monitor's theme: Theme.of() gives the shell's own unless the monitor has one.
     readonly property var mt: Theme.of(QsWindow.window)
+    readonly property url hudDotTile: Directories.asset("images/hud-dot-tile.png")
 
     property var note: ({ title: "", kind: "sticky", icon: "", rows: [] })
     property int slot: 0
     property string query: ""
     property int modFilter: 0
 
-    readonly property var tilts: [-2.4, 1.8, -1.3, 2.6, -1.9]
-    readonly property var pinColors: [ScrapbookTheme.tapeCoral, ScrapbookTheme.tapeTeal, ScrapbookTheme.tag, ScrapbookTheme.tapeMint, ScrapbookTheme.pinPink]
-    readonly property var papers: ({
-        sticky: ScrapbookTheme.tag, pink: "#f9cfe0", mint: "#dcebc8",
-        index: ScrapbookTheme.labelPaper, notebook: ScrapbookTheme.page, polaroid: "#ffffff"
-    })
+    readonly property var accents: [
+        mt.accentCyan,
+        mt.accentYellow,
+        mt.accentFrame,
+        mt.accentGreen,
+        mt.attributeColors[0],
+        mt.attributeColors[1],
+        mt.attributeColors[2],
+        mt.attributeColors[3]
+    ]
+    readonly property color accent: accents[root.slot % accents.length]
 
-    readonly property string kind: note.kind
-    readonly property bool ruled: kind === "index" || kind === "notebook"
-    readonly property bool holes: kind === "notebook"
-    readonly property bool photo: kind === "polaroid"
-    readonly property bool taped: slot % 2 === 1
-    readonly property real padL: holes ? 38 : 20
-    readonly property real padTop: photo ? 72 : 16
-    readonly property real rowsTop: padTop + 34
+    readonly property real padL: 16
+    readonly property real padTop: 14
+    readonly property real rowsTop: padTop + 36
 
     readonly property var rows: note.rows
     readonly property var flags: rows.map(r => CB.matches(r, root.query, root.modFilter))
@@ -50,7 +45,7 @@ Item {
     width: CB.NOTE_W
     height: CB.noteHeight(note)
     z: hover.hovered ? 10 : 0
-    opacity: (!filtering || hit) ? 1 : 0.2
+    opacity: (!filtering || hit) ? 1 : 0.22
     Behavior on opacity { NumberAnimation { duration: 160 } }
 
     HoverHandler { id: hover }
@@ -58,78 +53,70 @@ Item {
     Item {
         id: sheet
         anchors.fill: parent
-        rotation: hover.hovered ? 0 : root.tilts[root.slot % 5] * 0.8
-        scale: hover.hovered ? 1.03 : 1
-        Behavior on rotation { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        scale: hover.hovered ? 1.015 : 1
         Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
-        // drop shadow onto the cork
-        Rectangle {
-            x: 5; y: 6
-            width: parent.width; height: parent.height
-            radius: 6
-            color: ScrapbookTheme.noteShadow
-            opacity: 0.38
-        }
-
-        Rectangle {
-            id: paper
+        CyberBox {
+            id: cardFace
             anchors.fill: parent
-            radius: 6
-            color: root.papers[root.kind] || ScrapbookTheme.tag
-            border.width: 1.5
-            border.color: "#664a4536"
+            cutTR: 12
+            cutBL: 10
+            fillColor: Qt.tint(
+                Qt.alpha(mt.hudSurface, 0.86),
+                Qt.rgba(root.accent.r, root.accent.g, root.accent.b, hover.hovered ? 0.12 : 0.05)
+            )
+            borderWidth: hover.hovered ? 2.0 : 1.4
+            borderColor: hover.hovered ? root.accent : Qt.alpha(mt.hudBorder, 0.78)
 
-            // red header line of an index card
-            Rectangle {
-                visible: root.kind === "index"
-                x: 10; y: root.padTop + 28
-                width: paper.width - 20; height: 1.5
-                color: ScrapbookTheme.tapeCoral
+            // Shared GPU micro-dot mesh inset cleanly inside chamfered corners.
+            Image {
+                anchors.fill: parent
+                anchors.leftMargin: 6
+                anchors.rightMargin: 12
+                anchors.topMargin: 6
+                anchors.bottomMargin: 8
+                source: root.hudDotTile
+                fillMode: Image.Tile
+                mipmap: true
+                opacity: hover.hovered ? 0.34 : 0.22
             }
 
-            // ruled lines under each row
+            // Category accent bar top-left + yellow micro-tick bottom-right.
+            Rectangle {
+                x: 0
+                y: 0
+                width: 28
+                height: 3
+                color: root.accent
+            }
+            Rectangle {
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                width: 16
+                height: 2
+                color: mt.accentYellow
+                opacity: hover.hovered ? 1.0 : 0.55
+            }
+
+            // Header divider hairline.
+            Rectangle {
+                x: root.padL
+                y: root.padTop + 30
+                width: parent.width - root.padL * 2
+                height: 1
+                color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.38)
+            }
+
+            // Subtle row separator hairlines.
             Repeater {
-                model: root.ruled ? root.rows.length : 0
+                model: Math.max(0, root.rows.length - 1)
                 delegate: Rectangle {
                     required property int index
-                    x: root.holes ? 28 : 10
-                    y: root.rowsTop + (index + 1) * CB.ROW_H - 2
-                    width: paper.width - x - 10
+                    x: root.padL
+                    y: root.rowsTop + (index + 1) * CB.ROW_H - 1
+                    width: cardFace.width - root.padL * 2
                     height: 1
-                    color: "#553fa7c4"
-                }
-            }
-
-            // punched holes (you see the cork through them)
-            Repeater {
-                model: root.holes ? Math.max(2, Math.floor(paper.height / 40)) : 0
-                delegate: Rectangle {
-                    required property int index
-                    x: 10; y: 14 + index * 40
-                    width: 10; height: 10; radius: 5
-                    color: ScrapbookTheme.corkDark
-                    border.width: 1
-                    border.color: "#664a4536"
-                }
-            }
-
-            // polaroid "photo"
-            Rectangle {
-                visible: root.photo
-                x: 10; y: 10
-                width: paper.width - 20; height: 52
-                radius: 3
-                gradient: Gradient {
-                    orientation: Gradient.Horizontal
-                    GradientStop { position: 0.0; color: ScrapbookTheme.tapeTeal }
-                    GradientStop { position: 1.0; color: ScrapbookTheme.tapePink }
-                }
-                MaterialIcon {
-                    anchors.centerIn: parent
-                    name: root.note.icon
-                    size: 32
-                    color: "#ffffff"
+                    color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.08)
                 }
             }
         }
@@ -139,18 +126,21 @@ Item {
             x: root.padL
             y: root.padTop
             spacing: 8
+
             MaterialIcon {
-                visible: !root.photo
+                anchors.verticalCenter: parent.verticalCenter
                 name: root.note.icon
-                size: 20
-                color: ScrapbookTheme.ink
+                size: 19
+                color: root.accent
             }
             Text {
-                text: root.note.title
-                font.family: mt.fontFamily
-                font.pixelSize: 16
+                anchors.verticalCenter: parent.verticalCenter
+                text: String(root.note.title || "").toUpperCase()
+                font.family: mt.monoFontFamily
+                font.pixelSize: 14
                 font.bold: true
-                color: ScrapbookTheme.ink
+                font.letterSpacing: 1.2
+                color: root.accent
             }
         }
 
@@ -164,9 +154,9 @@ Item {
 
                 x: root.padL
                 y: root.rowsTop + index * CB.ROW_H
-                width: sheet.width - root.padL - 14
+                width: sheet.width - root.padL * 2
                 height: CB.ROW_H
-                opacity: (!root.filtering || root.flags[index]) ? 1 : 0.3
+                opacity: (!root.filtering || root.flags[index]) ? 1 : 0.28
                 Behavior on opacity { NumberAnimation { duration: 140 } }
 
                 Row {
@@ -183,31 +173,28 @@ Item {
                             readonly property bool isMod: CB.MODS.some(m => m[0] === modelData)
 
                             width: dots ? 12 : Math.max(22, capText.implicitWidth + 12)
-                            height: 24
+                            height: 22
 
-                            Rectangle { // hard bottom edge
+                            CyberBox {
                                 visible: !capItem.dots
-                                y: 2
-                                width: parent.width; height: 22; radius: 5
-                                color: ScrapbookTheme.ink
-                                opacity: 0.55
-                            }
-                            Rectangle { // the cap
-                                visible: !capItem.dots
-                                width: parent.width; height: 22; radius: 5
-                                color: capItem.isMod ? "#dff0f1" : "#fffdf7"
-                                border.width: 1.5
-                                border.color: ScrapbookTheme.ink
+                                anchors.fill: parent
+                                cutTR: 4
+                                cutBL: 3
+                                fillColor: capItem.isMod
+                                    ? Qt.tint(Qt.alpha(mt.hudSurface, 0.95),
+                                              Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.22))
+                                    : Qt.darker(mt.hudSurface, 1.15)
+                                borderWidth: 1.2
+                                borderColor: capItem.isMod ? mt.accentCyan : Qt.alpha(mt.hudBorder, 0.85)
                             }
                             Text {
                                 id: capText
                                 anchors.centerIn: parent
-                                anchors.verticalCenterOffset: capItem.dots ? 0 : -1
                                 text: capItem.modelData
-                                font.family: mt.fontFamily
-                                font.pixelSize: capItem.dots ? 14 : 11
+                                font.family: mt.monoFontFamily
+                                font.pixelSize: capItem.dots ? 13 : 10
                                 font.bold: true
-                                color: ScrapbookTheme.ink
+                                color: capItem.dots ? mt.accentCyan : (capItem.isMod ? mt.accentCyan : "#eef6ff")
                             }
                         }
                     }
@@ -217,62 +204,39 @@ Item {
                     anchors.left: capRow.right
                     anchors.leftMargin: 12
                     anchors.right: parent.right
-                    anchors.rightMargin: rowItem.modelData.dup ? 64 : 0
+                    anchors.rightMargin: rowItem.modelData.dup ? 62 : 0
                     anchors.verticalCenter: parent.verticalCenter
                     text: rowItem.modelData.label
                     elide: Text.ElideRight
                     font.family: mt.fontFamily
                     font.pixelSize: 13
-                    color: ScrapbookTheme.ink
+                    color: "#e6effa"
                 }
 
-                // two binds share this combo
-                Rectangle {
+                // two binds share this combo (straight crisp warning tag)
+                CyberBox {
                     visible: rowItem.modelData.dup
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 58; height: 20; radius: 3
-                    color: "transparent"
-                    border.width: 2
-                    border.color: "#c0392b"
-                    rotation: -8
+                    width: 56
+                    height: 19
+                    cutTR: 4
+                    cutBL: 4
+                    fillColor: Qt.rgba(1.0, 0.28, 0.22, 0.16)
+                    borderWidth: 1.4
+                    borderColor: mt.accentYellow
+
                     Text {
                         anchors.centerIn: parent
-                        text: "DOUBLE!"
-                        font.family: mt.fontFamily
-                        font.pixelSize: 10
+                        text: "DOUBLE"
+                        font.family: mt.monoFontFamily
+                        font.pixelSize: 9
                         font.bold: true
-                        color: "#c0392b"
+                        font.letterSpacing: 0.6
+                        color: mt.accentYellow
                     }
                 }
             }
-        }
-
-        // ===== what holds it up =====
-        Item { // push-pin
-            visible: !root.taped
-            x: Math.round(sheet.width / 2) - 10
-            y: -9
-            width: 20; height: 20
-            z: 5
-            Rectangle { x: 3; y: 4; width: 18; height: 18; radius: 9; color: "#55000000" }
-            Rectangle {
-                width: 18; height: 18; radius: 9
-                color: root.pinColors[root.slot % 5]
-                border.width: 1.5
-                border.color: Qt.darker(root.pinColors[root.slot % 5], 1.55)
-            }
-            Rectangle { x: 4; y: 3; width: 6; height: 5; radius: 3; color: "#99ffffff" }
-        }
-
-        WashiTape {
-            visible: root.taped
-            x: Math.round(sheet.width / 2) - width / 2
-            y: -13
-            width: 76; height: 24
-            z: 5
-            rotation: root.tilts[(root.slot + 2) % 5] * 1.6
-            color: root.pinColors[(root.slot + 1) % 5]
         }
     }
 }

@@ -3,14 +3,11 @@ import Quickshell
 import qs.modules.common
 import qs.modules.common.widgets
 
-// The sort control in the wallpaper board's header: a pill with a sort
-// icon, the current order's short name ("Newest", "A–Z", ...) and a
-// chevron that flips while the menu (GallerySortCard) is open. It only
-// says "clicked"; the gallery owns the menu.
+// The sort control in the wallpaper board's toolbar: a chamfered dark HUD CyberBox
+// with sort icon, current order's short name, and expand chevron.
 Item {
     id: root
 
-    // This monitor's theme: Theme.of() gives the shell's own unless the monitor has one.
     readonly property var mt: Theme.of(QsWindow.window)
 
     property string label: ""
@@ -18,90 +15,85 @@ Item {
 
     signal clicked()
 
-    // 152 at least (the folder's orders all fit in that), wider when the label needs it
-    // (Wallhaven's "Top \u00b7 6 months"): the label is never cut.
-    width: Math.max(152, Math.ceil(labelMetrics.advanceWidth) + 44 + 36 + 4)
+    width: Math.max(152, Math.ceil(labelMetrics.advanceWidth) + 44 + 36 + 8)
     height: 40
 
     TextMetrics {
         id: labelMetrics
-        text: root.label
-        font.family: mt.fontFamily
-        font.styleName: mt.fontStyleBold
-        font.weight: Font.ExtraBold
-        font.pixelSize: 14
+        text: root.label.toUpperCase()
+        font.family: mt.monoFontFamily
+        font.weight: Font.Bold
+        font.pixelSize: 12
+        font.letterSpacing: 0.8
     }
 
     readonly property bool hot: area.containsMouse
-    readonly property real press: area.pressed ? 2 : 0
+    readonly property real press: area.pressed ? 1 : 0
 
-    // hard shadow
-    Rectangle {
+    CyberBox {
         x: mt.shadowOffset - 1 - root.press
         y: mt.shadowOffset - 1 - root.press
         width: root.width
         height: root.height
-        radius: height / 2
-        color: mt.lineShadow
-        antialiasing: true
+        cutTR: 8
+        cutBL: 7
+        fillColor: Qt.rgba(0.02, 0.02, 0.05, mt.dark ? 0.72 : 0.30)
+        borderWidth: 1.2
+        borderColor: Qt.rgba(mt.line.r, mt.line.g, mt.line.b, 0.45)
     }
 
-    Rectangle {
+    CyberBox {
         x: root.press
         y: root.press
         width: root.width
         height: root.height
-        radius: height / 2
-        color: root.hot && !root.active ? mt.colHoverTint : "#ffffff"
-        border.width: mt.borderWidth
-        border.color: mt.line
-        antialiasing: true
+        cutTR: 8
+        cutBL: 7
+        fillColor: root.active
+            ? Qt.tint(Qt.alpha(mt.hudSurface, 0.95),
+                      Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.28))
+            : (root.hot
+                ? Qt.tint(Qt.alpha(mt.hudSurface, 0.92),
+                          Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.14))
+                : Qt.alpha(mt.hudSurface, 0.90))
+        borderWidth: (root.active || root.hot) ? 1.8 : 1.4
+        borderColor: (root.active || root.hot) ? mt.accentCyan : mt.hudBorder
 
-        Behavior on color { ColorAnimation { duration: 100 } }
-
-        // "open" fill
         Rectangle {
-            anchors.fill: parent
-            anchors.margins: 3
-            radius: height / 2
-            visible: root.active
-            antialiasing: true
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: mt.accentCyan }
-                GradientStop { position: 1.0; color: mt.accentMint }
-            }
+            x: 0
+            y: 0
+            width: 12
+            height: 2
+            color: root.active ? mt.accentYellow : mt.accentCyan
+            opacity: (root.active || root.hot) ? 1.0 : 0.5
         }
 
         MaterialIcon {
-            x: 13
+            x: 12
             anchors.verticalCenter: parent.verticalCenter
             name: "sort"
-            size: 22
+            size: 20
             weight: 550
-            color: mt.colBorder
+            color: mt.accentCyan
         }
 
         Text {
-            x: 44
+            x: 40
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - 44 - 36
+            width: parent.width - 40 - 34
             elide: Text.ElideRight
-            text: root.label
-            color: mt.colBorder
-            font.family: mt.fontFamily
-            font.styleName: mt.fontStyleBold
-            font.weight: Font.ExtraBold
-            font.pixelSize: 14
+            text: root.label.toUpperCase()
+            color: root.active ? mt.accentCyan : "#eef6ff"
+            font: labelMetrics.font
         }
 
         MaterialIcon {
             x: parent.width - width - 10
             anchors.verticalCenter: parent.verticalCenter
             name: "expand_more"
-            size: 22
+            size: 20
             weight: 600
-            color: mt.colBorder
+            color: root.active ? mt.accentCyan : "#c8d6e8"
             rotation: root.active ? 180 : 0
             Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
         }

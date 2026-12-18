@@ -56,6 +56,7 @@ Scope {
     property var quickPanel: null
     readonly property bool shown: root.open || root.closing
     property var targetScreen: Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
+    readonly property var mt: Theme.of(root.targetScreen)
 
     // ===== data =====
     property var notes: []          // CB.build() output
@@ -329,8 +330,10 @@ Scope {
 
                         SearchPill {
                             id: search
+                            edgy: true
                             anchors.verticalCenter: parent.verticalCenter
                             width: 300
+                            height: 40
                             placeholder: "Search keybinds"
                             onLeave: flick.forceActiveFocus()
                         }
@@ -351,60 +354,50 @@ Scope {
                                         : (root.modFilter & chip.modelData[1]) !== 0
                                     visible: !chip.isAll || root.showAll || root.hiddenCount > 0
                                     readonly property bool hot: chipArea.containsMouse
-                                    readonly property real press: chipArea.pressed ? 2 : 0
+                                    readonly property real press: chipArea.pressed ? 1 : 0
 
-                                    width: Math.max(58, chipText.implicitWidth + 30)
-                                    height: 32
+                                    width: Math.max(60, chipText.implicitWidth + 28)
+                                    height: 34
 
-                                    // hard shadow
-                                    Rectangle {
-                                        x: Theme.shadowOffset - 1 - chip.press
-                                        y: Theme.shadowOffset - 1 - chip.press
-                                        width: chip.width
-                                        height: chip.height
-                                        radius: height / 2
-                                        color: Theme.lineShadow
-                                        antialiasing: true
-                                    }
-
-                                    Rectangle {
+                                    CyberBox {
                                         x: chip.press
                                         y: chip.press
                                         width: chip.width
                                         height: chip.height
-                                        radius: height / 2
-                                        color: chip.hot && !chip.on ? Theme.colHoverTint : "#ffffff"
-                                        border.width: Theme.borderWidth
-                                        border.color: Theme.line
-                                        antialiasing: true
+                                        cutTR: 7
+                                        cutBL: 6
+                                        fillColor: chip.on
+                                            ? Qt.tint(Qt.alpha(root.mt.hudSurface, 0.92),
+                                                      Qt.rgba(root.mt.accentCyan.r, root.mt.accentCyan.g, root.mt.accentCyan.b, 0.28))
+                                            : (chip.hot
+                                                ? Qt.tint(Qt.alpha(root.mt.hudSurface, 0.90),
+                                                          Qt.rgba(root.mt.accentCyan.r, root.mt.accentCyan.g, root.mt.accentCyan.b, 0.12))
+                                                : Qt.alpha(root.mt.hudSurface, 0.86))
+                                        borderWidth: (chip.on || chip.hot) ? 1.8 : 1.3
+                                        borderColor: chip.on
+                                            ? root.mt.accentCyan
+                                            : (chip.hot ? Qt.alpha(root.mt.accentCyan, 0.72) : root.mt.hudBorder)
 
-                                        Behavior on color { ColorAnimation { duration: 100 } }
-
-                                        // "on" fill - same cyan-to-mint as the sort chip
                                         Rectangle {
-                                            anchors.fill: parent
-                                            anchors.margins: 3
-                                            radius: height / 2
                                             visible: chip.on
-                                            antialiasing: true
-                                            gradient: Gradient {
-                                                orientation: Gradient.Horizontal
-                                                GradientStop { position: 0.0; color: Theme.accentCyan }
-                                                GradientStop { position: 1.0; color: Theme.accentMint }
-                                            }
+                                            x: 0
+                                            y: 0
+                                            width: 10
+                                            height: 2
+                                            color: root.mt.accentYellow
                                         }
 
                                         Text {
                                             id: chipText
                                             anchors.centerIn: parent
-                                            text: chip.isAll
-                                                ? (root.showAll ? "Essentials only" : "+" + root.hiddenCount + " more")
-                                                : chip.modelData[0]
-                                            color: Theme.colBorder
-                                            font.family: Theme.fontFamily
-                                            font.styleName: Theme.fontStyleBold
-                                            font.weight: Font.ExtraBold
-                                            font.pixelSize: 14
+                                            text: (chip.isAll
+                                                ? (root.showAll ? "ESSENTIALS" : "+" + root.hiddenCount + " MORE")
+                                                : chip.modelData[0]).toUpperCase()
+                                            color: chip.on ? root.mt.accentCyan : "#eef6ff"
+                                            font.family: root.mt.monoFontFamily
+                                            font.weight: Font.Bold
+                                            font.pixelSize: 12
+                                            font.letterSpacing: 0.8
                                         }
                                     }
 
@@ -424,25 +417,26 @@ Scope {
                             }
                         }
 
-                        // "12 of 48 binds" on a little name tag
-                        Rectangle {
+                        // "12 // 48 BINDS" HUD telemetry badge
+                        CyberBox {
                             anchors.verticalCenter: parent.verticalCenter
-                            width: countText.implicitWidth + 26
-                            height: 28
-                            radius: 4
-                            rotation: -2
-                            color: ScrapbookTheme.labelPaper
-                            border.width: 1.5
-                            border.color: "#664a4536"
+                            width: countText.implicitWidth + 24
+                            height: 30
+                            cutTR: 6
+                            cutBL: 6
+                            fillColor: Qt.alpha(root.mt.hudSurface, 0.88)
+                            borderWidth: 1.4
+                            borderColor: root.mt.accentFrame
 
                             Text {
                                 id: countText
                                 anchors.centerIn: parent
-                                text: root.hitRows + " of " + root.totalRows + " binds"
-                                color: ScrapbookTheme.ink
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 12
+                                text: root.hitRows + " \u002f\u002f " + root.totalRows + " BINDS"
+                                color: root.mt.accentCyan
+                                font.family: root.mt.monoFontFamily
+                                font.pixelSize: 11
                                 font.bold: true
+                                font.letterSpacing: 1.0
                             }
                         }
                     }
@@ -581,11 +575,11 @@ Scope {
                             visible: maxScroll > 1
                             x: board.width - root.frameInset - 14
                             y: root.frameInset + 6 + (maxScroll > 0 ? (flick.contentY / maxScroll) * (trackH - thumbH) : 0)
-                            width: 6
+                            width: 5
                             height: thumbH
-                            radius: 3
-                            color: ScrapbookTheme.frameShade
-                            opacity: barArea.pressed ? 0.9 : 0.55
+                            radius: 0
+                            color: root.mt.accentCyan
+                            opacity: barArea.pressed ? 0.95 : 0.62
                         }
 
                         // a wider strip over the scrollbar (inside the board's side
@@ -612,16 +606,16 @@ Scope {
                         }
 
                         // nothing to show: still loading, no binds, or no match
-                        Rectangle {
+                        CyberBox {
                             visible: root.hitRows === 0
                             anchors.centerIn: parent
-                            width: emptyText.implicitWidth + 48
-                            height: emptyText.implicitHeight + 32
-                            radius: 6
-                            rotation: -1.5
-                            color: ScrapbookTheme.tag
-                            border.width: 1.5
-                            border.color: "#664a4536"
+                            width: emptyText.implicitWidth + 52
+                            height: emptyText.implicitHeight + 34
+                            cutTR: 10
+                            cutBL: 8
+                            fillColor: Qt.alpha(root.mt.hudSurface, 0.92)
+                            borderWidth: 1.8
+                            borderColor: root.mt.accentFrame
 
                             Text {
                                 id: emptyText
@@ -631,12 +625,12 @@ Scope {
                                     : root.totalRows === 0 ? (root.shellOnly
                                         ? "No shell keybinds found.\nBind something to `qs -c sekaipop ipc call ...`"
                                         : root.hiddenCount > 0
-                                            ? "Only minor keybinds found.\nTap \"+" + root.hiddenCount + " more\" above."
+                                            ? "Only minor keybinds found.\nTap \"+" + root.hiddenCount + " MORE\" above."
                                             : "No keybinds found.\nAdd some to your Hyprland config.")
                                     : "Nothing matches that."
-                                color: ScrapbookTheme.ink
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 16
+                                color: "#eef6ff"
+                                font.family: root.mt.monoFontFamily
+                                font.pixelSize: 15
                                 font.bold: true
                             }
                         }

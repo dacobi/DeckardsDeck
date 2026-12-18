@@ -41,32 +41,28 @@ Item {
     SekaiKey {
         id: key
 
+        edgy: true
         capW: root.capW
         capH: root.capH
-        radius: 26
+        radius: 14
         lit: root.done || (area.containsMouse && root.available)
         hovered: area.containsMouse
         pressed: area.pressed
-        ringExtra: 6
+        ringExtra: 4
 
-        readonly property color ink: Qt.tint(mt.pInk, Qt.rgba(mt.colBorder.r, mt.colBorder.g, mt.colBorder.b, litP))
+        readonly property color ink: (root.done || key.litP > 0.4) ? mt.accentCyan : "#eef6ff"
 
         // the download, filling the key from the left
-        ClippingRectangle {
+        Item {
             visible: root.progress >= 0
             anchors.fill: parent
-            anchors.margins: 6
-            radius: 20
-            color: "transparent"
+            anchors.margins: 4
+            clip: true
 
             Rectangle {
                 width: parent.width * Math.max(0, Math.min(1, root.progress))
                 height: parent.height
-                gradient: Gradient {
-                    orientation: Gradient.Horizontal
-                    GradientStop { position: 0.0; color: mt.accentCyan }
-                    GradientStop { position: 1.0; color: mt.accentMint }
-                }
+                color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.30)
                 Behavior on width { NumberAnimation { duration: 250 } }
             }
         }

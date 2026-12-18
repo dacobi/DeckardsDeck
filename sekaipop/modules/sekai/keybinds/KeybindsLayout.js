@@ -87,6 +87,27 @@ function colorOf(group) {
     return COLORS[group] !== undefined ? COLORS[group] : OTHER
 }
 
+// Theme-synced cyberpunk accent color for each keybind category, pulling from
+// the active monitor theme so the keyboard always harmonizes with the selected
+// palette or Matugen wallpaper scheme.
+function themeColorOf(group, mt) {
+    if (!mt)
+        return colorOf(group)
+    var attrs = mt.attributeColors || []
+    switch (group) {
+    case "Shell":      return mt.accentCyan
+    case "Utilities":  return mt.accentYellow
+    case "Media":      return attrs.length > 2 ? attrs[2] : mt.accentCyan
+    case "Session":    return mt.accentFrame
+    case "Custom":     return mt.accentGreen
+    case "Windows":    return attrs.length > 0 ? attrs[0] : mt.accentCyan
+    case "Workspaces": return attrs.length > 1 ? attrs[1] : mt.accentYellow
+    case "Apps":       return attrs.length > 3 ? attrs[3] : mt.accentGreen
+    case "Screen":     return attrs.length > 4 ? attrs[4] : mt.accentFrame
+    default:           return mt.hudBorder
+    }
+}
+
 // "Windows (more): Close window" -> "Windows"; no group -> "".
 function groupOf(description) {
     var m = /^\s*([A-Za-z]+)(?:\s*\(more\))?\s*:/.exec(String(description || ""))

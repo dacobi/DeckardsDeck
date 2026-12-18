@@ -41,6 +41,7 @@ Scope {
 
     // This monitor's theme: Theme.of() gives the shell's own unless the monitor has one.
     readonly property var mt: Theme.of(root.targetScreen)
+    readonly property url hudDotTile: Directories.asset("images/hud-dot-tile.png")
 
     // ===== state =====
     property string view: "board"           // board | list
@@ -590,26 +591,42 @@ Scope {
                     }
 
                     // ===== header: title, view switch, close =====
-                    Pill {
+                    CyberBox {
                         id: titlePlate
                         x: 0
                         y: 0
-                        width: titleText.implicitWidth + 64
-                        height: 52 + root.mt.shadowOffset
-                        cornerRadius: 24
-                        ringWidth: 5
-                        fillColor: root.mt.accentCyan
+                        width: titleText.implicitWidth + 56
+                        height: 50
+                        cutTR: 12
+                        cutBL: 10
+                        fillColor: Qt.alpha(root.mt.hudSurface, 0.94)
+                        borderWidth: 2
+                        borderColor: root.mt.accentCyan
+
+                        Rectangle {
+                            x: 0
+                            y: 0
+                            width: 24
+                            height: 3
+                            color: root.mt.accentCyan
+                        }
+                        Rectangle {
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            width: 18
+                            height: 2
+                            color: root.mt.accentYellow
+                        }
 
                         Text {
                             id: titleText
                             anchors.centerIn: parent
-                            anchors.verticalCenterOffset: -root.mt.shadowOffset / 2 + 1
                             text: "KEYBINDS"
-                            color: root.mt.colBorder
-                            font.family: root.mt.fontFamily
-                            font.pixelSize: 28
+                            color: root.mt.accentCyan
+                            font.family: root.mt.monoFontFamily
+                            font.pixelSize: 22
                             font.weight: Font.Black
-                            font.letterSpacing: 1
+                            font.letterSpacing: 2.0
                         }
                     }
 
@@ -617,18 +634,19 @@ Scope {
                         anchors.left: titlePlate.right
                         anchors.leftMargin: 22
                         anchors.verticalCenter: titlePlate.verticalCenter
-                        text: root.capturing ? "Recording: every shortcut is paused until you are done."
-                              : "Hold a layer, tap a key. Plain keys are free."
-                        color: root.mt.pInk
-                        font.family: root.mt.fontFamily
-                        font.pixelSize: 17
+                        text: root.capturing ? "RECORDING // EVERY SHORTCUT IS PAUSED UNTIL DONE"
+                              : "HOLD A LAYER, TAP A KEY // PLAIN KEYS ARE FREE"
+                        color: root.capturing ? root.mt.accentYellow : "#d8e6f6"
+                        font.family: root.mt.monoFontFamily
+                        font.pixelSize: 13
                         font.weight: Font.Bold
+                        font.letterSpacing: 0.8
                     }
 
                     KeyRoundButton {
                         id: closeBtn
                         anchors.right: parent.right
-                        y: 4
+                        y: 2
                         icon: "close"
                         tip: "Close"
                         onClicked: root.close()
@@ -652,7 +670,7 @@ Scope {
                         anchors.rightMargin: 14
                         anchors.verticalCenter: closeBtn.verticalCenter
                         label: "+ Custom action"
-                        fill: root.customEditorOpen ? root.mt.accentMint : root.mt.accentCyan
+                        fill: root.customEditorOpen ? root.mt.accentYellow : root.mt.accentCyan
                         onClicked: root.openNewCustom()
                     }
 
@@ -660,13 +678,14 @@ Scope {
                     Pill {
                         id: slab
                         x: 0
-                        y: 78
+                        y: 74
                         width: frame.width
-                        height: 664
-                        cornerRadius: 56
-                        ringWidth: 10
-                        shadowDy: 12
-                        fillColor: root.mt.pSurface
+                        height: 668
+                        cornerRadius: 20
+                        ringWidth: 6
+                        shadowDy: 10
+                        fillColor: root.mt.hudSurface
+                        borderColor: root.mt.accentFrame
 
                         Item {
                             id: inner
@@ -695,11 +714,11 @@ Scope {
                                                 width: 83
                                                 keyHeight: 31
                                                 ringWidth: 5
-                                                label: modelData[0]
-                                                labelSize: 14
+                                                label: modelData[0].toUpperCase()
+                                                labelSize: 12
                                                 active: (root.layer & modelData[1]) !== 0
-                                                fill: active ? root.mt.accentCyan : root.mt.pSurface
-                                                ink: active ? root.mt.colBorder : root.mt.pInk
+                                                fill: root.mt.hudSurface
+                                                ink: "#d8e6f6"
                                                 onClicked: root.toggleMod(modelData[1])
                                             }
                                         }
@@ -707,16 +726,55 @@ Scope {
                                 }
                             }
 
-                            // ----- the strip: search, the chosen action, recording, a question -----
-                            Rectangle {
+                            // ----- the strip: cyberpunk smoked-glass search / action / capture / conflict bar -----
+                            CyberBox {
                                 id: strip
                                 x: modBlock.width + 16
                                 width: parent.width - x
-                                height: 74
-                                radius: 34
-                                color: Qt.darker(root.mt.colBorder, 1.5)
-                                border.width: 4
-                                border.color: root.mt.colBorder
+                                height: 72
+                                cutTR: 12
+                                cutBL: 10
+                                fillColor: root.conflicting
+                                    ? Qt.tint(Qt.alpha(root.mt.hudSurface, 0.94),
+                                              Qt.rgba(root.mt.accentYellow.r, root.mt.accentYellow.g, root.mt.accentYellow.b, 0.14))
+                                    : (root.capturing
+                                        ? Qt.tint(Qt.alpha(root.mt.hudSurface, 0.94),
+                                                  Qt.rgba(root.mt.accentCyan.r, root.mt.accentCyan.g, root.mt.accentCyan.b, 0.16))
+                                        : Qt.alpha(root.mt.hudSurface, 0.90))
+                                borderWidth: 2
+                                borderColor: root.conflicting
+                                    ? root.mt.accentYellow
+                                    : ((root.capturing || searchField.activeFocus || root.selectedId !== "")
+                                        ? root.mt.accentCyan : root.mt.hudBorder)
+
+                                // Subtle micro-dot smoked-glass texture (matches Cyberdeck App Search).
+                                Image {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 6
+                                    anchors.rightMargin: 12
+                                    anchors.topMargin: 6
+                                    anchors.bottomMargin: 8
+                                    source: root.hudDotTile
+                                    fillMode: Image.Tile
+                                    mipmap: true
+                                    opacity: 0.24
+                                }
+
+                                // Left status accent bar + top-right yellow micro-tick.
+                                Rectangle {
+                                    x: 0
+                                    y: 6
+                                    width: 4
+                                    height: parent.height - 14
+                                    color: root.conflicting ? root.mt.accentYellow : root.mt.accentCyan
+                                }
+                                Rectangle {
+                                    x: parent.width - 30
+                                    y: 0
+                                    width: 16
+                                    height: 2
+                                    color: root.mt.accentYellow
+                                }
 
                                 // idle: search
                                 Item {
@@ -724,23 +782,23 @@ Scope {
                                     visible: root.selectedId === ""
 
                                     MaterialIcon {
-                                        x: 22
+                                        x: 20
                                         anchors.verticalCenter: parent.verticalCenter
                                         name: "search"
                                         size: 26
-                                        color: root.mt.accentMint
+                                        color: root.mt.accentCyan
                                     }
 
                                     TextInput {
                                         id: searchField
-                                        x: 62
-                                        width: parent.width - 62 - 24
+                                        x: 58
+                                        width: parent.width - 58 - 24
                                         anchors.verticalCenter: parent.verticalCenter
-                                        color: "#ffffff"
-                                        selectionColor: root.mt.accentMint
-                                        selectedTextColor: root.mt.colBorder
+                                        color: "#eef6ff"
+                                        selectionColor: root.mt.accentCyan
+                                        selectedTextColor: "#060a12"
                                         font.family: root.mt.fontFamily
-                                        font.pixelSize: 22
+                                        font.pixelSize: 20
                                         font.weight: Font.Bold
                                         clip: true
                                         onTextEdited: root.query = text
@@ -754,9 +812,16 @@ Scope {
                                             anchors.verticalCenter: parent.verticalCenter
                                             width: parent.width
                                             elide: Text.ElideRight
-                                            text: root.infoText !== "" ? root.infoText : "Search actions, or a key like \u201csuper v\u201d"
-                                            color: root.infoText !== "" ? root.mt.accentMint : "#b9b8d8"
-                                            font: searchField.font
+                                            text: root.infoText !== ""
+                                                ? root.infoText
+                                                : "SEARCH ACTIONS OR A KEY LIKE \"SUPER V\""
+                                            color: root.infoText !== ""
+                                                ? root.mt.accentYellow
+                                                : Qt.rgba(root.mt.accentCyan.r, root.mt.accentCyan.g, root.mt.accentCyan.b, 0.58)
+                                            font.family: root.infoText !== "" ? root.mt.fontFamily : root.mt.monoFontFamily
+                                            font.pixelSize: root.infoText !== "" ? 17 : 16
+                                            font.weight: Font.Bold
+                                            font.letterSpacing: root.infoText !== "" ? 0 : 1.1
                                         }
                                     }
                                 }
@@ -954,20 +1019,48 @@ Scope {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     y: 14
 
-                                    Rectangle {
+                                    CyberBox {
                                         y: root.mt.shadowOffset
                                         width: parent.width
                                         height: parent.height
-                                        radius: 30
-                                        color: root.mt.pLineShadow
+                                        cutTR: 14
+                                        cutBL: 12
+                                        fillColor: Qt.rgba(0.02, 0.02, 0.05, 0.72)
+                                        borderWidth: 1.2
+                                        borderColor: Qt.rgba(root.mt.line.r, root.mt.line.g, root.mt.line.b, 0.45)
                                     }
 
-                                    Rectangle {
+                                    CyberBox {
                                         anchors.fill: parent
-                                        radius: 30
-                                        color: root.mt.pSurface
-                                        border.width: 4
-                                        border.color: root.mt.pLine
+                                        cutTR: 14
+                                        cutBL: 12
+                                        fillColor: Qt.alpha(root.mt.hudSurface, 0.95)
+                                        borderWidth: 2
+                                        borderColor: root.mt.accentFrame
+
+                                        CyberStripe {
+                                            anchors.fill: parent
+                                            anchors.margins: 10
+                                            mode: "grid"
+                                            gridStep: 32
+                                            crossSize: 2.5
+                                            color: Qt.rgba(root.mt.accentCyan.r, root.mt.accentCyan.g, root.mt.accentCyan.b, 0.08)
+                                        }
+
+                                        Rectangle {
+                                            x: 0
+                                            y: 0
+                                            width: 24
+                                            height: 3
+                                            color: root.mt.accentCyan
+                                        }
+                                        Rectangle {
+                                            anchors.right: parent.right
+                                            anchors.bottom: parent.bottom
+                                            width: 26
+                                            height: 3
+                                            color: root.mt.accentYellow
+                                        }
 
                                         Column {
                                             anchors.fill: parent
@@ -980,11 +1073,11 @@ Scope {
 
                                                 Text {
                                                     text: root.customEditId === "" ? "NEW CUSTOM SHELL ACTION" : "EDIT CUSTOM SHELL ACTION"
-                                                    color: root.mt.pInk
-                                                    font.family: root.mt.fontFamily
-                                                    font.pixelSize: 22
+                                                    color: root.mt.accentCyan
+                                                    font.family: root.mt.monoFontFamily
+                                                    font.pixelSize: 19
                                                     font.weight: Font.Black
-                                                    font.letterSpacing: 0.8
+                                                    font.letterSpacing: 1.4
                                                 }
                                             }
 
@@ -994,20 +1087,21 @@ Scope {
 
                                                 Text {
                                                     text: "ACTION NAME"
-                                                    color: root.mt.pInkSub
-                                                    font.family: root.mt.fontFamily
-                                                    font.pixelSize: 12
-                                                    font.weight: Font.Black
-                                                    font.letterSpacing: 1.2
+                                                    color: Qt.rgba(root.mt.accentCyan.r, root.mt.accentCyan.g, root.mt.accentCyan.b, 0.78)
+                                                    font.family: root.mt.monoFontFamily
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.Bold
+                                                    font.letterSpacing: 1.4
                                                 }
 
-                                                Rectangle {
+                                                CyberBox {
                                                     width: parent.width
                                                     height: 48
-                                                    radius: 16
-                                                    color: Qt.darker(root.mt.colBorder, 1.5)
-                                                    border.width: customNameField.activeFocus ? 3 : 2
-                                                    border.color: customNameField.activeFocus ? root.mt.accentCyan : root.mt.colBorder
+                                                    cutTR: 8
+                                                    cutBL: 7
+                                                    fillColor: Qt.darker(root.mt.hudSurface, 1.22)
+                                                    borderWidth: customNameField.activeFocus ? 2.0 : 1.4
+                                                    borderColor: customNameField.activeFocus ? root.mt.accentCyan : root.mt.hudBorder
 
                                                     TextInput {
                                                         id: customNameField
@@ -1016,11 +1110,11 @@ Scope {
                                                         anchors.rightMargin: 16
                                                         verticalAlignment: TextInput.AlignVCenter
                                                         text: root.customName
-                                                        color: "#ffffff"
-                                                        selectionColor: root.mt.accentMint
-                                                        selectedTextColor: root.mt.colBorder
+                                                        color: "#eef6ff"
+                                                        selectionColor: root.mt.accentCyan
+                                                        selectedTextColor: "#060a12"
                                                         font.family: root.mt.fontFamily
-                                                        font.pixelSize: 18
+                                                        font.pixelSize: 17
                                                         font.weight: Font.Bold
                                                         clip: true
                                                         onTextEdited: {
@@ -1041,7 +1135,7 @@ Scope {
                                                             visible: customNameField.text === ""
                                                             anchors.verticalCenter: parent.verticalCenter
                                                             text: "e.g. System Monitor, Toggle VPN, Mount NAS"
-                                                            color: "#b9b8d8"
+                                                            color: Qt.rgba(root.mt.accentCyan.r, root.mt.accentCyan.g, root.mt.accentCyan.b, 0.45)
                                                             font: customNameField.font
                                                         }
                                                     }
@@ -1054,20 +1148,21 @@ Scope {
 
                                                 Text {
                                                     text: "SHELL COMMAND"
-                                                    color: root.mt.pInkSub
-                                                    font.family: root.mt.fontFamily
-                                                    font.pixelSize: 12
-                                                    font.weight: Font.Black
-                                                    font.letterSpacing: 1.2
+                                                    color: Qt.rgba(root.mt.accentCyan.r, root.mt.accentCyan.g, root.mt.accentCyan.b, 0.78)
+                                                    font.family: root.mt.monoFontFamily
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.Bold
+                                                    font.letterSpacing: 1.4
                                                 }
 
-                                                Rectangle {
+                                                CyberBox {
                                                     width: parent.width
                                                     height: 48
-                                                    radius: 16
-                                                    color: Qt.darker(root.mt.colBorder, 1.5)
-                                                    border.width: customCmdField.activeFocus ? 3 : 2
-                                                    border.color: customCmdField.activeFocus ? root.mt.accentCyan : root.mt.colBorder
+                                                    cutTR: 8
+                                                    cutBL: 7
+                                                    fillColor: Qt.darker(root.mt.hudSurface, 1.22)
+                                                    borderWidth: customCmdField.activeFocus ? 2.0 : 1.4
+                                                    borderColor: customCmdField.activeFocus ? root.mt.accentCyan : root.mt.hudBorder
 
                                                     TextInput {
                                                         id: customCmdField
@@ -1076,11 +1171,11 @@ Scope {
                                                         anchors.rightMargin: 16
                                                         verticalAlignment: TextInput.AlignVCenter
                                                         text: root.customCmd
-                                                        color: "#ffffff"
-                                                        selectionColor: root.mt.accentMint
-                                                        selectedTextColor: root.mt.colBorder
-                                                        font.family: "monospace"
-                                                        font.pixelSize: 16
+                                                        color: "#eef6ff"
+                                                        selectionColor: root.mt.accentCyan
+                                                        selectedTextColor: "#060a12"
+                                                        font.family: root.mt.monoFontFamily
+                                                        font.pixelSize: 15
                                                         clip: true
                                                         onTextEdited: {
                                                             root.customCmd = text
@@ -1096,7 +1191,7 @@ Scope {
                                                             visible: customCmdField.text === ""
                                                             anchors.verticalCenter: parent.verticalCenter
                                                             text: "e.g. btop, ~/scripts/vpn.sh, qs -c sekaipop ipc call ..."
-                                                            color: "#b9b8d8"
+                                                            color: Qt.rgba(root.mt.accentCyan.r, root.mt.accentCyan.g, root.mt.accentCyan.b, 0.45)
                                                             font: customCmdField.font
                                                         }
                                                     }
@@ -1109,13 +1204,13 @@ Scope {
 
                                                 SlabButton {
                                                     label: root.customTerminal ? "Run in terminal: ON" : "Run in terminal: OFF"
-                                                    fill: root.customTerminal ? root.mt.accentCyan : root.mt.pSurface
+                                                    fill: root.customTerminal ? root.mt.accentCyan : root.mt.hudSurface
                                                     onClicked: root.customTerminal = !root.customTerminal
                                                 }
 
                                                 SlabButton {
                                                     label: root.customLocked ? "Works when locked: ON" : "Works when locked: OFF"
-                                                    fill: root.customLocked ? root.mt.accentCyan : root.mt.pSurface
+                                                    fill: root.customLocked ? root.mt.accentCyan : root.mt.hudSurface
                                                     onClicked: root.customLocked = !root.customLocked
                                                 }
                                             }
@@ -1128,9 +1223,9 @@ Scope {
                                                     : (root.customCmd.trim() !== ""
                                                         ? "Runs: " + KB.buildCustomCmd(root.customCmd, root.customTerminal, DefaultAppsService.effectiveTerminal)
                                                         : "Pipes, ~, scripts, and hyprctl dispatch commands are all supported.")
-                                                color: root.customError !== "" ? root.mt.accentPink : root.mt.pInkSub
-                                                font.family: root.customError !== "" ? root.mt.fontFamily : "monospace"
-                                                font.pixelSize: 13
+                                                color: root.customError !== "" ? root.mt.accentYellow : Qt.rgba(root.mt.accentCyan.r, root.mt.accentCyan.g, root.mt.accentCyan.b, 0.72)
+                                                font.family: root.mt.monoFontFamily
+                                                font.pixelSize: 12
                                                 font.weight: root.customError !== "" ? Font.Bold : Font.Normal
                                             }
 
@@ -1152,7 +1247,7 @@ Scope {
                                                     SlabButton {
                                                         visible: root.customEditId !== ""
                                                         label: root.confirmDeleteCustom ? "Delete? Click again" : "Delete"
-                                                        fill: root.confirmDeleteCustom ? root.mt.accentPink : root.mt.pSurface
+                                                        fill: root.confirmDeleteCustom ? root.mt.accentYellow : root.mt.hudSurface
                                                         onClicked: root.deleteCustomNow()
                                                     }
                                                 }
@@ -1220,19 +1315,22 @@ Scope {
                                         font.pixelSize: 17
                                         font.weight: Font.Bold
                                     }
-                                    Rectangle {
+                                    CyberBox {
                                         visible: !KeybindService.niri
                                         width: setupCode.implicitWidth + 36
                                         height: 40
-                                        radius: 20
-                                        color: root.mt.pSurfaceDivider
+                                        cutTR: 8
+                                        cutBL: 7
+                                        fillColor: Qt.darker(root.mt.hudSurface, 1.2)
+                                        borderWidth: 1.4
+                                        borderColor: root.mt.hudBorder
                                         Text {
                                             id: setupCode
                                             anchors.centerIn: parent
                                             text: setup.line
-                                            color: root.mt.pInk
-                                            font.family: "monospace"
-                                            font.pixelSize: 16
+                                            color: root.mt.accentCyan
+                                            font.family: root.mt.monoFontFamily
+                                            font.pixelSize: 15
                                         }
                                     }
                                     SlabButton {
@@ -1261,22 +1359,24 @@ Scope {
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 8
 
-                                Rectangle {
+                                CyberBox {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: 16
-                                    height: 16
-                                    radius: 8
-                                    color: KL.colorOf(modelData)
-                                    border.width: 3
-                                    border.color: root.mt.pLine
+                                    width: 14
+                                    height: 14
+                                    cutTR: 4
+                                    cutBL: 3
+                                    fillColor: KL.themeColorOf(modelData, root.mt)
+                                    borderWidth: 1.2
+                                    borderColor: Qt.lighter(KL.themeColorOf(modelData, root.mt), 1.25)
                                 }
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: modelData
-                                    color: root.mt.pInk
-                                    font.family: root.mt.fontFamily
-                                    font.pixelSize: 14
-                                    font.weight: Font.ExtraBold
+                                    text: modelData.toUpperCase()
+                                    color: "#d8e6f6"
+                                    font.family: root.mt.monoFontFamily
+                                    font.pixelSize: 12
+                                    font.weight: Font.Bold
+                                    font.letterSpacing: 0.6
                                 }
                             }
                         }
@@ -1288,7 +1388,7 @@ Scope {
                         visible: KeybindService.available && KeybindService.changedCount > 0
                         label: root.confirmReset ? "Reset all " + KeybindService.changedCount + "? Click again"
                                                  : "Reset all (" + KeybindService.changedCount + " changed)"
-                        fill: root.confirmReset ? root.mt.accentCyan : root.mt.pSurface
+                        fill: root.confirmReset ? root.mt.accentYellow : root.mt.hudSurface
                         onClicked: root.resetAllNow()
                     }
                 }

@@ -5,22 +5,15 @@ import qs.modules.common
 import qs.modules.common.widgets
 import "../../common/functions/WallhavenMath.js" as WH
 
-// The Filters card under the gallery's Filters key while it is on Wallhaven: categories
-// (any mix), shape, minimum size and one of Wallhaven's colours. Every pick applies at
-// once (WallhavenService.setFilter searches again) and is remembered; Reset filters puts
-// the defaults back. Pure display and signals; `filters` in is WallhavenService.filters.
-//
-// Every row is chips sized by their own words, and the card is as wide as its widest row,
-// so nothing in it is cut.
+// The Filters card under the gallery's Filters key while on Wallhaven:
+// smoked-glass CyberBox HUD card with quick tags, categories, shape, size, and colour swatches.
 Item {
     id: root
 
-    // This monitor's theme: Theme.of() gives the shell's own unless the monitor has one.
     readonly property var mt: Theme.of(QsWindow.window)
 
     property string query: ""
     property var filters: WH.DEFAULT_FILTERS
-    // "2560×1440": the monitor the picker is on (the "This screen" choice).
     property string screenLabel: ""
     property bool shown: false
 
@@ -46,33 +39,57 @@ Item {
     Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
     component Head: Text {
-
-        // This monitor's theme: Theme.of() gives the shell's own unless the monitor has one.
         readonly property var mt: Theme.of(QsWindow.window)
-        color: ScrapbookTheme.inkSoft
-        font.family: mt.fontFamily
-        font.styleName: mt.fontStyleBold
-        font.weight: Font.ExtraBold
-        font.pixelSize: 11
-        font.letterSpacing: 1.2
+        color: mt.accentCyan
+        font.family: mt.monoFontFamily
+        font.weight: Font.Bold
+        font.pixelSize: 10
+        font.letterSpacing: 1.4
     }
 
-    Rectangle {
+    CyberBox {
         x: mt.shadowOffset
         y: mt.shadowOffset
         width: parent.width
         height: parent.height
-        radius: mt.radiusOuter
-        color: mt.lineShadow
+        cutTR: 14
+        cutBL: 12
+        fillColor: Qt.rgba(0.02, 0.02, 0.05, 0.74)
+        borderWidth: 1.2
+        borderColor: Qt.rgba(mt.line.r, mt.line.g, mt.line.b, 0.45)
     }
 
-    Rectangle {
+    CyberBox {
         anchors.fill: parent
-        radius: mt.radiusOuter
-        color: "#ffffff"
-        border.width: mt.borderWidth
-        border.color: mt.line
-        antialiasing: true
+        cutTR: 14
+        cutBL: 12
+        fillColor: Qt.alpha(mt.hudSurface, 0.96)
+        borderWidth: 1.8
+        borderColor: mt.accentFrame
+
+        CyberStripe {
+            anchors.fill: parent
+            anchors.margins: 10
+            mode: "grid"
+            gridStep: 28
+            crossSize: 2.5
+            color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.08)
+        }
+
+        Rectangle {
+            x: 0
+            y: 0
+            width: 22
+            height: 3
+            color: mt.accentCyan
+        }
+        Rectangle {
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            width: 24
+            height: 2
+            color: mt.accentYellow
+        }
 
         MouseArea { anchors.fill: parent }
 
@@ -111,7 +128,6 @@ Item {
                         on: list.indexOf(modelData) >= 0
                         onClicked: {
                             const next = on ? list.filter(c => c !== modelData) : list.concat([modelData])
-                            // Never none at all: that would mean everything anyway.
                             if (next.length > 0)
                                 root.categoriesPicked(next)
                         }
@@ -174,11 +190,10 @@ Item {
                             readonly property bool on: root.filters.colour === modelData
                             width: root.swatch
                             height: root.swatch
-                            radius: 5
+                            radius: 0
                             color: modelData
-                            border.width: sw.on ? 3 : 2
-                            border.color: sw.on ? mt.colBorder : mt.line
-                            antialiasing: true
+                            border.width: sw.on ? 2.5 : 1.2
+                            border.color: sw.on ? mt.accentCyan : Qt.alpha(mt.hudBorder, 0.72)
 
                             MaterialIcon {
                                 visible: sw.on
@@ -208,11 +223,12 @@ Item {
                 Text {
                     id: applies
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "Applies as you pick"
-                    color: ScrapbookTheme.inkSoft
-                    font.family: mt.fontFamily
-                    font.pixelSize: 12
-                    font.weight: Font.DemiBold
+                    text: "APPLIES IN REALTIME"
+                    color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.62)
+                    font.family: mt.monoFontFamily
+                    font.pixelSize: 10
+                    font.weight: Font.Bold
+                    font.letterSpacing: 0.9
                 }
 
                 WallhavenChip {

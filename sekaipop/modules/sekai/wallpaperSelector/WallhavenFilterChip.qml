@@ -4,14 +4,11 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 
-// The Filters key in the gallery's toolbar while it is on Wallhaven: the same pill as the
-// Sort chip (SortChip.qml), with how many filters are changed from the defaults in a round
-// badge (lit when there are any). Lit itself while the Filters card is open. Its width comes
-// from its words, so nothing is cut. Only says "clicked"; the gallery owns the card.
+// The Filters key in the gallery's toolbar while on Wallhaven: chamfered dark HUD
+// CyberBox with active filter count badge.
 Item {
     id: root
 
-    // This monitor's theme: Theme.of() gives the shell's own unless the monitor has one.
     readonly property var mt: Theme.of(QsWindow.window)
 
     property int count: 0
@@ -20,88 +17,82 @@ Item {
     signal clicked()
 
     readonly property bool hot: area.containsMouse
-    readonly property real press: area.pressed ? 2 : 0
+    readonly property real press: area.pressed ? 1 : 0
 
-    width: 13 + 22 + 8 + Math.ceil(label.implicitWidth) + 8 + 24 + 10
+    width: 12 + 20 + 8 + Math.ceil(label.implicitWidth) + 8 + 24 + 12
     height: 40
 
-    // hard shadow
-    Rectangle {
+    CyberBox {
         x: mt.shadowOffset - 1 - root.press
         y: mt.shadowOffset - 1 - root.press
         width: root.width
         height: root.height
-        radius: height / 2
-        color: mt.lineShadow
-        antialiasing: true
+        cutTR: 8
+        cutBL: 7
+        fillColor: Qt.rgba(0.02, 0.02, 0.05, mt.dark ? 0.72 : 0.30)
+        borderWidth: 1.2
+        borderColor: Qt.rgba(mt.line.r, mt.line.g, mt.line.b, 0.45)
     }
 
-    Rectangle {
+    CyberBox {
         x: root.press
         y: root.press
         width: root.width
         height: root.height
-        radius: height / 2
-        color: root.hot && !root.active ? mt.colHoverTint : "#ffffff"
-        border.width: mt.borderWidth
-        border.color: mt.line
-        antialiasing: true
-
-        Behavior on color { ColorAnimation { duration: 100 } }
-
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: 3
-            radius: height / 2
-            visible: root.active
-            antialiasing: true
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: mt.accentCyan }
-                GradientStop { position: 1.0; color: mt.accentMint }
-            }
-        }
+        cutTR: 8
+        cutBL: 7
+        fillColor: root.active
+            ? Qt.tint(Qt.alpha(mt.hudSurface, 0.95),
+                      Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.28))
+            : (root.hot
+                ? Qt.tint(Qt.alpha(mt.hudSurface, 0.92),
+                          Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.14))
+                : Qt.alpha(mt.hudSurface, 0.90))
+        borderWidth: (root.active || root.hot || root.count > 0) ? 1.8 : 1.4
+        borderColor: (root.active || root.hot) ? mt.accentCyan : (root.count > 0 ? mt.accentYellow : mt.hudBorder)
 
         MaterialIcon {
-            x: 13
+            x: 12
             anchors.verticalCenter: parent.verticalCenter
             name: "tune"
-            size: 22
+            size: 20
             weight: 550
-            color: mt.colBorder
+            color: mt.accentCyan
         }
 
         Text {
             id: label
-            x: 13 + 22 + 8
+            x: 12 + 20 + 8
             anchors.verticalCenter: parent.verticalCenter
-            text: "Filters"
-            color: mt.colBorder
-            font.family: mt.fontFamily
-            font.styleName: mt.fontStyleBold
-            font.weight: Font.ExtraBold
-            font.pixelSize: 14
+            text: "FILTERS"
+            color: root.active ? mt.accentCyan : "#eef6ff"
+            font.family: mt.monoFontFamily
+            font.weight: Font.Bold
+            font.pixelSize: 12
+            font.letterSpacing: 0.8
         }
 
-        // how many are changed
-        Rectangle {
+        // Active filter count tag (chamfered)
+        CyberBox {
             x: label.x + label.implicitWidth + 8
             anchors.verticalCenter: parent.verticalCenter
-            width: 24
-            height: 24
-            radius: 12
-            color: root.count > 0 ? mt.accentMint : mt.pSurfaceHover
-            border.width: 2
-            border.color: mt.colBorder
+            width: 22
+            height: 22
+            cutTR: 4
+            cutBL: 4
+            fillColor: root.count > 0
+                ? Qt.rgba(mt.accentYellow.r, mt.accentYellow.g, mt.accentYellow.b, 0.22)
+                : Qt.darker(mt.hudSurface, 1.2)
+            borderWidth: 1.3
+            borderColor: root.count > 0 ? mt.accentYellow : mt.hudBorder
 
             Text {
                 anchors.centerIn: parent
                 text: String(root.count)
-                color: mt.colBorder
-                font.family: mt.fontFamily
-                font.styleName: mt.fontStyleBold
-                font.weight: Font.Black
-                font.pixelSize: 12
+                color: root.count > 0 ? mt.accentYellow : "#c8d6e8"
+                font.family: mt.monoFontFamily
+                font.weight: Font.Bold
+                font.pixelSize: 11
             }
         }
     }

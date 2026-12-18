@@ -58,8 +58,10 @@ Item {
     // This monitor's theme: Theme.of() gives the shell's own unless the monitor has one.
     readonly property var mt: Theme.of(QsWindow.window)
 
-    // Keeps the classic (white) look in the first dark mode; see Theme.classicFor.
-    readonly property bool classicPanel: true
+    // Keeps the classic (white) look only when SekaiPop style is used;
+    // in Cyberpunk style the Wallpaper Picker wears the dark cyberdeck HUD theme.
+    readonly property bool edgy: mt.settingsEdgy
+    readonly property bool classicPanel: !edgy
 
     width: 1440
     height: 760
@@ -718,71 +720,74 @@ Item {
         SekaiKey {
             id: bannerKey
 
+            edgy: face.edgy
             capW: 420
             capH: 66
-            radius: 26
+            radius: 16
             lit: true
             litP: 1
-            borderBase: 4
-            borderLit: 4
-            ringExtra: 5
-            shadowBaseX: 5
+            borderBase: 2
+            borderLit: 2
+            ringExtra: 4
+            shadowBaseX: 4
             shadowBaseY: 4
 
-            Rectangle {
-                x: 54 - width / 2
+            CyberBox {
+                x: 24
                 y: (bannerKey.capH - height) / 2
-                width: 34
-                height: 34
-                radius: 10
-                rotation: 45
-                color: mt.colBg
-                border.width: 3
-                border.color: mt.colBorder
-                antialiasing: true
-            }
+                width: 40
+                height: 40
+                cutTR: 7
+                cutBL: 6
+                fillColor: Qt.darker(mt.hudSurface, 1.2)
+                borderWidth: 1.6
+                borderColor: face.lockMode ? mt.accentYellow : mt.accentCyan
 
-            MaterialIcon {
-                x: 54 - width / 2
-                y: (bannerKey.capH - height) / 2
-                size: 24
-                name: face.lockMode ? "lock" : "wallpaper"
-                color: mt.colBorder
+                MaterialIcon {
+                    anchors.centerIn: parent
+                    size: 22
+                    name: face.lockMode ? "lock" : "wallpaper"
+                    color: face.lockMode ? mt.accentYellow : mt.accentCyan
+                }
             }
 
             Column {
-                x: 92
+                x: 78
                 anchors.verticalCenter: parent.verticalCenter
 
                 Text {
-                    text: "Wallpapers"
-                    color: mt.colBorder
-                    font.family: mt.fontFamily
-                    font.pixelSize: 28
-                    font.weight: Font.ExtraBold
-                    font.styleName: mt.fontStyleBold
-                    lineHeight: 29
+                    text: "WALLPAPERS"
+                    color: mt.accentCyan
+                    font.family: mt.monoFontFamily
+                    font.pixelSize: 22
+                    font.weight: Font.Black
+                    font.letterSpacing: 1.6
+                    lineHeight: 26
                     lineHeightMode: Text.FixedHeight
                 }
 
                 Text {
-                    text: face.viewing ? "Preview" : (face.carousel ? "Spin the wheel" : "Pick a picture")
-                    color: Qt.rgba(mt.colBorder.r, mt.colBorder.g, mt.colBorder.b, 0.78)
-                    font.family: mt.fontFamily
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
-                    lineHeight: 17
+                    text: face.viewing ? "PREVIEW // READY" : (face.carousel ? "WHEEL // ORBIT SELECT" : "GRID // SELECT IMAGE")
+                    color: mt.accentYellow
+                    font.family: mt.monoFontFamily
+                    font.pixelSize: 11
+                    font.weight: Font.Bold
+                    font.letterSpacing: 1.1
+                    lineHeight: 16
                     lineHeightMode: Text.FixedHeight
                 }
             }
 
-            MaterialIcon {
-                x: bannerKey.capW - 52
-                y: 8
-                size: 24
-                name: "star"
-                rotation: 14
-                color: mt.colBg
+            CyberStripe {
+                x: bannerKey.capW - 64
+                anchors.verticalCenter: parent.verticalCenter
+                width: 46
+                height: 12
+                mode: "chevrons"
+                color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.55)
+                altColor: mt.accentYellow
+                stripeWidth: 3
+                gap: 6
             }
         }
     }
@@ -800,28 +805,28 @@ Item {
     }
 
     // ...and the keys that flip it.
-    Pill {
+    CyberBox {
         x: sourceSwitch.x + sourceSwitch.width + 12
         y: sourceSwitch.y + (sourceSwitch.height - height) / 2
-        width: ctrlTab.implicitWidth + 16
-        height: 26
-        cornerRadius: 8
-        ringWidth: 3
-        shadowDy: 3
-        fillColor: mt.chipFill
+        width: ctrlTab.implicitWidth + 18
+        height: 24
+        cutTR: 5
+        cutBL: 4
+        fillColor: Qt.alpha(mt.hudSurface, 0.88)
+        borderWidth: 1.2
+        borderColor: mt.hudBorder
         opacity: sourceSwitch.opacity
         visible: sourceSwitch.visible
 
         Text {
             id: ctrlTab
             anchors.centerIn: parent
-            anchors.verticalCenterOffset: -1
-            text: "Ctrl Tab"
-            color: mt.chipInk
-            font.family: mt.fontFamily
-            font.pixelSize: 11
-            font.weight: Font.ExtraBold
-            font.styleName: mt.fontStyleBold
+            text: "CTRL+TAB"
+            color: mt.accentCyan
+            font.family: mt.monoFontFamily
+            font.pixelSize: 10
+            font.weight: Font.Bold
+            font.letterSpacing: 0.7
         }
     }
 
@@ -830,9 +835,12 @@ Item {
 
         x: closeButton.x - 16 - capW - 6
         y: 34
-        capW: Math.max(clockLabel.implicitWidth, dateLabel.implicitWidth) + 62
+        capW: Math.max(clockLabel.implicitWidth, dateLabel.implicitWidth) + 46
         capH: 56
+        edgy: face.edgy
+        skew: 0.26 * mt.settingsLean
         radius: 20
+        flatShadow: mt.settingsFlat
 
         Column {
             anchors.centerIn: parent
@@ -841,9 +849,9 @@ Item {
                 id: clockLabel
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: face.clockText
-                color: mt.pInk
-                font.family: mt.fontFamily
-                font.pixelSize: 21
+                color: mt.accentCyan
+                font.family: mt.monoFontFamily
+                font.pixelSize: 18
                 font.weight: Font.ExtraBold
                 font.styleName: mt.fontStyleBold
                 lineHeight: 24
@@ -853,10 +861,10 @@ Item {
             Text {
                 id: dateLabel
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: face.dateText
-                color: mt.pInkSub
-                font.family: mt.fontFamily
-                font.pixelSize: 14
+                text: face.dateText.toUpperCase()
+                color: mt.accentYellow
+                font.family: mt.monoFontFamily
+                font.pixelSize: 12
                 font.weight: Font.DemiBold
                 lineHeight: 16
                 lineHeightMode: Text.FixedHeight
@@ -935,33 +943,37 @@ Item {
             readonly property real tw: cell.width - 22
             readonly property real th: cell.height - 22
 
-            // The side being marked wears its own colour (the lockscreen's, on its tab).
-            readonly property color markColor: face.lockMode ? LockPalette.pink : mt.accentMint
-            readonly property color otherColor: face.lockMode ? mt.accentCyan : LockPalette.pink
+            // The side being marked wears theme-synced accents (cyan desktop, yellow lockscreen).
+            readonly property color markColor: face.lockMode ? mt.accentYellow : mt.accentCyan
+            readonly property color otherColor: face.lockMode ? mt.accentCyan : mt.accentYellow
 
             // pushes into its shadow while pressed, lifts a hair when hot
-            readonly property real push: area.pressed ? 5 : (cell.hot ? -2 : 0)
+            readonly property real push: area.pressed ? 4 : (cell.hot ? -2 : 0)
 
-            Rectangle {
-                x: 9
-                y: 9
+            CyberBox {
+                x: 8
+                y: 8
                 width: cell.tw
                 height: cell.th
-                radius: 16
-                color: mt.pLineShadow
+                cutTR: 10
+                cutBL: 8
+                fillColor: Qt.rgba(0.02, 0.02, 0.05, 0.72)
+                borderWidth: 1.0
+                borderColor: Qt.rgba(mt.line.r, mt.line.g, mt.line.b, 0.45)
             }
 
-            Rectangle {
+            CyberBox {
                 id: body
 
                 x: 4 + cell.push
                 y: 4 + cell.push
                 width: cell.tw
                 height: cell.th
-                radius: 16
-                color: mt.pSurface
-                border.width: 4
-                border.color: cell.hot ? mt.accentCyan : mt.pLine
+                cutTR: 10
+                cutBL: 8
+                fillColor: Qt.alpha(mt.hudSurface, 0.92)
+                borderWidth: (cell.hot || cell.applied) ? 2.2 : 1.5
+                borderColor: cell.applied ? cell.markColor : (cell.hot ? mt.accentCyan : mt.hudBorder)
 
                 Behavior on x {
                     NumberAnimation {
@@ -981,12 +993,10 @@ Item {
 
                 ClippingRectangle {
                     anchors.fill: parent
-                    anchors.margins: 4
-                    radius: 12
-                    // A Wallhaven picture still on its way: its own main colour.
-                    color: cell.wh && cell.wh.colours.length > 0 ? cell.wh.colours[0] : mt.pSurfaceHover
+                    anchors.margins: 5
+                    radius: 2
+                    color: cell.wh && cell.wh.colours.length > 0 ? cell.wh.colours[0] : Qt.darker(mt.hudSurface, 1.2)
 
-                    // an empty frame while Wallhaven loads: it breathes
                     SequentialAnimation on opacity {
                         running: cell.wh !== null && cell.wh.placeholder === true
                         loops: Animation.Infinite
@@ -1001,10 +1011,6 @@ Item {
                         source: cell.wh ? cell.wh.thumb : WallpaperService.thumbUrl(cell.path)
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true
-                        // Decoded as dense as the screen it lands in (the phone's
-                        // screen layer is renderScale x 2 texels per design unit);
-                        // a fixed 520 was too few once the picture is cropped to
-                        // the cell and the phone is shown at full size or bigger.
                         sourceSize.width: Math.ceil(Math.max(cell.tw, cell.th * 1.8) * face.renderScale * 2)
                         opacity: status === Image.Ready ? 1 : 0
 
@@ -1013,119 +1019,111 @@ Item {
                         }
                     }
 
-                    // a video with no thumbnail yet
                     MaterialIcon {
                         anchors.centerIn: parent
                         visible: thumb.status !== Image.Ready && !(cell.wh && cell.wh.placeholder)
                         size: 40
                         name: cell.video ? "movie" : "image"
-                        color: mt.pInkSub
+                        color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.55)
                     }
 
-                    // a video wears a play badge
-                    Rectangle {
+                    // a video wears a chamfered play badge
+                    CyberBox {
                         visible: cell.video
-                        x: parent.width - width - 10
-                        y: parent.height - height - 10
-                        width: 30
-                        height: 30
-                        radius: 15
-                        color: mt.pSurface
-                        border.width: 3
-                        border.color: mt.pLine
+                        x: parent.width - width - 8
+                        y: parent.height - height - 8
+                        width: 28
+                        height: 28
+                        cutTR: 5
+                        cutBL: 5
+                        fillColor: Qt.alpha(mt.hudSurface, 0.90)
+                        borderWidth: 1.4
+                        borderColor: mt.accentCyan
 
                         MaterialIcon {
                             anchors.centerIn: parent
-                            size: 18
+                            size: 16
                             name: "play_arrow"
-                            color: mt.colBorder
+                            color: mt.accentCyan
                         }
                     }
                 }
 
-                // the applied picture (of the side being marked): a ring ...
-                Rectangle {
+                // applied check badge (chamfered)
+                CyberBox {
                     visible: cell.applied
-                    anchors.fill: parent
-                    anchors.margins: 4
-                    radius: 12
-                    color: "transparent"
-                    border.width: 5
-                    border.color: cell.markColor
-                }
-
-                // ... and a check
-                Rectangle {
-                    visible: cell.applied
-                    x: parent.width - width - 8
-                    y: 8
-                    width: 34
-                    height: 34
-                    radius: 17
-                    color: cell.markColor
-                    border.width: 3
-                    border.color: mt.colBorder
-
-                    MaterialIcon {
-                        anchors.centerIn: parent
-                        size: 20
-                        name: "check"
-                        weight: 700
-                        color: mt.colBorder
-                    }
-                }
-
-                // also what the other side shows
-                Rectangle {
-                    visible: cell.other
-                    x: 8
-                    y: 8
-                    width: 34
-                    height: 34
-                    radius: 17
-                    color: cell.otherColor
-                    border.width: 3
-                    border.color: mt.colBorder
-
-                    MaterialIcon {
-                        anchors.centerIn: parent
-                        size: 19
-                        name: face.lockMode ? "desktop_windows" : "lock"
-                        color: mt.colBorder
-                    }
-                }
-
-                // a Wallhaven picture that is already in the folder (when it isn't the
-                // applied one, which wears the check there instead)
-                Rectangle {
-                    visible: cell.wh !== null && cell.path !== "" && !cell.applied
                     x: parent.width - width - 8
                     y: 8
                     width: 30
                     height: 30
-                    radius: 15
-                    color: mt.pSurface
-                    border.width: 3
-                    border.color: mt.pLine
+                    cutTR: 6
+                    cutBL: 5
+                    fillColor: Qt.alpha(mt.hudSurface, 0.96)
+                    borderWidth: 1.8
+                    borderColor: cell.markColor
 
                     MaterialIcon {
                         anchors.centerIn: parent
-                        size: 16
-                        name: "folder"
-                        color: mt.pInk
+                        size: 18
+                        name: "check"
+                        weight: 700
+                        color: cell.markColor
                     }
                 }
 
-                // the name, while hot
-                Rectangle {
-                    x: 10
-                    y: parent.height - height - 10
-                    width: Math.min(parent.width - 20 - (cell.video ? 40 : 0), nameText.implicitWidth + 22)
+                // also what the other side shows (chamfered)
+                CyberBox {
+                    visible: cell.other
+                    x: 8
+                    y: 8
+                    width: 30
+                    height: 30
+                    cutTR: 6
+                    cutBL: 5
+                    fillColor: Qt.alpha(mt.hudSurface, 0.96)
+                    borderWidth: 1.8
+                    borderColor: cell.otherColor
+
+                    MaterialIcon {
+                        anchors.centerIn: parent
+                        size: 17
+                        name: face.lockMode ? "desktop_windows" : "lock"
+                        color: cell.otherColor
+                    }
+                }
+
+                // Wallhaven picture already saved in folder
+                CyberBox {
+                    visible: cell.wh !== null && cell.path !== "" && !cell.applied
+                    x: parent.width - width - 8
+                    y: 8
+                    width: 28
                     height: 28
-                    radius: 14
-                    color: mt.pSurface
-                    border.width: 3
-                    border.color: mt.pLine
+                    cutTR: 5
+                    cutBL: 5
+                    fillColor: Qt.alpha(mt.hudSurface, 0.92)
+                    borderWidth: 1.4
+                    borderColor: mt.accentCyan
+
+                    MaterialIcon {
+                        anchors.centerIn: parent
+                        size: 15
+                        name: "folder"
+                        color: mt.accentCyan
+                    }
+                }
+
+                // the name, while hot (chamfered HUD tag)
+                CyberBox {
+                    x: 8
+                    y: parent.height - height - 8
+                    width: Math.min(parent.width - 16 - (cell.video ? 36 : 0), nameText.implicitWidth + 20)
+                    height: 26
+                    cutTR: 5
+                    cutBL: 4
+                    fillColor: Qt.alpha(mt.hudSurface, 0.92)
+                    borderWidth: 1.4
+                    borderColor: mt.accentCyan
                     opacity: cell.hot && nameText.text !== "" ? 1 : 0
                     visible: opacity > 0.01
 
@@ -1136,14 +1134,14 @@ Item {
                     Text {
                         id: nameText
                         anchors.centerIn: parent
-                        width: parent.width - 18
+                        width: parent.width - 14
                         horizontalAlignment: Text.AlignHCenter
                         text: cell.wh ? cell.wh.resolution.replace("x", "\u00d7") : face.baseName(cell.modelData.fileName)
                         elide: Text.ElideMiddle
-                        color: mt.pInk
-                        font.family: mt.fontFamily
-                        font.pixelSize: 13
-                        font.weight: Font.DemiBold
+                        color: "#eef6ff"
+                        font.family: mt.monoFontFamily
+                        font.pixelSize: 11
+                        font.weight: Font.Bold
                     }
                 }
             }
@@ -1373,6 +1371,7 @@ Item {
             SearchPill {
                 id: search
 
+                edgy: face.edgy
                 placeholder: face.onWallhaven ? "Search Wallhaven" : "Search wallpapers"
                 onTextChanged: face.searchText = text
                 onLeave: face.forceActiveFocus()
@@ -1529,33 +1528,51 @@ Item {
         readonly property real panelX: cardW + 42
         readonly property real panelW: width - panelX - 6
 
-        // the picture
-        Rectangle {
-            x: 9
-            y: 15
+        // the picture (chamfered HUD frame)
+        CyberBox {
+            x: 8
+            y: 14
             width: viewerArea.cardW
             height: viewerArea.cardH
-            radius: 24
-            color: mt.pLineShadow
+            cutTR: 16
+            cutBL: 14
+            fillColor: Qt.rgba(0.02, 0.02, 0.05, 0.72)
+            borderWidth: 1.2
+            borderColor: Qt.rgba(mt.line.r, mt.line.g, mt.line.b, 0.45)
         }
 
-        Rectangle {
+        CyberBox {
             x: 0
             y: 6
             width: viewerArea.cardW
             height: viewerArea.cardH
-            radius: 24
-            color: mt.pSurface
-            border.width: 5
-            border.color: mt.pLine
+            cutTR: 16
+            cutBL: 14
+            fillColor: Qt.alpha(mt.hudSurface, 0.94)
+            borderWidth: 2.2
+            borderColor: mt.accentFrame
+
+            Rectangle {
+                x: 0
+                y: 0
+                width: 32
+                height: 3
+                color: mt.accentCyan
+            }
+            Rectangle {
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                width: 32
+                height: 3
+                color: mt.accentYellow
+            }
 
             ClippingRectangle {
                 anchors.fill: parent
-                anchors.margins: 5
-                radius: 19
-                color: mt.pSurfaceHover
+                anchors.margins: 8
+                radius: 2
+                color: Qt.darker(mt.hudSurface, 1.25)
 
-                // A Wallhaven picture: its thumbnail at once, the full picture over it.
                 Image {
                     anchors.fill: parent
                     visible: face.viewWh !== null
@@ -1572,8 +1589,6 @@ Item {
                             : (face.viewIsVideo ? WallpaperService.thumbUrl(face.viewPath) : "file://" + face.viewPath)
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
-                    // As dense as the screen it lands in (was a fixed 1680 x 1050,
-                    // which is short of it above about 100% scale).
                     sourceSize: Qt.size(Math.min(3840, Math.ceil(viewerArea.cardW * face.renderScale * 2)),
                                         Math.min(2400, Math.ceil(viewerArea.cardH * face.renderScale * 2)))
                     opacity: status === Image.Ready ? 1 : 0
@@ -1588,20 +1603,21 @@ Item {
                     visible: bigPicture.status !== Image.Ready && face.viewWh === null
                     size: 64
                     name: face.viewIsVideo ? "movie" : "image"
-                    color: mt.pInkSub
+                    color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.55)
                 }
 
-                // where it comes from
-                Rectangle {
+                // Wallhaven source badge (chamfered)
+                CyberBox {
                     visible: face.viewWh !== null
                     x: 14
                     y: 14
                     width: whBadge.implicitWidth + 22
-                    height: 30
-                    radius: 15
-                    color: mt.pSurface
-                    border.width: 3
-                    border.color: mt.pLine
+                    height: 28
+                    cutTR: 6
+                    cutBL: 5
+                    fillColor: Qt.alpha(mt.hudSurface, 0.92)
+                    borderWidth: 1.5
+                    borderColor: mt.accentCyan
 
                     Row {
                         id: whBadge
@@ -1610,44 +1626,40 @@ Item {
                         MaterialIcon {
                             anchors.verticalCenter: parent.verticalCenter
                             name: "travel_explore"
-                            size: 16
-                            color: mt.pInk
+                            size: 15
+                            color: mt.accentCyan
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "Wallhaven"
-                            color: mt.pInk
-                            font.family: mt.fontFamily
-                            font.pixelSize: 13
-                            font.weight: Font.ExtraBold
-                            font.styleName: mt.fontStyleBold
+                            text: "WALLHAVEN"
+                            color: mt.accentCyan
+                            font.family: mt.monoFontFamily
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
+                            font.letterSpacing: 0.9
                         }
                     }
                 }
 
-                // downloading: a bar along the bottom of the picture
+                // downloading: sharp HUD bar along the bottom of the picture
                 Rectangle {
                     visible: face.viewWh !== null && WallhavenService.fetching === face.viewWh.id
                     x: 18
                     y: parent.height - height - 18
                     width: parent.width - 36
-                    height: 12
-                    radius: 6
-                    color: mt.pSurface
-                    border.width: 2
-                    border.color: mt.pLine
+                    height: 10
+                    radius: 0
+                    color: Qt.alpha(mt.hudSurface, 0.92)
+                    border.width: 1.5
+                    border.color: mt.accentCyan
 
                     Rectangle {
                         x: 2
                         y: 2
                         height: parent.height - 4
                         width: (parent.width - 4) * WallhavenService.progress
-                        radius: height / 2
-                        gradient: Gradient {
-                            orientation: Gradient.Horizontal
-                            GradientStop { position: 0.0; color: mt.accentCyan }
-                            GradientStop { position: 1.0; color: mt.accentMint }
-                        }
+                        radius: 0
+                        color: mt.accentCyan
                         Behavior on width { NumberAnimation { duration: 250 } }
                     }
                 }
@@ -1710,24 +1722,24 @@ Item {
                         WallhavenService.humanSize(face.viewWh.size)
                     ].filter(t => t !== "") : []
 
-                    delegate: Rectangle {
+                    delegate: CyberBox {
                         required property string modelData
-                        width: tag.implicitWidth + 20
-                        height: 28
-                        radius: 9
-                        color: mt.pSurface
-                        border.width: 2.5
-                        border.color: mt.pLine
+                        width: tag.implicitWidth + 18
+                        height: 26
+                        cutTR: 5
+                        cutBL: 4
+                        fillColor: Qt.alpha(mt.hudSurface, 0.90)
+                        borderWidth: 1.3
+                        borderColor: mt.hudBorder
 
                         Text {
                             id: tag
                             anchors.centerIn: parent
-                            text: modelData
-                            color: mt.pInk
-                            font.family: mt.fontFamily
-                            font.pixelSize: 13
-                            font.weight: Font.ExtraBold
-                            font.styleName: mt.fontStyleBold
+                            text: modelData.toUpperCase()
+                            color: "#eef6ff"
+                            font.family: mt.monoFontFamily
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
                         }
                     }
                 }
@@ -1740,12 +1752,12 @@ Item {
                     model: face.viewWh ? face.viewWh.colours : []
                     delegate: Rectangle {
                         required property string modelData
-                        width: 26
-                        height: 26
-                        radius: 8
+                        width: 24
+                        height: 24
+                        radius: 0
                         color: modelData
-                        border.width: 2.5
-                        border.color: mt.pLine
+                        border.width: 1.5
+                        border.color: mt.hudBorder
                     }
                 }
             }
@@ -1782,45 +1794,47 @@ Item {
             Row {
                 spacing: 10
 
-                Rectangle {
+                CyberBox {
                     visible: face.viewPath !== "" && face.viewPath === face.desktopPath
-                    width: onDesk.implicitWidth + 28
-                    height: 32
-                    radius: 16
-                    color: mt.accentMint
-                    border.width: 3
-                    border.color: mt.colBorder
+                    width: onDesk.implicitWidth + 24
+                    height: 30
+                    cutTR: 6
+                    cutBL: 5
+                    fillColor: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.22)
+                    borderWidth: 1.6
+                    borderColor: mt.accentCyan
 
                     Text {
                         id: onDesk
                         anchors.centerIn: parent
-                        text: "On your desktop"
-                        color: mt.colBorder
-                        font.family: mt.fontFamily
-                        font.pixelSize: 15
-                        font.weight: Font.ExtraBold
-                        font.styleName: mt.fontStyleBold
+                        text: "ON DESKTOP"
+                        color: mt.accentCyan
+                        font.family: mt.monoFontFamily
+                        font.pixelSize: 12
+                        font.weight: Font.Bold
+                        font.letterSpacing: 0.9
                     }
                 }
 
-                Rectangle {
+                CyberBox {
                     visible: face.viewPath !== "" && face.viewPath === face.lockPath
-                    width: onLock.implicitWidth + 28
-                    height: 32
-                    radius: 16
-                    color: LockPalette.pink
-                    border.width: 3
-                    border.color: mt.colBorder
+                    width: onLock.implicitWidth + 24
+                    height: 30
+                    cutTR: 6
+                    cutBL: 5
+                    fillColor: Qt.rgba(mt.accentYellow.r, mt.accentYellow.g, mt.accentYellow.b, 0.20)
+                    borderWidth: 1.6
+                    borderColor: mt.accentYellow
 
                     Text {
                         id: onLock
                         anchors.centerIn: parent
-                        text: "On your lockscreen"
-                        color: mt.colBorder
-                        font.family: mt.fontFamily
-                        font.pixelSize: 15
-                        font.weight: Font.ExtraBold
-                        font.styleName: mt.fontStyleBold
+                        text: "ON LOCKSCREEN"
+                        color: mt.accentYellow
+                        font.family: mt.monoFontFamily
+                        font.pixelSize: 12
+                        font.weight: Font.Bold
+                        font.letterSpacing: 0.9
                     }
                 }
             }

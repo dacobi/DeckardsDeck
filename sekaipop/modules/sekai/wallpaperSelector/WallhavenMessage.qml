@@ -37,23 +37,30 @@ Column {
         width: 64
         height: 64
 
-        Rectangle {
+        CyberBox {
             anchors.centerIn: parent
-            width: 46
-            height: 46
-            radius: 12
-            rotation: 45
-            color: mt.pSurface
-            border.width: 3
-            border.color: mt.pLine
-            antialiasing: true
+            width: 52
+            height: 52
+            cutTR: 10
+            cutBL: 8
+            fillColor: Qt.alpha(mt.hudSurface, 0.92)
+            borderWidth: 1.8
+            borderColor: mt.accentCyan
+
+            Rectangle {
+                x: 0
+                y: 0
+                width: 14
+                height: 2
+                color: mt.accentYellow
+            }
         }
 
         MaterialIcon {
             anchors.centerIn: parent
             size: 26
             weight: 700
-            color: mt.pInk
+            color: mt.accentCyan
             name: root.kind === "limited" ? "timer"
                 : root.kind === "offline" ? "cloud_off"
                 : root.kind === "failed" ? "error" : "search_off"

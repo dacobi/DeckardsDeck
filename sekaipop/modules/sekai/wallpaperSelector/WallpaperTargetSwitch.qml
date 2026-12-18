@@ -3,22 +3,12 @@ import Quickshell
 import qs.modules.common
 import qs.modules.common.widgets
 
-// The "which wallpaper am I choosing?" switch in the wallpaper board's header:
-// Desktop | Lockscreen. Only there while Settings -> Desktop -> Wallpaper ->
-// Separate Lockscreen Wallpaper is on (WallpaperFace.qml swaps it in for the
-// plain "Wallpapers" title).
-//
-// Same ingredients as SortChip / SegmentSwitch (outline, hard shadow, a thumb that
-// slides and overshoots a little), at header size and with an icon on each side.
-// The two sides are told apart by more than the label, so it can't be misread:
-// the thumb is the desktop's cyan-to-mint under Desktop and the lockscreen's own
-// candy-pink-to-mint (LockPalette, so it follows the theme) under Lockscreen.
-//
-// Pure UI: it only says picked("desktop") / picked("lock").
+// The "which wallpaper am I choosing?" switch in the wallpaper header:
+// Desktop | Lockscreen. Chamfered dark HUD segmented switch with a sliding
+// cyan (Desktop) or yellow (Lockscreen) CyberBox thumb.
 Item {
     id: root
 
-    // This monitor's theme: Theme.of() gives the shell's own unless the monitor has one.
     readonly property var mt: Theme.of(QsWindow.window)
 
     property string current: "desktop"      // "desktop" | "lock"
@@ -27,59 +17,62 @@ Item {
     readonly property bool lock: root.current === "lock"
     readonly property real slot: (root.width - 6) / 2
 
-    // What the thumb is filled with. Animated, so the colour glides over with it.
-    property color thumbA: root.lock ? LockPalette.pink : mt.accentCyan
-    property color thumbB: root.lock ? LockPalette.mint : mt.accentMint
-    Behavior on thumbA { ColorAnimation { duration: 220 } }
-    Behavior on thumbB { ColorAnimation { duration: 220 } }
+    property color thumbAccent: root.lock ? mt.accentYellow : mt.accentCyan
+    Behavior on thumbAccent { ColorAnimation { duration: 200 } }
 
     width: 292
     height: 40
 
-    // hard shadow
-    Rectangle {
+    CyberBox {
         x: mt.shadowOffset - 1
         y: mt.shadowOffset - 1
         width: root.width
         height: root.height
-        radius: height / 2
-        color: mt.lineShadow
-        antialiasing: true
+        cutTR: 10
+        cutBL: 8
+        fillColor: Qt.rgba(0.02, 0.02, 0.05, mt.dark ? 0.72 : 0.30)
+        borderWidth: 1.2
+        borderColor: Qt.rgba(mt.line.r, mt.line.g, mt.line.b, 0.45)
     }
 
-    // the pill
-    Rectangle {
+    CyberBox {
         anchors.fill: parent
-        radius: height / 2
-        color: "#ffffff"
-        border.width: mt.borderWidth
-        border.color: mt.line
-        antialiasing: true
+        cutTR: 10
+        cutBL: 8
+        fillColor: Qt.alpha(mt.hudSurface, 0.92)
+        borderWidth: 1.8
+        borderColor: mt.hudBorder
     }
 
-    // the thumb
-    Rectangle {
+    CyberBox {
         y: 3
         height: root.height - 6
         width: root.slot
         x: 3 + (root.lock ? root.slot : 0)
-        radius: height / 2
-        antialiasing: true
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0.0; color: root.thumbA }
-            GradientStop { position: 1.0; color: root.thumbB }
+        cutTR: 7
+        cutBL: 6
+        fillColor: Qt.tint(Qt.alpha(mt.hudSurface, 0.96),
+                           Qt.rgba(root.thumbAccent.r, root.thumbAccent.g, root.thumbAccent.b, 0.28))
+        borderWidth: 1.6
+        borderColor: root.thumbAccent
+
+        Rectangle {
+            x: 0
+            y: 0
+            width: 14
+            height: 2
+            color: root.thumbAccent
         }
 
         Behavior on x {
-            NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.6 }
+            NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
         }
     }
 
     Repeater {
         model: [
-            { id: "desktop", label: "Desktop", icon: "desktop_windows" },
-            { id: "lock", label: "Lockscreen", icon: "lock" }
+            { id: "desktop", label: "DESKTOP", icon: "desktop_windows" },
+            { id: "lock", label: "LOCKSCREEN", icon: "lock" }
         ]
 
         delegate: Item {
@@ -100,20 +93,20 @@ Item {
                 MaterialIcon {
                     anchors.verticalCenter: parent.verticalCenter
                     name: seg.modelData.icon
-                    size: 20
+                    size: 18
                     weight: 600
-                    color: seg.on ? mt.colBorder : mt.colSubText
+                    color: seg.on ? root.thumbAccent : Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.55)
                     Behavior on color { ColorAnimation { duration: 140 } }
                 }
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: seg.modelData.label
-                    color: seg.on ? mt.colBorder : mt.colSubText
-                    font.family: mt.fontFamily
-                    font.styleName: mt.fontStyleBold
-                    font.weight: Font.ExtraBold
-                    font.pixelSize: 14
+                    color: seg.on ? root.thumbAccent : "#c8d6e8"
+                    font.family: mt.monoFontFamily
+                    font.weight: Font.Bold
+                    font.pixelSize: 12
+                    font.letterSpacing: 0.9
                     Behavior on color { ColorAnimation { duration: 140 } }
                 }
             }

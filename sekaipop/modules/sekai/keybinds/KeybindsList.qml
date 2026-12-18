@@ -44,9 +44,10 @@ Item {
 
                 width: rail.width - 14
                 keyHeight: 46
-                label: modelData
-                labelSize: 16
-                fill: KL.colorOf(modelData)
+                label: modelData.toUpperCase()
+                labelSize: 14
+                fill: root.mt.hudSurface
+                accent: KL.themeColorOf(modelData, root.mt)
                 selected: !root.searching && root.panel.group === modelData
                 onClicked: {
                     root.panel.query = ""
@@ -64,30 +65,58 @@ Item {
         width: root.width - x
         height: root.height - root.mt.shadowOffset - 2
 
-        Rectangle {
+        CyberBox {
             y: root.mt.shadowOffset
             width: parent.width
             height: parent.height
-            radius: root.cardR
-            color: root.mt.pLineShadow
+            cutTR: 14
+            cutBL: 12
+            fillColor: Qt.rgba(0.02, 0.02, 0.05, 0.72)
+            borderWidth: 1.2
+            borderColor: Qt.rgba(root.mt.line.r, root.mt.line.g, root.mt.line.b, 0.45)
         }
 
-        Rectangle {
+        CyberBox {
             id: face
             anchors.fill: parent
-            radius: root.cardR
-            color: root.mt.pSurface
-            border.width: 4
-            border.color: root.mt.pLine
+            cutTR: 14
+            cutBL: 12
+            fillColor: Qt.alpha(root.mt.hudSurface, 0.92)
+            borderWidth: 1.8
+            borderColor: root.mt.accentFrame
+
+            CyberStripe {
+                anchors.fill: parent
+                anchors.margins: 10
+                mode: "grid"
+                gridStep: 32
+                crossSize: 2.5
+                color: Qt.rgba(root.mt.accentCyan.r, root.mt.accentCyan.g, root.mt.accentCyan.b, 0.08)
+            }
+
+            Rectangle {
+                x: 0
+                y: 0
+                width: 24
+                height: 3
+                color: root.mt.accentCyan
+            }
+            Rectangle {
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                width: 26
+                height: 3
+                color: root.mt.accentYellow
+            }
 
             Text {
                 x: 32
                 y: 14
                 text: "ACTION"
-                color: root.mt.pInkSub
-                font.family: root.mt.fontFamily
-                font.pixelSize: 12
-                font.weight: Font.Black
+                color: root.mt.accentCyan
+                font.family: root.mt.monoFontFamily
+                font.pixelSize: 11
+                font.weight: Font.Bold
                 font.letterSpacing: 1.5
             }
             Text {
@@ -95,10 +124,10 @@ Item {
                 anchors.rightMargin: 40
                 y: 14
                 text: "KEYS"
-                color: root.mt.pInkSub
-                font.family: root.mt.fontFamily
-                font.pixelSize: 12
-                font.weight: Font.Black
+                color: root.mt.accentCyan
+                font.family: root.mt.monoFontFamily
+                font.pixelSize: 11
+                font.weight: Font.Bold
                 font.letterSpacing: 1.5
             }
 
@@ -118,26 +147,33 @@ Item {
 
                     readonly property bool sel: modelData.id === root.panel.selectedId
                     readonly property bool changed: modelData.changed === true
+                    readonly property color groupAccent: KL.themeColorOf(row.modelData.group, root.mt)
 
                     width: list.width - 14
-                    height: 52
+                    height: 54
 
-                    Rectangle {
+                    CyberBox {
                         anchors.fill: parent
                         anchors.margins: 2
-                        radius: 20
-                        color: row.sel ? Qt.tint(root.mt.pSurface, Qt.rgba(root.mt.accentCyan.r, root.mt.accentCyan.g, root.mt.accentCyan.b, 0.22))
-                             : rowArea.containsMouse ? root.mt.pSurfaceHover : "transparent"
-                        border.width: row.sel ? 3 : 0
-                        border.color: root.mt.accentCyan
+                        cutTR: 8
+                        cutBL: 7
+                        fillColor: row.sel
+                            ? Qt.tint(Qt.alpha(root.mt.hudSurface, 0.94),
+                                      Qt.rgba(root.mt.accentCyan.r, root.mt.accentCyan.g, root.mt.accentCyan.b, 0.22))
+                            : (rowArea.containsMouse
+                                ? Qt.tint(Qt.alpha(root.mt.hudSurface, 0.85),
+                                          Qt.rgba(root.mt.accentCyan.r, root.mt.accentCyan.g, root.mt.accentCyan.b, 0.10))
+                                : "transparent")
+                        borderWidth: row.sel ? 2.0 : (rowArea.containsMouse ? 1.2 : 0)
+                        borderColor: row.sel ? root.mt.accentCyan : Qt.alpha(root.mt.hudBorder, 0.72)
                     }
 
                     Rectangle {
                         anchors.bottom: parent.bottom
                         x: 18
                         width: parent.width - 36
-                        height: 2
-                        color: root.mt.pSurfaceDivider
+                        height: 1
+                        color: Qt.rgba(root.mt.accentCyan.r, root.mt.accentCyan.g, root.mt.accentCyan.b, 0.12)
                         opacity: row.sel ? 0 : 1
                     }
 
@@ -149,17 +185,14 @@ Item {
                         onClicked: root.panel.select(row.modelData.id)
                     }
 
+                    // Sharp vertical category indicator bar
                     Rectangle {
                         id: bar
-                        x: 18
+                        x: 16
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 14
-                        height: 28
-                        radius: 7
-                        color: KL.colorOf(row.modelData.group)
-                        border.width: 3
-                        border.color: root.mt.pLine
-                        antialiasing: true
+                        width: 4
+                        height: 26
+                        color: row.groupAccent
                     }
 
                     Column {
@@ -168,16 +201,16 @@ Item {
                         anchors.right: rightRow.left
                         anchors.rightMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: 0
+                        spacing: 1
 
                         Text {
                             width: parent.width
                             elide: Text.ElideRight
                             text: row.modelData.name
-                            color: root.mt.pInk
+                            color: row.sel ? root.mt.accentCyan : "#eef6ff"
                             font.family: root.mt.fontFamily
-                            font.pixelSize: 18
-                            font.weight: Font.ExtraBold
+                            font.pixelSize: 17
+                            font.weight: Font.Bold
                         }
                         Text {
                             visible: root.searching || row.modelData.custom === true
@@ -185,36 +218,41 @@ Item {
                             elide: Text.ElideRight
                             text: row.modelData.custom === true
                                 ? ((row.modelData.terminal ? "[terminal] " : "") + row.modelData.rawCmd)
-                                : row.modelData.group
-                            color: root.mt.pInkSub
-                            font.family: row.modelData.custom === true ? "monospace" : root.mt.fontFamily
-                            font.pixelSize: 12
-                            font.weight: row.modelData.custom === true ? Font.Normal : Font.Bold
+                                : row.modelData.group.toUpperCase()
+                            color: Qt.rgba(root.mt.accentCyan.r, root.mt.accentCyan.g, root.mt.accentCyan.b, 0.70)
+                            font.family: root.mt.monoFontFamily
+                            font.pixelSize: 11
+                            font.weight: Font.DemiBold
                         }
                     }
 
                     Row {
                         id: rightRow
                         anchors.right: parent.right
-                        anchors.rightMargin: 18
+                        anchors.rightMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 10
 
-                        Rectangle {
+                        CyberBox {
                             visible: row.changed
                             anchors.verticalCenter: parent.verticalCenter
-                            width: changedText.implicitWidth + 20
+                            width: changedText.implicitWidth + 18
                             height: 22
-                            radius: 11
-                            color: root.mt.accentMint
+                            cutTR: 5
+                            cutBL: 4
+                            fillColor: Qt.rgba(root.mt.accentYellow.r, root.mt.accentYellow.g, root.mt.accentYellow.b, 0.18)
+                            borderWidth: 1.3
+                            borderColor: root.mt.accentYellow
+
                             Text {
                                 id: changedText
                                 anchors.centerIn: parent
-                                text: "changed"
-                                color: root.mt.colBorder
-                                font.family: root.mt.fontFamily
-                                font.pixelSize: 12
-                                font.weight: Font.ExtraBold
+                                text: "CHANGED"
+                                color: root.mt.accentYellow
+                                font.family: root.mt.monoFontFamily
+                                font.pixelSize: 10
+                                font.weight: Font.Bold
+                                font.letterSpacing: 0.6
                             }
                         }
 
@@ -253,11 +291,11 @@ Item {
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: (!root.searching && root.panel.group === "Custom")
-                        ? "No custom shell actions yet."
-                        : "No action or key matches \u201c" + root.panel.query.trim() + "\u201d."
-                    color: root.mt.pInkSub
-                    font.family: root.mt.fontFamily
-                    font.pixelSize: 17
+                        ? "NO CUSTOM SHELL ACTIONS YET"
+                        : "NO ACTION OR KEY MATCHES \u201c" + root.panel.query.trim().toUpperCase() + "\u201d"
+                    color: Qt.rgba(root.mt.accentCyan.r, root.mt.accentCyan.g, root.mt.accentCyan.b, 0.78)
+                    font.family: root.mt.monoFontFamily
+                    font.pixelSize: 15
                     font.weight: Font.Bold
                 }
 

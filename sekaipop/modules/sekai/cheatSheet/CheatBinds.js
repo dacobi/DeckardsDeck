@@ -920,7 +920,7 @@ function build(raw, shellOnly, showAll) {
 }
 
 function noteHeight(n) {
-    return (n.kind === "polaroid" ? 72 : 16) + 50 + n.rows.length * ROW_H;
+    return 16 + 50 + n.rows.length * ROW_H;
 }
 
 // Masonry: each note goes into the currently shortest column.

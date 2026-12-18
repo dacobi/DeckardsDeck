@@ -3,17 +3,11 @@ import Quickshell
 import qs.modules.common
 import qs.modules.common.widgets
 
-// The sort menu: a small white card in the shell's outline + hard-shadow
-// style that drops down under the header's Sort chip — six orders, with a
-// check beside the active one. Purely a display and a signal: `sortMode` in is
-// what's actually active, selected(mode) out is a request; the picker
-// decides whether/how to apply it (see WallpaperFace.qml's
-// resortWallpapers() for why re-sorting never touches the folder or the
-// Refresh dot).
+// The sort menu: a chamfered smoked-glass HUD card that drops down under the
+// header's Sort chip — six orders, with a cyan check beside the active one.
 Item {
     id: root
 
-    // This monitor's theme: Theme.of() gives the shell's own unless the monitor has one.
     readonly property var mt: Theme.of(QsWindow.window)
 
     property string sortMode: "date_desc"
@@ -36,22 +30,49 @@ Item {
     Behavior on opacity { NumberAnimation { duration: 120 } }
     Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
-    Rectangle {
+    CyberBox {
         x: mt.shadowOffset
         y: mt.shadowOffset
         width: parent.width
         height: parent.height
-        radius: mt.radiusOuter
-        color: mt.lineShadow
+        cutTR: 12
+        cutBL: 10
+        fillColor: Qt.rgba(0.02, 0.02, 0.05, 0.74)
+        borderWidth: 1.2
+        borderColor: Qt.rgba(mt.line.r, mt.line.g, mt.line.b, 0.45)
     }
 
-    Rectangle {
+    CyberBox {
         anchors.fill: parent
-        radius: mt.radiusOuter
-        color: "#ffffff"
-        border.width: mt.borderWidth
-        border.color: mt.line
-        antialiasing: true
+        cutTR: 12
+        cutBL: 10
+        fillColor: Qt.alpha(mt.hudSurface, 0.95)
+        borderWidth: 1.8
+        borderColor: mt.accentFrame
+
+        CyberStripe {
+            anchors.fill: parent
+            anchors.margins: 8
+            mode: "grid"
+            gridStep: 28
+            crossSize: 2.5
+            color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.08)
+        }
+
+        Rectangle {
+            x: 0
+            y: 0
+            width: 18
+            height: 3
+            color: mt.accentCyan
+        }
+        Rectangle {
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            width: 20
+            height: 2
+            color: mt.accentYellow
+        }
 
         // eats clicks on the card's own padding
         MouseArea { anchors.fill: parent }
@@ -60,12 +81,11 @@ Item {
             x: 16
             y: 9
             text: "SORT BY"
-            color: ScrapbookTheme.inkSoft
-            font.family: mt.fontFamily
-            font.styleName: mt.fontStyleBold
-            font.weight: Font.ExtraBold
-            font.pixelSize: 11
-            font.letterSpacing: 1.2
+            color: mt.accentCyan
+            font.family: mt.monoFontFamily
+            font.weight: Font.Bold
+            font.pixelSize: 10
+            font.letterSpacing: 1.4
         }
 
         Column {
@@ -75,34 +95,40 @@ Item {
 
             Repeater {
                 model: root.options
-                delegate: Rectangle {
+                delegate: CyberBox {
                     id: row
                     required property var modelData
                     readonly property bool active: modelData.mode === root.sortMode
 
                     width: parent.width
                     height: root.rowH
-                    radius: 8
-                    color: rowArea.containsMouse ? mt.colHoverTint : "transparent"
+                    cutTR: 6
+                    cutBL: 5
+                    fillColor: row.active
+                        ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.16)
+                        : (rowArea.containsMouse
+                            ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.09)
+                            : "transparent")
+                    borderWidth: row.active ? 1.2 : 0
+                    borderColor: mt.accentCyan
 
                     MaterialIcon {
                         x: 8
                         anchors.verticalCenter: parent.verticalCenter
                         name: "check"
-                        size: 20
+                        size: 18
                         weight: 600
-                        color: mt.colBorder
+                        color: mt.accentCyan
                         visible: row.active
                     }
 
                     Text {
-                        x: 36
+                        x: 34
                         anchors.verticalCenter: parent.verticalCenter
                         text: row.modelData.label
-                        color: mt.colBorder
+                        color: row.active ? mt.accentCyan : "#eef6ff"
                         font.family: mt.fontFamily
-                        font.styleName: row.active ? mt.fontStyleBold : ""
-                        font.weight: row.active ? Font.ExtraBold : Font.Medium
+                        font.weight: row.active ? Font.Bold : Font.Medium
                         font.pixelSize: 13
                     }
 

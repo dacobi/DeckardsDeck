@@ -28,7 +28,7 @@ Item {
     readonly property real pitch: 76
     readonly property real rowsH: KL.ROWS.length * root.pitch
     readonly property real bottomY: root.rowsH + 12
-    readonly property color free: mt.pSurface
+    readonly property color free: mt.hudSurface
 
     implicitHeight: root.bottomY + 24 + 54 + mt.shadowOffset
 
@@ -62,11 +62,11 @@ Item {
                     keyHeight: root.keyH
 
                     label: modelData.label
-                    labelSize: modelData.label.length > 1 ? 15 : 22
+                    labelSize: modelData.label.length > 1 ? 13 : 19
                     sub: entry !== undefined ? entry.short : ""
-                    fill: isMod ? (modOn ? root.mt.accentCyan : root.free)
-                                : (entry !== undefined ? KL.colorOf(entry.group) : root.free)
-                    ink: plain ? root.mt.pInk : root.mt.colBorder
+                    fill: root.free
+                    accent: (!isMod && entry !== undefined) ? KL.themeColorOf(entry.group, root.mt) : "transparent"
+                    ink: plain ? "#c8d6e8" : "#eef6ff"
                     active: modOn
                     selected: entry !== undefined && entry.kind === "action" && entry.id === root.panel.selectedId
                     dim: !modelData.bindable && !isMod
@@ -86,22 +86,22 @@ Item {
     Text {
         x: 6
         y: root.bottomY
-        text: "MEDIA \u00b7 ANY LAYER"
-        color: root.mt.pInkSub
-        font.family: root.mt.fontFamily
-        font.pixelSize: 12
-        font.weight: Font.Black
+        text: "MEDIA // ANY LAYER"
+        color: Qt.rgba(root.mt.accentCyan.r, root.mt.accentCyan.g, root.mt.accentCyan.b, 0.72)
+        font.family: root.mt.monoFontFamily
+        font.pixelSize: 11
+        font.weight: Font.Bold
         font.letterSpacing: 1.5
     }
 
     Text {
         x: 28 * root.colW + 6
         y: root.bottomY
-        text: "MOUSE \u00b7 WITH THE LAYER"
-        color: root.mt.pInkSub
-        font.family: root.mt.fontFamily
-        font.pixelSize: 12
-        font.weight: Font.Black
+        text: "MOUSE // WITH LAYER"
+        color: Qt.rgba(root.mt.accentCyan.r, root.mt.accentCyan.g, root.mt.accentCyan.b, 0.72)
+        font.family: root.mt.monoFontFamily
+        font.pixelSize: 11
+        font.weight: Font.Bold
         font.letterSpacing: 1.5
     }
 
@@ -117,9 +117,10 @@ Item {
             width: 8 * root.colW - 6
             keyHeight: 54
             label: modelData.label
-            labelSize: 16
+            labelSize: 14
             fill: root.free
-            ink: root.mt.pInk
+            ink: "#c8d6e8"
+            dim: true
         }
     }
 
@@ -137,10 +138,11 @@ Item {
             width: 8 * root.colW - 6
             keyHeight: 54
             label: modelData.label
-            labelSize: 16
+            labelSize: 14
             sub: entry !== undefined ? entry.short : ""
-            fill: entry !== undefined ? KL.colorOf(entry.group) : root.free
-            ink: entry !== undefined ? root.mt.colBorder : root.mt.pInk
+            fill: root.free
+            accent: entry !== undefined ? KL.themeColorOf(entry.group, root.mt) : "transparent"
+            ink: "#eef6ff"
         }
     }
 }
