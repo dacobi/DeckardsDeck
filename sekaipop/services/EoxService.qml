@@ -518,16 +518,6 @@ Singleton {
     property var _pinMainJob: null
     property var _pinPlJob: null
     property var _pendingBatchAction: null
-    // Live continuous tear-off drag state (keeps moving detached Playlist until mouse release)
-    property bool _detachDragging: false
-    property string _detachPlAddr: ""
-    property real _detachOriginX: 0
-    property real _detachOriginY: 0
-    property real _detachLastDx: 0
-    property real _detachLastDy: 0
-    property real _detachPendingShiftX: 0
-    property real activeDetachWinShiftX: 0
-    property double _detachLastMoveMs: 0
 
     function prepareWindowAnchor() {
         Hyprland.refreshToplevels()
@@ -610,9 +600,6 @@ Singleton {
         root._pendingDetachMain = null
         if (root.dockSide !== "free") {
             root.dockSide = "free"
-            if (root._detachDragging && root._detachPendingShiftX !== 0)
-                root.activeDetachWinShiftX = root._detachPendingShiftX
-            root._detachPendingShiftX = 0
             if (d && d.addr) {
                 Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(d.addr, d.w, d.h, d.x, d.y)])
                 root._pinMainAt(d.addr, d.x, d.y)
@@ -741,16 +728,8 @@ Singleton {
                 if (addr !== "") {
                     const p = root._pendingFreePos
                     root._pendingFreePos = null
-                    if (root._detachDragging) {
-                        root._detachPlAddr = addr
-                        const liveX = Math.round(root._detachOriginX + root._detachLastDx)
-                        const liveY = Math.round(root._detachOriginY + root._detachLastDy)
-                        root._suppressSnapUntil = Date.now() + 600
-                        root._pinPlAt(addr, liveX, liveY, p.ws)
-                    } else {
-                        root._suppressSnapUntil = Date.now() + 450
-                        root._pinPlAt(addr, p.x, p.y, p.ws)
-                    }
+                    root._suppressSnapUntil = Date.now() + 450
+                    root._pinPlAt(addr, p.x, p.y, p.ws)
                     revealFreePlTimer.restart()
                 }
             }
@@ -836,18 +815,15 @@ Singleton {
     }
 
     // Immediate detach when user pulls a docked Playlist titlebar past 16px:
-    // Overlap handoff keeps docked Playlist visible until pre-warmed EoxPlaylistWindow maps
-    // on openwindow, then swaps cleanly AND streams live Hyprland.dispatch moves while the
-    // mouse button stays held so Playlist glides seamlessly under the cursor with zero freeze!
+    // Overlap handoff: keeps docked Playlist VISIBLE inside EoxWindow while the pre-warmed
+    // EoxPlaylistWindow maps invisibly (opacity 0) and positions on openwindow, then swaps
+    // in a single tick (_completeDetachSwap) for 0 invisible frames and 0 monitor-center flash.
     function detachDockedPlaylist(dxPx, dyPx, factor) {
         hideFreePlTimer.stop()
         const anchor = root._captureMainAnchor()
         if (!anchor) {
             root._pendingFreePos = null
             root._pendingDetachMain = null
-            root._detachDragging = false
-            root._detachPlAddr = ""
-            root.activeDetachWinShiftX = 0
             root.freePlaylistReady = true
             root.freePlaylistMapped = true
             root._resetSnapTracking()
@@ -861,87 +837,16 @@ Singleton {
         const mainDesignH = root.shadeMode ? 28 : 196
         const targetW = Math.round(460 * f)
         const targetH = Math.round(mainDesignH * f)
+        const dropPos = EM.detachedPlaylistPos(anchor.plX, anchor.plY, anchor.prevSide, dxPx, dyPx, 28)
 
-        root._detachDragging = true
-        root._detachPlAddr = ""
-        root._detachOriginX = anchor.plX
-        root._detachOriginY = anchor.plY
-        root._detachLastDx = dxPx
-        root._detachLastDy = dyPx
-        root._detachPendingShiftX = (anchor.prevSide === "left") ? Math.round(anchor.anchorX - anchor.winX) : 0
-        root.activeDetachWinShiftX = 0
-        root._detachLastMoveMs = 0
-
-        const initX = Math.round(anchor.plX + dxPx)
-        const initY = Math.round(anchor.plY + dyPx)
-        root._pendingFreePos = { x: initX, y: initY, ws: anchor.ws }
+        root._pendingFreePos = { x: dropPos.x, y: dropPos.y, ws: anchor.ws }
         root._pendingDetachMain = { addr: anchor.addr, w: targetW, h: targetH, x: anchor.anchorX, y: anchor.anchorY }
         root.freePlaylistReady = false
         root._resetSnapTracking()
-        root._suppressSnapUntil = Date.now() + 600
+        root._suppressSnapUntil = Date.now() + 500
         // Keep dockSide unchanged (dockedPl stays visible!) while pre-warmed free window maps invisibly
         root.freePlaylistMapped = true
         revealFreePlFallback.restart()
-    }
-
-    function updateContinuousDetachDrag(dxPx, dyPx) {
-        if (!root._detachDragging)
-            return
-        root._detachLastDx = dxPx
-        root._detachLastDy = dyPx
-        const tx = Math.round(root._detachOriginX + dxPx)
-        const ty = Math.round(root._detachOriginY + dyPx)
-        if (root._pendingFreePos) {
-            root._pendingFreePos.x = tx
-            root._pendingFreePos.y = ty
-        }
-        if (root._detachPlAddr === "")
-            return
-        const now = Date.now()
-        if (now - root._detachLastMoveMs < 8)
-            return
-        root._detachLastMoveMs = now
-        root._suppressSnapUntil = now + 350
-        pinPlTimer.stop()
-        root._pinPlJob = null
-        root._moveWinExact({ addr: root._detachPlAddr, ws: -1 }, tx, ty, -1)
-    }
-
-    function finishContinuousDetachDrag() {
-        if (!root._detachDragging)
-            return
-        // Push one final exact position if we already have the window address
-        if (root._detachPlAddr !== "") {
-            const tx = Math.round(root._detachOriginX + root._detachLastDx)
-            const ty = Math.round(root._detachOriginY + root._detachLastDy)
-            root._moveWinExact({ addr: root._detachPlAddr, ws: -1 }, tx, ty, -1)
-        }
-        root._detachDragging = false
-        root._detachPlAddr = ""
-        root._detachPendingShiftX = 0
-        root.activeDetachWinShiftX = 0
-        root._suppressSnapUntil = Date.now() + 120
-        Hyprland.refreshToplevels()
-        // Allow re-snapping cleanly if dropped straight onto another side of Main
-        postDetachSnapTimer.restart()
-    }
-
-    Timer {
-        id: postDetachSnapTimer
-        interval: 130
-        repeat: false
-        onTriggered: {
-            if (!root.shown || !root.playlistOpen || root.dockSide !== "free" || root._detachDragging)
-                return
-            Hyprland.refreshToplevels()
-            const main = root._findEoxWindow("Echoes Of XMMS")
-            const pl = root._findEoxWindow("EOX Playlist")
-            if (!main || !pl || main.ws !== pl.ws)
-                return
-            const snap = EM.detectPlaylistSnap(main, pl, 14, 20)
-            if (snap)
-                root._mergeFreePlaylistIntoSide(snap.side, main, pl)
-        }
     }
 
     // Merge a free Playlist into Main's bottom / right / left edge.
@@ -1002,7 +907,7 @@ Singleton {
             return
         }
 
-        if (root._detachDragging || now < root._suppressSnapUntil) {
+        if (now < root._suppressSnapUntil) {
             root._lastMain = main
             root._lastPl = pl
             return

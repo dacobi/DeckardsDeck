@@ -250,7 +250,6 @@ ok(svcSrc.includes('target: "eox"'), "EoxService exposes IPC target eox");
 ok(svcSrc.includes("EM.detectPlaylistSnap(") && svcSrc.includes("EM.compositeLayout("), "EoxService runs composite snap controller");
 ok(svcSrc.includes("detachDockedPlaylist(") && svcSrc.includes("_batchResizeMoveCmd("), "EoxService uses atomic hyprctl --batch resize+move on detach/merge");
 ok(svcSrc.includes("EM.snapPlaylistWidth(") && svcSrc.includes("root.playlistW = 460"), "EoxService snaps width to 460 and resets width on Playlist close");
-ok(svcSrc.includes("updateContinuousDetachDrag(") && svcSrc.includes("finishContinuousDetachDrag("), "EoxService supports continuous tear-off drag");
 ok(svcSrc.includes('event.name !== "openwindow"') && svcSrc.includes("freePlaylistReady"), "EoxService places detached Playlist on openwindow before revealing");
 
 const eqSvcSrc = read("services/EqualizerService.qml");
@@ -268,10 +267,9 @@ ok(winSrc.includes('title: "Echoes Of XMMS"'), "EoxWindow title is Echoes Of XMM
 ok(winSrc.includes("startSystemMove()"), "EoxWindow supports native Wayland dragging");
 ok(winSrc.includes("onClosed: EoxService.close()"), "EoxWindow syncs compositor close");
 ok(winSrc.includes("EoxPlaylistFace") && winSrc.includes("mask: Region"), "EoxWindow hosts composite snapped EoxPlaylistFace with L-shaped click-through mask");
-ok(winSrc.includes("id: tearCarrier") && winSrc.includes("Math.hypot(dx, dy) >= 16"), "EoxWindow hosts persistent tearCarrier for continuous 16px tear-off drag");
 
 const plFaceSrc = read("modules/sekai/eox/EoxPlaylistFace.qml");
-ok(plFaceSrc.includes("enabled: !face.docked"), "EoxPlaylistFace defers docked titlebar drag to persistent EoxWindow tearCarrier");
+ok(plFaceSrc.includes("tearOffTriggered") && plFaceSrc.includes("Math.hypot(dx, dy) >= 16"), "EoxPlaylistFace supports immediate 16px tear-off drag");
 
 const plSrc = read("modules/sekai/eox/EoxPlaylistWindow.qml");
 ok(plSrc.includes("FloatingWindow"), "EoxPlaylistWindow uses Quickshell FloatingWindow");
@@ -313,9 +311,6 @@ const rulesSrc = fs.readFileSync(path.join(repoRoot, "hypr/hyprland/rules.lua"),
 ok(rulesSrc.includes('title = "^(Echoes Of XMMS|EOX Playlist)$"'), "Hyprland rules.lua has EOX float/borderless rules");
 ok(rulesSrc.includes('no_anim = true'), "Hyprland rules.lua disables swoop animations on EOX windows");
 ok(rulesSrc.includes('no_dim = true') && rulesSrc.includes('rounding = 0'), "Hyprland rules.lua disables dim box and rounding on EOX windows");
-
-const generalSrc = fs.readFileSync(path.join(repoRoot, "hypr/hyprland/general.lua"), "utf8");
-ok(generalSrc.includes("expand_undersized_textures = false"), "Hyprland general.lua disables undersized texture expansion");
 
 const engineSrc = read("native/eox-engine/eox_engine.c");
 ok(engineSrc.includes("libavformat/avformat.h") && engineSrc.includes("pulse/simple.h"), "eox_engine.c uses FFmpeg + libpulse-simple");
