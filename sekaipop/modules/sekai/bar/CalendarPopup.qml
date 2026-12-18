@@ -218,8 +218,7 @@ SekaiPopup {
             width: root.gridW
             height: 104
 
-            // The date sticker: raised, tilted, breaks out over the plate's
-            // edge, shows the day you point at.
+            // The date sticker: straight cyberpunk cut keycap showing the focused day.
             Pill {
                 id: sticker
                 x: 12
@@ -230,7 +229,6 @@ SekaiPopup {
                 shadowDy: 4
                 cornerRadius: 20
                 ringWidth: 4
-                rotation: -6
                 scale: root.heroPop
                 transformOrigin: Item.Center
                 pressed: stickerArea.pressed
@@ -262,7 +260,7 @@ SekaiPopup {
                 }
             }
 
-            // The tag that peels off the sticker while you are on another month.
+            // The TODAY tag shown while viewing another month.
             Pill {
                 id: backTag
                 readonly property bool shown: root.monthShift !== 0
@@ -273,7 +271,6 @@ SekaiPopup {
                 shadowDy: 3
                 cornerRadius: 10
                 ringWidth: 3
-                rotation: 5
                 fillGradient: accentGradient
                 scale: backTag.shown ? 1 : 0
                 opacity: backTag.shown ? 1 : 0
@@ -419,27 +416,29 @@ SekaiPopup {
         }
 
         // ===== the weekday strip =====
-        Rectangle {
+        CyberBox {
             id: dayStrip
             width: root.gridW
             height: 28
-            radius: 14
-            color: mt.surfaceHover
-            border.width: 2
-            border.color: mt.line
-            antialiasing: true
+            cutTR: 7
+            cutBL: 6
+            fillColor: mt.surfaceHover
+            borderWidth: 1.5
+            borderColor: mt.line
 
-            // Today's weekday: a slanted gradient key behind its name.
-            Slant {
-                x: root.todayCol * (root.cell + root.gap) + 1
+            // Today's weekday: a cyberpunk cut rectangle behind its name.
+            CyberBox {
+                x: root.todayCol * (root.cell + root.gap) + 2
                 y: 3
-                width: root.cell - 2
+                width: root.cell - 4
                 height: 22
-                skew: 0.22
-                radius: 8
-                gradient: accentGradient
+                cutTR: 5
+                cutBL: 4
+                useGradient: true
+                gradientStart: mt.accentMint
+                gradientEnd: mt.accentCyan
                 borderColor: mt.line
-                borderWidth: 2
+                borderWidth: 1.5
             }
 
             Repeater {
@@ -478,11 +477,11 @@ SekaiPopup {
             width: root.gridW
             height: root.gridH
 
-            // The weekend columns, as two soft bands behind the keys.
+            // The weekend columns, as two soft cyberpunk cut bands behind the keys.
             Repeater {
                 model: 7
 
-                delegate: Rectangle {
+                delegate: CyberBox {
                     required property int index
                     readonly property bool weekend: ((root.firstDay + index) % 7) === 0
                         || ((root.firstDay + index) % 7) === 6
@@ -491,27 +490,29 @@ SekaiPopup {
                     y: -3
                     width: root.cell + 4
                     height: board.height + 6
-                    radius: 16
-                    color: Qt.rgba(root.weekendInk.r, root.weekendInk.g, root.weekendInk.b, 0.08)
+                    cutTR: 6
+                    cutBL: 5
+                    fillColor: Qt.rgba(root.weekendInk.r, root.weekendInk.g, root.weekendInk.b, 0.08)
                 }
             }
 
-            // This week: a faint warm ribbon under today's row, so the eye finds
-            // it before anything else. It comes in with the cascade.
-            Rectangle {
+            // This week: a faint cyberpunk cut ribbon under today's row, so the eye
+            // finds it before anything else. It comes in with the cascade.
+            CyberBox {
                 readonly property int row: root.todayIndex >= 0 ? Math.floor(root.todayIndex / 7) : 0
                 visible: root.todayIndex >= 0
                 x: -4
                 width: parent.width + 8
                 height: root.cell + 4
                 y: row * (root.cell + root.gap) - 2
-                radius: 18
-                color: Qt.rgba(mt.accentMint.r, mt.accentMint.g, mt.accentMint.b, 0.12)
+                cutTR: 8
+                cutBL: 7
+                fillColor: Qt.rgba(mt.accentMint.r, mt.accentMint.g, mt.accentMint.b, 0.12)
                 opacity: Math.min(1, root.wave * 2)
             }
 
-            // The ribbon under the row you point at.
-            Rectangle {
+            // The cyberpunk cut ribbon under the row you point at.
+            CyberBox {
                 id: hoverRibbon
                 // The last row you pointed at. It stays put when the mouse is in
                 // a gap, so the ribbon fades out where it is, instead of
@@ -527,8 +528,9 @@ SekaiPopup {
                 width: parent.width + 8
                 height: root.cell + 4
                 y: row * (root.cell + root.gap) - 2
-                radius: 18
-                color: mt.surfaceHover
+                cutTR: 8
+                cutBL: 7
+                fillColor: mt.surfaceHover
                 opacity: root.hoverIndex >= 0 ? 1 : 0
                 // Slide only while the ribbon is showing. If it is faded out,
                 // it jumps to the new row and fades in there.
@@ -578,33 +580,34 @@ SekaiPopup {
                             anchors.fill: parent
                             scale: 0.4 + 0.6 * CM.outBack(dayCell.t, 2.0)
                             opacity: Math.min(1, dayCell.t * 2.5)
-                            rotation: dayCell.modelData.isToday ? -4 : 0
                             transformOrigin: Item.Center
 
-                            // Today and the key under the pointer: a raised cap on a hard shadow.
-                            Rectangle {
+                            // Today and the key under the pointer: a raised cyberpunk cut rectangle.
+                            CyberBox {
                                 visible: dayCell.raised
                                 x: 0
                                 y: 3
                                 width: parent.width
                                 height: parent.height - 3
-                                radius: 15
-                                color: mt.lineShadow
-                                antialiasing: true
+                                cutTR: 7
+                                cutBL: 6
+                                fillColor: mt.lineShadow
                             }
 
-                            Rectangle {
+                            CyberBox {
                                 id: face
                                 visible: dayCell.raised
                                 width: parent.width
                                 height: parent.height - 3
                                 y: hit.pressed ? 3 : 0
-                                radius: 15
-                                antialiasing: true
-                                border.width: dayCell.modelData.isToday ? mt.borderWidth : 2
-                                border.color: mt.line
-                                color: dayCell.modelData.isToday ? "transparent" : mt.surface
-                                gradient: dayCell.modelData.isToday ? accentGradient : null
+                                cutTR: 7
+                                cutBL: 6
+                                borderWidth: dayCell.modelData.isToday ? 1.8 : 1.5
+                                borderColor: dayCell.modelData.isToday ? mt.accentCyan : mt.line
+                                fillColor: mt.surface
+                                useGradient: dayCell.modelData.isToday
+                                gradientStart: mt.accentMint
+                                gradientEnd: mt.accentCyan
 
                                 Behavior on y {
                                     NumberAnimation {
@@ -728,17 +731,17 @@ SekaiPopup {
                 }
             }
 
-            // The track the twelve diamonds sit on.
-            Rectangle {
+            // The cyberpunk cut track the twelve diamonds sit on.
+            CyberBox {
                 x: 46
                 y: 2
                 width: root.gridW - 92
                 height: 28
-                radius: 14
-                color: mt.surfaceHover
-                border.width: 2
-                border.color: mt.line
-                antialiasing: true
+                cutTR: 7
+                cutBL: 6
+                fillColor: mt.surfaceHover
+                borderWidth: 1.5
+                borderColor: mt.line
             }
 
             Item {
@@ -803,7 +806,7 @@ SekaiPopup {
                     y: 22
                     width: 14
                     height: 3
-                    radius: 1.5
+                    radius: 0
                     color: mt.ink
                     x: root.viewMonth * lane.pitch + (lane.pitch - width) / 2
                     Behavior on x {

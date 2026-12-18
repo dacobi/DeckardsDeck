@@ -19,21 +19,21 @@ Item {
     property color inkColor: mt.chipInk
     property color gemColor: mt.dark ? mt.accentMint : mt.colBorder
 
-    implicitWidth: Math.ceil(label.implicitWidth + 40 + tab.lean)
+    implicitWidth: Math.ceil(label.implicitWidth + 36)
     implicitHeight: 24
 
-    Slant {
+    CyberBox {
         id: tab
         anchors.fill: parent
-        skew: 0.22
-        radius: 8
-        color: root.tabColor
+        cutTR: 6
+        cutBL: 5
+        fillColor: root.tabColor
         borderColor: mt.line
-        borderWidth: 2
+        borderWidth: 1.5
     }
 
     DiamondDot {
-        x: tab.lean / 2 + 10
+        x: 10
         y: (root.height - height) / 2
         size: 7
         lit: true
@@ -43,7 +43,7 @@ Item {
 
     Text {
         id: label
-        x: tab.lean / 2 + 26
+        x: 24
         anchors.verticalCenter: parent.verticalCenter
         text: root.text.toUpperCase()
         color: root.inkColor

@@ -83,7 +83,6 @@ Item {
                 shadowDy: 3
                 cornerRadius: 10
                 ringWidth: 3
-                rotation: 4
                 transformOrigin: Item.Center
                 scale: stampPopValue
                 fillColor: mt.chipFill
@@ -117,15 +116,15 @@ Item {
         }
 
         // ===== the gauge =====
-        Rectangle {
+        CyberBox {
             id: track
             width: root.width
             height: 68
-            radius: 18
-            color: Qt.rgba(mt.colBorder.r, mt.colBorder.g, mt.colBorder.b, 0.28)
-            border.width: 2
-            border.color: mt.line
-            antialiasing: true
+            cutTR: 10
+            cutBL: 9
+            fillColor: Qt.rgba(mt.colBorder.r, mt.colBorder.g, mt.colBorder.b, 0.28)
+            borderWidth: 1.8
+            borderColor: mt.line
 
             Item {
                 id: gauge
@@ -164,24 +163,24 @@ Item {
                             Slant {
                                 anchors.fill: parent
                                 skew: gauge.skew
-                                radius: 9
+                                radius: 0
                                 color: mt.surfaceHover
                                 borderColor: mt.line
-                                borderWidth: 3
+                                borderWidth: 2
                             }
 
-                            // The load in this segment: a narrower slant filling
+                            // The load in this segment: a narrower sharp-cornered slant filling
                             // from the left, at full colour.
                             Slant {
                                 height: parent.height
                                 width: seg.f >= 1 ? parent.width
                                     : gauge.lean + Math.max(12, (parent.width - gauge.lean) * seg.f)
                                 skew: gauge.skew
-                                radius: 9
+                                radius: 0
                                 color: root.hot ? "#e0575b" : (root.plain ? root.tint : "transparent")
                                 gradient: (root.hot || root.plain) ? null : accentGradient
                                 borderColor: mt.line
-                                borderWidth: 3
+                                borderWidth: 2
                                 opacity: seg.f > 0 ? 1 : 0
                                 Behavior on opacity {
                                     NumberAnimation { duration: 160 }

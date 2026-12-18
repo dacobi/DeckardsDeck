@@ -277,7 +277,7 @@ SekaiPopup {
                     }
                 }
 
-                // The weather as a tilted dark disc: poke it.
+                // The weather badge: straight cyberpunk cut keycap.
                 Pill {
                     id: disc
                     x: plate.width - width - 14
@@ -287,7 +287,6 @@ SekaiPopup {
                     cornerRadius: 41
                     ringWidth: 4
                     shadowDy: 4
-                    rotation: 6
                     transformOrigin: Item.Center
                     pressed: discArea.pressed
                     fillColor: mt.chipFill
@@ -356,23 +355,22 @@ SekaiPopup {
                 font.styleName: mt.fontStyleBold
             }
 
-            Slant {
+            CyberBox {
                 id: placeTab
                 readonly property string label: root.hasData && root.source.areaText !== "" ? root.source.areaText : "Weather"
                 x: 2
                 y: 102
-                width: Math.min(placeProbe.implicitWidth + 50 + height * skew, root.innerW - 52)
+                width: Math.min(placeProbe.implicitWidth + 46, root.innerW - 52)
                 height: 30
-                skew: 0.2
-                radius: 10
-                color: mt.chipFill
+                cutTR: 7
+                cutBL: 6
+                fillColor: mt.chipFill
                 borderColor: mt.line
-                borderWidth: 3
+                borderWidth: 1.6
             }
 
-            // Text goes NEXT to the Slant (a child would lean with it).
             Row {
-                x: placeTab.x + placeTab.lean / 2 + 12
+                x: placeTab.x + 12
                 y: placeTab.y
                 height: placeTab.height
                 spacing: 4
@@ -387,7 +385,7 @@ SekaiPopup {
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(0, placeTab.width - placeTab.lean - 40)
+                    width: Math.max(0, placeTab.width - 38)
                     elide: Text.ElideRight
                     text: placeTab.label
                     color: mt.chipInk
@@ -466,9 +464,7 @@ SekaiPopup {
                     anchors.fill: parent
                     scale: (0.55 + 0.45 * WM.outBack(humTile.t, 2.2)) * (humArea.containsMouse ? 1.05 : 1)
                     opacity: Math.min(1, humTile.t * 2.5)
-                    rotation: humArea.containsMouse ? 0 : -1.6
                     transformOrigin: Item.Center
-                    Behavior on rotation { NumberAnimation { duration: 200; easing.type: Easing.OutBack; easing.overshoot: 2 } }
 
                     Pill {
                         anchors.fill: parent
@@ -511,9 +507,7 @@ SekaiPopup {
                     anchors.fill: parent
                     scale: (0.55 + 0.45 * WM.outBack(windTile.t, 2.2)) * (windArea.containsMouse ? 1.05 : 1)
                     opacity: Math.min(1, windTile.t * 2.5)
-                    rotation: windArea.containsMouse ? 0 : 1.2
                     transformOrigin: Item.Center
-                    Behavior on rotation { NumberAnimation { duration: 200; easing.type: Easing.OutBack; easing.overshoot: 2 } }
 
                     Pill {
                         anchors.fill: parent
@@ -603,9 +597,7 @@ SekaiPopup {
                     anchors.fill: parent
                     scale: (0.55 + 0.45 * WM.outBack(uvTile.t, 2.2)) * (uvArea.containsMouse ? 1.05 : 1)
                     opacity: Math.min(1, uvTile.t * 2.5)
-                    rotation: uvArea.containsMouse ? 0 : -1.2
                     transformOrigin: Item.Center
-                    Behavior on rotation { NumberAnimation { duration: 200; easing.type: Easing.OutBack; easing.overshoot: 2 } }
 
                     Pill {
                         anchors.fill: parent
@@ -647,17 +639,17 @@ SekaiPopup {
             }
         }
 
-        // ===== feels like / pressure / visibility: one slim strip =====
-        Rectangle {
+        // ===== feels like / pressure / visibility: one slim cyberpunk cut strip =====
+        CyberBox {
             id: strip
             visible: root.hasData
             width: root.innerW
             height: 42
-            radius: 14
-            color: mt.surfaceHover
-            border.width: 2
-            border.color: mt.line
-            antialiasing: true
+            cutTR: 8
+            cutBL: 7
+            fillColor: mt.surfaceHover
+            borderWidth: 1.5
+            borderColor: mt.line
             opacity: Math.min(1, WM.clamp01((root.wave * root.waveMs - 160) / 250) * 2)
 
             Repeater {
@@ -705,7 +697,7 @@ SekaiPopup {
                         width: 6
                         height: strip.height - 18
                         skew: 0.4
-                        radius: 1
+                        radius: 0
                         color: Qt.rgba(mt.ink.r, mt.ink.g, mt.ink.b, 0.22)
                     }
                 }
@@ -748,14 +740,14 @@ SekaiPopup {
             readonly property var pts: WM.curvePoints(hourly.readings.map(h => WM.firstNumber(h.temp)),
                                                       24, root.innerW - 48, 50, 72)
 
-            // The lane the notes run along.
-            Rectangle {
+            // The cyberpunk cut lane the notes run along.
+            CyberBox {
                 anchors.fill: parent
-                radius: 14
-                color: Qt.rgba(mt.colBorder.r, mt.colBorder.g, mt.colBorder.b, 0.28)
-                border.width: 2
-                border.color: mt.line
-                antialiasing: true
+                cutTR: 10
+                cutBL: 9
+                fillColor: Qt.rgba(mt.colBorder.r, mt.colBorder.g, mt.colBorder.b, 0.28)
+                borderWidth: 1.8
+                borderColor: mt.line
             }
 
             // The curve through the notes: a navy line under a light one, like a sticker's edge.
@@ -817,12 +809,13 @@ SekaiPopup {
                     width: note.colW
                     height: hourly.height
 
-                    // The column under the pointer.
-                    Rectangle {
+                    // The cyberpunk cut column under the pointer.
+                    CyberBox {
                         anchors.fill: parent
                         anchors.margins: 3
-                        radius: 11
-                        color: mt.surfaceHover
+                        cutTR: 6
+                        cutBL: 5
+                        fillColor: mt.surfaceHover
                         opacity: note.hovered ? 1 : 0
                         Behavior on opacity {
                             NumberAnimation { duration: 120 }
@@ -957,15 +950,15 @@ SekaiPopup {
                         scale: dayRow.hovered ? 1.015 : 1
                         Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: 2 } }
 
-                        Rectangle {
+                        CyberBox {
                             id: rowBg
                             anchors.fill: parent
-                            radius: 14
-                            color: mt.surfaceHover
-                            border.width: 2
-                            border.color: dayRow.hovered ? mt.accentMint : mt.line
-                            antialiasing: true
-                            Behavior on border.color { ColorAnimation { duration: 120 } }
+                            cutTR: 8
+                            cutBL: 7
+                            fillColor: mt.surfaceHover
+                            borderWidth: 1.5
+                            borderColor: dayRow.hovered ? mt.accentMint : mt.line
+                            Behavior on borderColor { ColorAnimation { duration: 120 } }
 
                             // The chance of rain, filling the row from the left.
                             Rectangle {
@@ -973,23 +966,25 @@ SekaiPopup {
                                 y: 2
                                 height: parent.height - 4
                                 width: Math.max(0, (parent.width - 4) * Math.min(1, dayRow.modelData.rain / 100) * WM.outBack(dayRow.t, 1.4))
-                                radius: 12
+                                radius: 0
                                 color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.2)
                             }
                         }
 
-                        // The day, on a slanted tab (today's is the gradient one).
-                        Slant {
+                        // The day, on a cyberpunk cut badge (today's is the gradient one).
+                        CyberBox {
                             x: 6
                             y: 7
                             width: 64
                             height: 26
-                            skew: 0.2
-                            radius: 8
-                            color: dayRow.isToday ? "transparent" : mt.chipFill
-                            gradient: dayRow.isToday ? accentGradient : null
-                            borderColor: mt.line
-                            borderWidth: 2
+                            cutTR: 6
+                            cutBL: 5
+                            fillColor: mt.chipFill
+                            useGradient: dayRow.isToday
+                            gradientStart: mt.accentMint
+                            gradientEnd: mt.accentCyan
+                            borderColor: dayRow.isToday ? mt.accentCyan : mt.line
+                            borderWidth: 1.5
                         }
                         Text {
                             x: 6

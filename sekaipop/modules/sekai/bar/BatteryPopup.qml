@@ -248,7 +248,6 @@ SekaiPopup {
                 shadowDy: 4
                 cornerRadius: 13
                 ringWidth: 4
-                rotation: 6
                 transformOrigin: Item.Center
                 scale: stampPopValue
                 pressed: stampArea.pressed
@@ -323,15 +322,15 @@ SekaiPopup {
             }
         }
 
-        Rectangle {
+        CyberBox {
             id: track
             width: root.innerW
             height: 68
-            radius: 18
-            color: Qt.rgba(mt.colBorder.r, mt.colBorder.g, mt.colBorder.b, 0.28)
-            border.width: 2
-            border.color: mt.line
-            antialiasing: true
+            cutTR: 10
+            cutBL: 9
+            fillColor: Qt.rgba(mt.colBorder.r, mt.colBorder.g, mt.colBorder.b, 0.28)
+            borderWidth: 1.8
+            borderColor: mt.line
 
             Item {
                 id: gauge
@@ -383,24 +382,24 @@ SekaiPopup {
                                 Slant {
                                     anchors.fill: parent
                                     skew: gauge.skew
-                                    radius: 9
+                                    radius: 0
                                     color: mt.surfaceHover
                                     borderColor: mt.line
-                                    borderWidth: 3
+                                    borderWidth: 2
                                 }
 
                                 // The charge in this segment. A part-full one is a
-                                // narrower slant filling from the left, at full colour.
+                                // narrower sharp-cornered slant filling from the left, at full colour.
                                 Slant {
                                     height: parent.height
                                     width: seg.f >= 1 ? parent.width
                                         : gauge.lean + Math.max(12, (parent.width - gauge.lean) * seg.f)
                                     skew: gauge.skew
-                                    radius: 9
+                                    radius: 0
                                     color: root.low ? "#e0575b" : "transparent"
                                     gradient: root.low ? null : accentGradient
                                     borderColor: mt.line
-                                    borderWidth: 3
+                                    borderWidth: 2
                                     opacity: seg.f > 0 ? 1 : 0
                                     Behavior on opacity {
                                         NumberAnimation { duration: 160 }
@@ -421,7 +420,7 @@ SekaiPopup {
                     y: -1
                     width: 3
                     height: gauge.height + 2
-                    radius: 1.5
+                    radius: 0
                     color: mt.ink
                 }
 
@@ -643,15 +642,15 @@ SekaiPopup {
             text: "Power mode"
         }
 
-        Rectangle {
+        CyberBox {
             id: modes
             width: root.innerW
             height: 56
-            radius: 18
-            color: mt.surfaceHover
-            border.width: 3
-            border.color: mt.line
-            antialiasing: true
+            cutTR: 9
+            cutBL: 8
+            fillColor: mt.surfaceHover
+            borderWidth: 1.8
+            borderColor: mt.line
 
             readonly property var defs: [
                 { icon: "eco", label: "Saver", profile: PowerProfile.PowerSaver },
@@ -667,18 +666,20 @@ SekaiPopup {
                 return -1
             }
 
-            // The thumb that slides under the chosen mode.
-            Rectangle {
+            // The cyberpunk cut thumb that slides under the chosen mode.
+            CyberBox {
                 visible: modes.activeIndex >= 0
                 y: 3
                 width: modes.slot
                 height: modes.height - 6
                 x: 3 + Math.max(0, modes.activeIndex) * modes.slot
-                radius: 15
-                gradient: accentGradient
-                border.width: 3
-                border.color: mt.line
-                antialiasing: true
+                cutTR: 7
+                cutBL: 6
+                useGradient: true
+                gradientStart: mt.accentMint
+                gradientEnd: mt.accentCyan
+                borderWidth: 1.8
+                borderColor: mt.accentCyan
                 Behavior on x {
                     NumberAnimation { duration: 300; easing.type: Easing.OutBack; easing.overshoot: 1.8 }
                 }
