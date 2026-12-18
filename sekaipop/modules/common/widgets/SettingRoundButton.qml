@@ -40,21 +40,39 @@ Item {
 
     // The side of the square that, turned 45 degrees, is `size` across.
     readonly property real side: root.edgy ? size * 0.82 : size * 0.7
+    readonly property real cutTR: Math.max(6, Math.round(root.side * 0.22))
+    readonly property real cutBL: Math.max(5, Math.round(root.side * 0.18))
     readonly property real shadowDx: mt.settingsFlat ? 0 : (3 + 2 * litP)
     readonly property real shadowDy: 3 + 1 * litP
 
     implicitWidth: size + 5
     implicitHeight: size + 5
 
+    // Legacy diamond shadow (SekaiPop)
     Rectangle {
+        visible: !root.edgy
         x: (root.size - root.side) / 2 + root.shadowDx
         y: (root.size - root.side) / 2 + root.shadowDy
         width: root.side
         height: root.side
-        radius: root.edgy ? mt.settingsRadiusInner : root.side * 0.3
-        rotation: root.edgy ? 0 : 45
+        radius: root.side * 0.3
+        rotation: 45
         color: mt.pLineShadow
         antialiasing: true
+    }
+
+    // Cyberpunk chamfered ghost shadow
+    CyberBox {
+        visible: root.edgy
+        x: (root.size - root.side) / 2 + root.shadowDx
+        y: (root.size - root.side) / 2 + root.shadowDy
+        width: root.side
+        height: root.side
+        cutTR: root.cutTR
+        cutBL: root.cutBL
+        fillColor: Qt.rgba(0.02, 0.02, 0.05, mt.dark ? 0.78 : 0.28)
+        borderWidth: 1.2
+        borderColor: Qt.rgba(mt.line.r, mt.line.g, mt.line.b, mt.dark ? 0.72 : 0.38)
     }
 
     Item {
@@ -81,24 +99,45 @@ Item {
             }
         }
 
-        Rectangle {
-            id: outline
+        // Cyberpunk cut-corner cap
+        CyberBox {
+            visible: root.edgy
             anchors.centerIn: parent
             width: root.side
             height: root.side
-            radius: root.edgy ? mt.settingsRadiusInner : root.side * 0.3
-            rotation: root.edgy ? 0 : 45
-            color: root.edgy
-                ? (root.litP > 0.05
-                    ? Qt.tint(mt.hudSurface, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.22 * root.litP))
-                    : mt.hudSurface)
-                : mt.pRingWhite
-            border.width: root.edgy ? 2 : (3 + 1 * root.litP)
-            border.color: root.edgy ? (root.litP > 0.5 ? mt.accentCyan : mt.hudBorder) : mt.pLine
+            cutTR: root.cutTR
+            cutBL: root.cutBL
+            fillColor: root.litP > 0.05
+                ? Qt.tint(mt.hudSurface, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.22 * root.litP))
+                : mt.hudSurface
+            borderWidth: 2
+            borderColor: root.litP > 0.5 ? mt.accentCyan : mt.hudBorder
+
+            Rectangle {
+                x: 0
+                y: 0
+                width: Math.max(6, Math.round(root.side * 0.26))
+                height: 2
+                color: mt.accentCyan
+                opacity: 0.45 + 0.55 * root.litP
+            }
+        }
+
+        // Legacy diamond cap (SekaiPop)
+        Rectangle {
+            id: outline
+            visible: !root.edgy
+            anchors.centerIn: parent
+            width: root.side
+            height: root.side
+            radius: root.side * 0.3
+            rotation: 45
+            color: mt.pRingWhite
+            border.width: 3 + 1 * root.litP
+            border.color: mt.pLine
             antialiasing: true
 
             Rectangle {
-                visible: !root.edgy
                 anchors.fill: parent
                 anchors.margins: outline.border.width + 3 * root.litP
                 radius: Math.max(0, outline.radius - anchors.margins)
@@ -107,7 +146,6 @@ Item {
             }
 
             Rectangle {
-                visible: !root.edgy
                 anchors.fill: parent
                 anchors.margins: outline.border.width + 3
                 radius: Math.max(0, outline.radius - anchors.margins)

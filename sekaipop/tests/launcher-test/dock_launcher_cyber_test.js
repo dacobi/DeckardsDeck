@@ -79,4 +79,13 @@ assert.ok(!/ShapePath\s*\{\s*readonly property/.test(pill),
 assert.ok(/hudNotchEdge:\s*dockWindow\.vertical \? dockWindow\.position : "bottom"/.test(dock),
           "Dock passes vertical position to Pill.hudNotchEdge")
 
+// 6. SearchPill & SettingRoundButton cyberpunk alignment (Settings, Wallpaper Picker, CheatSheet, Welcome Defaults)
+const searchPill = readRaw("modules/common/widgets/SearchPill.qml")
+assert.ok(/CyberBox\s*\{[\s\S]{0,200}cutTR:\s*root\.cutTR/.test(searchPill), "SearchPill uses CyberBox body")
+assert.ok(/Directories\.asset\("images\/hud-dot-tile\.png"\)/.test(searchPill), "SearchPill tiles hud-dot-tile.png")
+assert.ok(/CyberBox\s*\{\s*id:\s*clearBtn/.test(searchPill), "SearchPill clear button uses CyberBox")
+
+const roundBtn = readRaw("modules/common/widgets/SettingRoundButton.qml")
+assert.ok((roundBtn.match(/CyberBox\s*\{/g) || []).length >= 2, "SettingRoundButton uses CyberBox for shadow and cap")
+
 console.log("dock_launcher_cyber_test: ok")
