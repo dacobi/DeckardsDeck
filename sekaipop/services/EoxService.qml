@@ -576,7 +576,7 @@ Singleton {
 
     Timer {
         id: revealFreePlTimer
-        interval: 24
+        interval: 8
         repeat: false
         onTriggered: {
             root.freePlaylistReady = true
@@ -586,7 +586,7 @@ Singleton {
 
     Timer {
         id: revealFreePlFallback
-        interval: 180
+        interval: 120
         repeat: false
         onTriggered: root.freePlaylistReady = true
     }
@@ -766,8 +766,8 @@ Singleton {
     }
 
     // Immediate detach when user pulls a docked Playlist titlebar past 16px:
-    // 1. Atomically resize+move Echoes Of XMMS back to Main-only at (anchorX, anchorY) (0 center-shift frames!)
-    // 2. Spawn detached EoxPlaylistWindow invisible (opacity 0), place it on openwindow at ~28px offset, then reveal (0 monitor-center flash!)
+    // Mounts detached EoxPlaylistWindow immediately in parallel (opacity 0 until openwindow places it ~8ms later)
+    // while atomically shrinking+pinning Echoes Of XMMS at (anchorX, anchorY).
     function detachDockedPlaylist(dxPx, dyPx, factor) {
         const anchor = root._captureMainAnchor()
         if (!anchor) {
@@ -790,28 +790,19 @@ Singleton {
         root.freePlaylistReady = false
         revealFreePlFallback.restart()
         root._resetSnapTracking()
-        root._suppressSnapUntil = Date.now() + 500
+        root._suppressSnapUntil = Date.now() + 450
 
-        if (anchor.prevSide === "left") {
-            // For left-detach, Main shifts back to x=0 inside EoxWindow, so flip dockSide + batch together
-            root.dockSide = "free"
-            Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(anchor.addr, targetW, targetH, anchor.anchorX, anchor.anchorY)])
-            root.notifyWindowActivity()
-            root.persist()
-            return
-        }
-
-        // For bottom/right-detach, Main is already at (0,0): resize+pin atomically FIRST, then flip dockSide = "free"
-        root._runAtomicMainResizeMove(anchor.addr, targetW, targetH, anchor.anchorX, anchor.anchorY, () => {
-            root.dockSide = "free"
-            root.notifyWindowActivity()
-            root.persist()
-        })
+        root.dockSide = "free"
+        Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(anchor.addr, targetW, targetH, anchor.anchorX, anchor.anchorY)])
+        root._pinMainAt(anchor.addr, anchor.anchorX, anchor.anchorY)
+        root.notifyWindowActivity()
+        root.persist()
     }
 
     // Merge a free Playlist into Main's bottom / right / left edge.
     // Rule: Main ALWAYS stays completely still at (main.x, main.y); only Playlist moves.
-    // Atomic hyprctl --batch resizes+positions Echoes Of XMMS BEFORE flipping dockSide so 0 frames glitch!
+    // Flips dockSide + fires atomic hyprctl --batch resize+move together so Qt commits the full
+    // transparent composite buffer in lockstep (no unrendered square box flash in the L-cutout!).
     function _mergeFreePlaylistIntoSide(side, main, pl) {
         const f = Math.max(0.25, root.lastUiFactor || 1.0)
         root.setPlaylistSize(Math.round(pl.w / f), Math.round(pl.h / f), false)
@@ -825,21 +816,12 @@ Singleton {
         root._resetSnapTracking()
         root._pendingFreePos = null
         root.freePlaylistReady = true
-
-        if (side === "left") {
-            // For left-snap, Main shifts inside the composite canvas (mainX = plW), so flip dockSide + batch together
-            root.dockSide = side
-            if (main && main.addr)
-                Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(main.addr, targetW, targetH, targetWinX, targetWinY)])
-            root.persist()
-            return
+        root.dockSide = side
+        if (main && main.addr) {
+            Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(main.addr, targetW, targetH, targetWinX, targetWinY)])
+            root._pinMainAt(main.addr, targetWinX, targetWinY)
         }
-
-        // For bottom/right-snap, Main stays at (0,0) inside composite canvas: resize+pin atomically FIRST, then mount docked Playlist!
-        root._runAtomicMainResizeMove(main ? main.addr : "", targetW, targetH, targetWinX, targetWinY, () => {
-            root.dockSide = side
-            root.persist()
-        })
+        root.persist()
     }
 
     function _checkFreeWindowSnap() {
