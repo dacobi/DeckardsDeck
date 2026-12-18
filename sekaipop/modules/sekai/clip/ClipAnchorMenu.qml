@@ -15,8 +15,12 @@ DockCard {
     property string screenName: ""
     property var rec: null
     property int workspaceNumber: 1
+    property int visibleWinCount: 0
+    property int hiddenWinCount: 0
     signal saveWorkspaceRequested()
     signal restoreWorkspaceRequested()
+    signal hideAllRequested()
+    signal showAllRequested()
     signal growReversePicked(bool reverse)
     signal resetCornerRequested()
     signal closeRequested()
@@ -431,6 +435,111 @@ DockCard {
             onClicked: {
                 root.closeRequested()
                 root.restoreWorkspaceRequested()
+            }
+        }
+
+        // Bulk window visibility (minimize all / restore all to prior layout)
+        Row {
+            width: root.menuW
+            spacing: 6
+            readonly property real bw: Math.floor((root.menuW - 6) / 2)
+
+            Rectangle {
+                id: hideAllBtn
+                readonly property bool canRun: root.visibleWinCount > 0
+                width: parent.bw
+                height: 34
+                radius: mt.edgy ? 5 : 10
+                opacity: canRun ? 1.0 : 0.42
+                color: (canRun && hideAllArea.containsMouse)
+                    ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, hideAllArea.pressed ? 0.34 : 0.20)
+                    : (canRun ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.08) : "transparent")
+                border.width: 1
+                border.color: (canRun && hideAllArea.containsMouse)
+                    ? mt.accentCyan
+                    : (canRun ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.32) : mt.surfaceDivider)
+                antialiasing: true
+
+                Row {
+                    anchors.centerIn: parent
+                    spacing: 6
+
+                    MaterialIcon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "visibility_off"
+                        size: 16
+                        color: hideAllBtn.canRun ? mt.accentCyan : mt.inkSub
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Hide All"
+                        color: hideAllBtn.canRun ? mt.ink : mt.inkSub
+                        font.family: mt.fontFamily
+                        font.pixelSize: 12
+                        font.weight: Font.ExtraBold
+                    }
+                }
+
+                MouseArea {
+                    id: hideAllArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    enabled: hideAllBtn.canRun
+                    cursorShape: hideAllBtn.canRun ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: {
+                        root.closeRequested()
+                        root.hideAllRequested()
+                    }
+                }
+            }
+
+            Rectangle {
+                id: showAllBtn
+                readonly property bool canRun: root.hiddenWinCount > 0
+                width: parent.bw
+                height: 34
+                radius: mt.edgy ? 5 : 10
+                opacity: canRun ? 1.0 : 0.42
+                color: (canRun && showAllArea.containsMouse)
+                    ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, showAllArea.pressed ? 0.34 : 0.20)
+                    : (canRun ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.08) : "transparent")
+                border.width: 1
+                border.color: (canRun && showAllArea.containsMouse)
+                    ? mt.accentCyan
+                    : (canRun ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.32) : mt.surfaceDivider)
+                antialiasing: true
+
+                Row {
+                    anchors.centerIn: parent
+                    spacing: 6
+
+                    MaterialIcon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "visibility"
+                        size: 16
+                        color: showAllBtn.canRun ? mt.accentCyan : mt.inkSub
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Show All"
+                        color: showAllBtn.canRun ? mt.ink : mt.inkSub
+                        font.family: mt.fontFamily
+                        font.pixelSize: 12
+                        font.weight: Font.ExtraBold
+                    }
+                }
+
+                MouseArea {
+                    id: showAllArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    enabled: showAllBtn.canRun
+                    cursorShape: showAllBtn.canRun ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: {
+                        root.closeRequested()
+                        root.showAllRequested()
+                    }
+                }
             }
         }
 

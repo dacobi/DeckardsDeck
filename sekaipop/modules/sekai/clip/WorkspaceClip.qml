@@ -291,6 +291,52 @@ PanelWindow {
         return { byClass: byClass, focused: focusedCls }
     }
 
+    readonly property int visibleWinCount: {
+        const byClass = clipWin.workspaceRunning.byClass
+        let n = 0
+        for (const cls in byClass) {
+            const e = byClass[cls]
+            if (e)
+                n += Math.max(0, e.count - e.minCount)
+        }
+        return n
+    }
+
+    readonly property int hiddenWinCount: {
+        const byClass = clipWin.workspaceRunning.byClass
+        let n = 0
+        for (const cls in byClass) {
+            const e = byClass[cls]
+            if (e)
+                n += Math.max(0, e.minCount)
+        }
+        return n
+    }
+
+    // Physical workspace IDs belonging to this Clip's current scope
+    // (single monitor slice or all combined monitors when !splitCombined).
+    function scopedWorkspaceIds() {
+        const mode = WorkspaceSyncService.mode
+        const monRef = clipWin.hyprMonitor || clipWin.screenName
+        const combinedMon = (mode === "combined") || (mode === "partial" && WorkspaceSyncService.isMonitorCombined(monRef))
+        if (combinedMon && !ClipService.splitCombined) {
+            const mons = WorkspaceSyncService.sortedMonitors()
+            const ids = []
+            const k = clipWin.activeLogicalWs
+            for (let i = 0; i < mons.length; i++) {
+                const m = mons[i]
+                if (!m || !m.name || !WorkspaceSyncService.isMonitorCombined(m))
+                    continue
+                const phys = WorkspaceSyncService.monitorIndex(m) * 10 + k
+                if (phys > 0)
+                    ids.push(phys)
+            }
+            if (ids.length > 0)
+                return ids
+        }
+        return clipWin.myPhysicalWs > 0 ? [clipWin.myPhysicalWs] : []
+    }
+
     property var openApps: []
 
     function refreshOpenApps() {
@@ -2182,6 +2228,8 @@ PanelWindow {
                     screenName: clipWin.screenName
                     rec: clipWin.rec
                     workspaceNumber: clipWin.activeLogicalWs
+                    visibleWinCount: clipWin.visibleWinCount
+                    hiddenWinCount: clipWin.hiddenWinCount
                     position: clipWin.position
                     dockPill: pillBox
                     anchorX: clipWin.anchorMenuAnchorX >= 0
@@ -2193,6 +2241,8 @@ PanelWindow {
                     open: clipWin.anchorMenuOpen && !clipWin.editing
                     onSaveWorkspaceRequested: WorkspaceSyncService.saveWorkspaceFor(clipWin.screen, clipWin.hyprMonitor)
                     onRestoreWorkspaceRequested: WorkspaceSyncService.restoreWorkspaceFor(clipWin.screen, clipWin.hyprMonitor)
+                    onHideAllRequested: DockService.hideAllOnWorkspaces(clipWin.scopedWorkspaceIds())
+                    onShowAllRequested: DockService.showAllOnWorkspaces(clipWin.scopedWorkspaceIds())
                     onGrowReversePicked: rev => clipWin.setGrowReverse(rev)
                     onResetCornerRequested: ClipService.snapToCorner(clipWin.screenName, ClipService.defaultCorner, true)
                     onCloseRequested: clipWin.anchorMenuOpen = false

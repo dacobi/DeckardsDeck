@@ -230,6 +230,8 @@ ok(/springBackAnim/.test(clipSrc) && /shouldBreakLoose/.test(clipSrc) && /detect
 ok(!/dragRemoveReady/.test(clipSrc) && !/actionSlot/.test(clipSrc), "WorkspaceClip omits Launcher +/-/X/drag-app features");
 ok(/WlrLayershell\.layer:\s*WlrLayer\.Top/.test(clipSrc), "WorkspaceClip stays on Top layer across all hiding modes");
 ok(/Save Workspace/.test(menuSrc) && /Restore Workspace/.test(menuSrc), "ClipAnchorMenu exposes Save & Restore Workspace");
+ok(/Hide All/.test(menuSrc) && /Show All/.test(menuSrc) && /hideAllRequested/.test(menuSrc) && /showAllRequested/.test(menuSrc), "ClipAnchorMenu exposes Hide All & Show All actions");
+ok(/hideAllOnWorkspaces/.test(clipSrc) && /showAllOnWorkspaces/.test(clipSrc) && /scopedWorkspaceIds/.test(clipSrc), "WorkspaceClip wires Hide All & Show All via DockService on scoped workspaces");
 ok(/CLIP · WORKSPACE "\s*\+\s*root\.workspaceNumber[\s\S]{0,80}" · "\s*\+\s*root\.screenName/.test(menuSrc), "ClipAnchorMenu header displays CLIP · WORKSPACE # · MONITOR-ID");
 ok(/Never hide/.test(menuSrc) && !/Always on top/.test(menuSrc), "ClipAnchorMenu labels off mode as Never hide and removes redundant Always on top toggle");
 ok(/Fade enabled/.test(menuSrc) && /Fade delay/.test(menuSrc) && /Final transparency/.test(menuSrc) && /SliderRow/.test(menuSrc), "ClipAnchorMenu exposes Never-hide Fade enabled toggle, Fade delay, and Transparency slider");
