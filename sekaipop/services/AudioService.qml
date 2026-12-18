@@ -19,12 +19,13 @@ Singleton {
 
     readonly property string script: Directories.script("audio/audio-control.sh")
 
-    // Driven by SoundDevicesPanel.visible (active) and SettingsPageQuick.visible
-    // (quickPageActive) so pactl subscribe and mic tests stop cleanly whenever
-    // neither sound UI is on screen.
+    // Driven by SoundDevicesPanel.visible (active), SettingsPageQuick.visible
+    // (quickPageActive), and SettingsPageDefaults Advanced Sound (defaultsPageActive)
+    // so pactl subscribe and mic tests stop cleanly whenever no sound UI is on screen.
     property bool active: false
     property bool quickPageActive: false
-    readonly property bool anyActive: root.active || root.quickPageActive
+    property bool defaultsPageActive: false
+    readonly property bool anyActive: root.active || root.quickPageActive || root.defaultsPageActive
     property bool showUnplugged: false
 
     property string defaultSink: ""

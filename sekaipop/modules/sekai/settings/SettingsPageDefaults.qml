@@ -43,6 +43,29 @@ SettingsPage {
     // Dirty-field tracking so untouched settings are never overwritten on Apply
     property var touched: ({})
     property bool applied: false
+    property bool advancedOpen: false
+
+    Binding {
+        target: AudioService
+        property: "defaultsPageActive"
+        value: page.visible && page.advancedOpen
+    }
+
+    Timer {
+        interval: 3000
+        repeat: true
+        running: page.visible && page.advancedOpen
+        triggeredOnStart: true
+        onTriggered: DisplayService.refresh()
+    }
+
+    onAdvancedOpenChanged: {
+        if (page.advancedOpen) {
+            DefaultAppsService.refresh()
+            DisplayService.refresh()
+        }
+        Qt.callLater(page.refreshSections)
+    }
 
     readonly property var secondLanguageOptions: {
         const primary = KeyboardLayoutService.primaryLayout
@@ -76,6 +99,7 @@ SettingsPage {
         page.isFirstRun = autoFirst
         page.applied = false
         page.touched = ({})
+        page.advancedOpen = false
 
         page.use24h = SettingsService.flag("time.use24h")
         page.secondLayout = KeyboardLayoutService.secondLayout || ""
@@ -206,6 +230,9 @@ SettingsPage {
         if (!page.applied && page.touched.colorScheme && page.initialColorScheme !== "") {
             ThemeService.pickTheme(page.screenName, page.initialColorScheme)
         }
+        if (DisplayService.dirty && !DisplayService.confirming) {
+            DisplayService.discard()
+        }
         page.touched = ({})
     }
 
@@ -226,9 +253,9 @@ SettingsPage {
         }
     }
 
-    // ===== 1. Time & Language =====
+    // ===== 1. Time =====
     SectionCard {
-        title: "Time & language"
+        title: "Time"
         icon: "schedule"
 
         SettingToggle {
@@ -239,33 +266,6 @@ SettingsPage {
             onToggled: {
                 page.use24h = !page.use24h
                 page.markTouched("use24h")
-            }
-        }
-
-        SettingChoice {
-            label: "Secondary language (optional)"
-            sublabel: "Add an optional second keyboard layout to switch from the bar"
-            current: page.secondLayout
-            options: page.secondLanguageOptions
-            onPicked: id => {
-                page.secondLayout = id
-                page.markTouched("secondLayout")
-            }
-        }
-
-        SettingText {
-            label: "Custom second language code"
-            sublabel: "Enter any XKB layout code (e.g. dk, se, de, fr, jp) and press Enter"
-            value: page.secondLayoutDraft
-            placeholder: "optional XKB code, press Enter"
-            clearable: false
-            onSubmitted: text => {
-                const code = text.trim().toLowerCase()
-                if (/^[a-z0-9_-]{2,12}$/.test(code)) {
-                    page.secondLayout = code
-                    page.secondLayoutDraft = ""
-                    page.markTouched("secondLayout")
-                }
             }
         }
     }
@@ -484,7 +484,411 @@ SettingsPage {
         }
     }
 
-    // ===== 5. Reset =====
+    // ===== 5. Advanced Settings =====
+    SectionCard {
+        title: "Advanced settings"
+        icon: "tune"
+
+        SettingToggle {
+            icon: "tune"
+            label: "Show advanced settings"
+            detail: "Default apps · Dual language · Displays · Workspace modes · Sound"
+            checked: page.advancedOpen
+            onToggled: page.advancedOpen = !page.advancedOpen
+        }
+    }
+
+    // ===== 5a. Default Apps (Advanced) =====
+    SectionCard {
+        visible: page.advancedOpen
+        height: visible ? implicitHeight : 0
+        title: "Default apps"
+        icon: "apps"
+
+        SettingChoice {
+            label: "Terminal"
+            sublabel: "Super+Enter, Updates badge, $ cmd & terminal custom actions"
+            current: DefaultAppsService.terminal
+            options: DefaultAppsService.optionsFor("terminal")
+            onPicked: id => DefaultAppsService.setApp("terminal", id)
+        }
+
+        SettingChoice {
+            label: "Web browser"
+            sublabel: "Super+W & system web links (xdg-settings)"
+            current: DefaultAppsService.browser
+            options: DefaultAppsService.optionsFor("browser")
+            onPicked: id => DefaultAppsService.setApp("browser", id)
+        }
+
+        SettingChoice {
+            label: "File manager"
+            sublabel: "Super+E & folder links (xdg-mime)"
+            current: DefaultAppsService.fileManager
+            options: DefaultAppsService.optionsFor("fileManager")
+            onPicked: id => DefaultAppsService.setApp("fileManager", id)
+        }
+
+        SettingChoice {
+            label: "Code editor"
+            sublabel: "Super+C"
+            current: DefaultAppsService.codeEditor
+            options: DefaultAppsService.optionsFor("codeEditor")
+            onPicked: id => DefaultAppsService.setApp("codeEditor", id)
+        }
+
+        SettingChoice {
+            label: "Text editor"
+            sublabel: "Super+X"
+            current: DefaultAppsService.textEditor
+            options: DefaultAppsService.optionsFor("textEditor")
+            onPicked: id => DefaultAppsService.setApp("textEditor", id)
+        }
+
+        SettingAction {
+            icon: "refresh"
+            label: "Rescan installed apps"
+            detail: "Checks PATH for newly installed apps"
+            onActivated: DefaultAppsService.refresh()
+        }
+    }
+
+    // ===== 5b. Dual Language (Advanced) =====
+    SectionCard {
+        visible: page.advancedOpen
+        height: visible ? implicitHeight : 0
+        title: "Dual language"
+        icon: "language"
+
+        SettingChoice {
+            label: "Secondary language (optional)"
+            sublabel: "Add an optional second keyboard layout to switch from the bar"
+            current: page.secondLayout
+            options: page.secondLanguageOptions
+            onPicked: id => {
+                page.secondLayout = id
+                page.markTouched("secondLayout")
+            }
+        }
+
+        SettingText {
+            label: "Custom second language code"
+            sublabel: "Enter any XKB layout code (e.g. dk, se, de, fr, jp) and press Enter"
+            value: page.secondLayoutDraft
+            placeholder: "optional XKB code, press Enter"
+            clearable: false
+            onSubmitted: text => {
+                const code = text.trim().toLowerCase()
+                if (/^[a-z0-9_-]{2,12}$/.test(code)) {
+                    page.secondLayout = code
+                    page.secondLayoutDraft = ""
+                    page.markTouched("secondLayout")
+                }
+            }
+        }
+    }
+
+    // ===== 5c. Display Settings (Advanced) =====
+    SectionCard {
+        id: advDisplayCard
+        visible: page.advancedOpen
+        height: visible ? implicitHeight : 0
+        title: "Displays"
+        icon: "monitor"
+
+        Text {
+            width: advDisplayCard.innerWidth
+            wrapMode: Text.WordWrap
+            text: DisplayService.confirming
+                ? "Keep these display settings? If you don't answer, the screens go back to how they were in " + DisplayService.secondsLeft + " s."
+                : "Change what you need (move, resize, switch screens on or off), then press Apply. You get " + DisplayService.confirmSeconds + " seconds to keep it before it goes back, so a wrong mode can't leave you with a black screen."
+            color: DisplayService.confirming ? page.mt.pInk : page.mt.pInkSub
+            font.family: page.mt.fontFamily
+            font.pixelSize: 16
+            font.weight: DisplayService.confirming ? Font.ExtraBold : Font.Normal
+        }
+
+        Text {
+            visible: DisplayService.enabledCount > 1
+            width: advDisplayCard.innerWidth
+            wrapMode: Text.WordWrap
+            text: "Drag a screen to move it. It snaps to the edges of the others and can't sit on top of one."
+            color: page.mt.pInkSub
+            font.family: page.mt.fontFamily
+            font.pixelSize: 16
+        }
+
+        DisplayLayout {
+            visible: DisplayService.enabledCount > 1
+            width: advDisplayCard.innerWidth
+        }
+
+        Text {
+            readonly property var cut: DisplayService.unlinkedNames()
+            visible: DisplayService.enabledCount > 1 && cut.length > 0
+            width: advDisplayCard.innerWidth
+            wrapMode: Text.WordWrap
+            text: cut.join(", ") + (cut.length > 1 ? " don't" : " doesn't") + " touch the other screens, so the pointer can't get there. Drag it against an edge."
+            color: page.mt.pInk
+            font.family: page.mt.fontFamily
+            font.pixelSize: 16
+            font.weight: Font.ExtraBold
+        }
+
+        SettingChoice {
+            visible: DisplayService.enabledCount > 1
+            label: "Main screen"
+            sublabel: "Primary monitor (XWayland, login focus, Dock/Launcher default & Placed anchor) · applies immediately"
+            current: DisplayService.mainName
+            options: DisplayService.enabledNames.map(n => ({ id: n, label: n, icon: "monitor" }))
+            onPicked: id => DisplayService.setMain(id)
+        }
+
+        Repeater {
+            model: page.advancedOpen ? DisplayService.names : []
+
+            Column {
+                id: advScr
+                required property string modelData
+                readonly property var d: DisplayService.item(modelData)
+
+                width: advDisplayCard.innerWidth
+                spacing: 12
+                visible: d !== null
+
+                Text {
+                    width: parent.width
+                    elide: Text.ElideRight
+                    text: advScr.modelData + (advScr.d && advScr.d.desc !== "" ? "  \u00b7  " + advScr.d.desc : "")
+                    color: page.mt.pInk
+                    font.family: page.mt.fontFamily
+                    font.pixelSize: 19
+                    font.weight: Font.ExtraBold
+                    font.styleName: page.mt.fontStyleBold
+                }
+
+                SettingToggle {
+                    icon: advScr.d && advScr.d.on ? "monitor" : "desktop_access_disabled"
+                    label: "Screen"
+                    checked: advScr.d ? advScr.d.on : false
+                    onToggled: DisplayService.setOn(advScr.modelData, !advScr.d.on)
+                }
+
+                Text {
+                    visible: advScr.d !== null && advScr.d.on && DisplayService.enabledCount > 1
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    text: advScr.d ? "Sits at " + advScr.d.x + ", " + advScr.d.y + " px  \u00b7  takes " + Math.round(DisplayService.sizeOf(advScr.d).w) + " \u00d7 " + Math.round(DisplayService.sizeOf(advScr.d).h) : ""
+                    color: page.mt.pInkSub
+                    font.family: page.mt.fontFamily
+                    font.pixelSize: 15
+                }
+
+                SettingChoice {
+                    visible: advScr.d !== null && advScr.d.on && advScr.d.modes.length > 0
+                    label: "Resolution"
+                    current: advScr.d ? DisplayService.currentRes(advScr.d) : ""
+                    options: advScr.d ? DisplayService.resolutionsOf(advScr.d) : []
+                    onPicked: id => DisplayService.setResolution(advScr.modelData, id)
+                }
+
+                SettingChoice {
+                    visible: advScr.d !== null && advScr.d.on && advScr.d.modes.length > 0
+                    label: "Refresh rate"
+                    current: advScr.d ? advScr.d.modeId : ""
+                    options: advScr.d ? DisplayService.ratesOf(advScr.d) : []
+                    onPicked: id => DisplayService.setMode(advScr.modelData, id)
+                }
+
+                SettingChoice {
+                    visible: advScr.d !== null && advScr.d.on
+                    label: "Scale"
+                    current: advScr.d ? String(advScr.d.scale) : ""
+                    options: DisplayService.scales.map(s => ({ id: s, label: Math.round(Number(s) * 100) + "%" }))
+                    onPicked: id => DisplayService.setScale(advScr.modelData, id)
+                }
+
+                SettingChoice {
+                    visible: advScr.d !== null && advScr.d.on
+                    label: "Orientation"
+                    current: advScr.d ? String(advScr.d.transform) : "0"
+                    options: DisplayService.transforms
+                    onPicked: id => DisplayService.setTransform(advScr.modelData, id)
+                }
+
+                SettingChoice {
+                    visible: advScr.d !== null && advScr.d.on && advScr.modelData !== DisplayService.mainName
+                    label: "Placed"
+                    sublabel: "Jump next to " + DisplayService.mainName
+                    current: advScr.d ? advScr.d.place : ""
+                    options: [
+                        { id: "right", label: "Right", icon: "east" },
+                        { id: "left", label: "Left", icon: "west" },
+                        { id: "above", label: "Above", icon: "north" },
+                        { id: "below", label: "Below", icon: "south" }
+                    ]
+                    onPicked: id => DisplayService.setPlace(advScr.modelData, id)
+                }
+
+                SettingChoice {
+                    visible: advScr.d !== null && advScr.d.on && advScr.modelData !== DisplayService.mainName
+                    label: "Align"
+                    sublabel: "Snap along " + DisplayService.mainName
+                    current: advScr.d ? DisplayService.alignOf(advScr.d) : "start"
+                    options: (advScr.d && (advScr.d.place === "above" || advScr.d.place === "below")) ? [
+                        { id: "start", label: "Left", icon: "align_horizontal_left" },
+                        { id: "center", label: "Center", icon: "align_horizontal_center" },
+                        { id: "end", label: "Right", icon: "align_horizontal_right" }
+                    ] : [
+                        { id: "start", label: "Top", icon: "align_vertical_top" },
+                        { id: "center", label: "Center", icon: "align_vertical_center" },
+                        { id: "end", label: "Bottom", icon: "align_vertical_bottom" }
+                    ]
+                    onPicked: id => DisplayService.setAlign(advScr.modelData, id)
+                }
+            }
+        }
+
+        SettingAction {
+            visible: DisplayService.dirty && !DisplayService.confirming
+            icon: "check"
+            label: "Apply"
+            detail: "Then keep or go back"
+            onActivated: DisplayService.apply()
+        }
+
+        SettingAction {
+            visible: DisplayService.dirty && !DisplayService.confirming
+            icon: "undo"
+            label: "Undo my changes"
+            detail: "Not applied yet"
+            onActivated: DisplayService.discard()
+        }
+
+        SettingAction {
+            visible: DisplayService.confirming
+            icon: "check_circle"
+            label: "Keep"
+            detail: "Save these screens"
+            busy: true
+            onActivated: DisplayService.keep()
+        }
+
+        SettingAction {
+            visible: DisplayService.confirming
+            icon: "history"
+            label: "Go back"
+            detail: "How it was"
+            onActivated: DisplayService.revert()
+        }
+    }
+
+    // ===== 5d. Workspace Modes (Advanced) =====
+    SectionCard {
+        id: advWorkspaceCard
+        visible: page.advancedOpen && !NiriWorkspaces.running
+        height: visible ? implicitHeight : 0
+        title: "Workspace modes"
+        icon: "grid_view"
+
+        WorkspaceModeControl {
+            width: advWorkspaceCard.innerWidth
+        }
+    }
+
+    // ===== 5e. Sound Input / Output Selector (Advanced) =====
+    SectionCard {
+        id: advSoundCard
+        visible: page.advancedOpen
+        height: visible ? implicitHeight : 0
+        title: "Sound"
+        icon: "volume_up"
+
+        Column {
+            width: advSoundCard.innerWidth
+            spacing: 14
+
+            // Default output picker
+            Column {
+                width: parent.width
+                spacing: 8
+
+                Text {
+                    text: page.mt.settingsEdgy ? "DEFAULT OUTPUT" : "Default output"
+                    color: page.mt.settingsEdgy ? page.mt.accentCyan : page.mt.pInkSub
+                    font.family: page.mt.settingsEdgy ? page.mt.monoFontFamily : page.mt.fontFamily
+                    font.pixelSize: page.mt.settingsEdgy ? 12 : 14
+                    font.weight: Font.Bold
+                    font.letterSpacing: page.mt.settingsEdgy ? 1.5 : 0
+                }
+
+                Flow {
+                    width: parent.width
+                    spacing: 8
+
+                    Repeater {
+                        model: page.advancedOpen ? AudioService.sinksModel : null
+
+                        delegate: SettingChip {
+                            required property var model
+
+                            readonly property bool isDefault: (model.online && model.deviceId !== ""
+                                && AudioService.liveSinkReady && model.deviceId === AudioService.liveSinkName) || model.active
+
+                            icon: model.icon || "speaker"
+                            label: model.label
+                            capH: 36
+                            fontSize: 13
+                            selected: isDefault
+                            onClicked: AudioService.activateDevice(
+                                "sink", model.cardId, model.switchProfile, model.portName, model.deviceId)
+                        }
+                    }
+                }
+            }
+
+            // Default input picker
+            Column {
+                width: parent.width
+                spacing: 8
+
+                Text {
+                    text: page.mt.settingsEdgy ? "DEFAULT INPUT" : "Default input"
+                    color: page.mt.settingsEdgy ? page.mt.accentCyan : page.mt.pInkSub
+                    font.family: page.mt.settingsEdgy ? page.mt.monoFontFamily : page.mt.fontFamily
+                    font.pixelSize: page.mt.settingsEdgy ? 12 : 14
+                    font.weight: Font.Bold
+                    font.letterSpacing: page.mt.settingsEdgy ? 1.5 : 0
+                }
+
+                Flow {
+                    width: parent.width
+                    spacing: 8
+
+                    Repeater {
+                        model: page.advancedOpen ? AudioService.sourcesModel : null
+
+                        delegate: SettingChip {
+                            required property var model
+
+                            readonly property bool isDefault: (model.online && model.deviceId !== ""
+                                && AudioService.liveSourceReady && model.deviceId === AudioService.liveSourceName) || model.active
+
+                            icon: model.icon || "mic"
+                            label: model.label
+                            capH: 36
+                            fontSize: 13
+                            selected: isDefault
+                            onClicked: AudioService.activateDevice(
+                                "source", model.cardId, model.switchProfile, model.portName, model.deviceId)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ===== 6. Reset =====
     SectionCard {
         title: "Recommended defaults"
         icon: "restart_alt"
