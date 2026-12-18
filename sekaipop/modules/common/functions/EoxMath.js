@@ -243,6 +243,8 @@ function defaultState() {
         shown: true,
         playlistOpen: false,
         dockSide: "bottom",
+        playlistW: 460,
+        playlistH: 300,
         shadeMode: false,
         doubleSize: false,
         alwaysOnTop: false,
@@ -279,6 +281,8 @@ function normalizeState(raw) {
         shown: raw.shown !== undefined ? raw.shown === true : d.shown,
         playlistOpen: raw.playlistOpen === true,
         dockSide: pick(DOCK_SIDES, raw.dockSide, d.dockSide),
+        playlistW: Math.round(clamp(num(raw.playlistW, d.playlistW), 380, 1400)),
+        playlistH: Math.round(clamp(num(raw.playlistH, d.playlistH), 210, 1200)),
         shadeMode: raw.shadeMode === true,
         doubleSize: raw.doubleSize === true,
         alwaysOnTop: raw.alwaysOnTop === true,
@@ -290,6 +294,70 @@ function normalizeState(raw) {
         balance: clamp(num(raw.balance, d.balance), -1.0, 1.0),
         currentIndex: cur,
         playlist: list
+    }
+}
+
+// Composite single-window layout in design pixels when Playlist is snapped to Main.
+//   - bottom: Main at (0,0), Playlist at (0, mainH) -> wider Playlist aligns along left edge.
+//   - right:  Main at (0,0), Playlist at (mainW, 0) -> taller Playlist aligns along top edge.
+//   - left:   Playlist at (0,0), Main at (plW, 0)   -> taller Playlist aligns along top edge.
+//   - free / closed: Main only at (0,0).
+function compositeLayout(mainW, mainH, plW, plH, dockSide, playlistOpen) {
+    var mw = Math.max(1, Math.round(num(mainW, 460)))
+    var mh = Math.max(1, Math.round(num(mainH, 196)))
+    var pw = Math.max(380, Math.round(num(plW, 460)))
+    var ph = Math.max(210, Math.round(num(plH, 300)))
+    var docked = playlistOpen === true && (dockSide === "bottom" || dockSide === "right" || dockSide === "left")
+    if (!docked) {
+        return {
+            docked: false,
+            winW: mw,
+            winH: mh,
+            mainX: 0,
+            mainY: 0,
+            plX: 0,
+            plY: 0,
+            plW: pw,
+            plH: ph
+        }
+    }
+    if (dockSide === "bottom") {
+        return {
+            docked: true,
+            winW: Math.max(mw, pw),
+            winH: mh + ph,
+            mainX: 0,
+            mainY: 0,
+            plX: 0,
+            plY: mh,
+            plW: pw,
+            plH: ph
+        }
+    }
+    if (dockSide === "right") {
+        return {
+            docked: true,
+            winW: mw + pw,
+            winH: Math.max(mh, ph),
+            mainX: 0,
+            mainY: 0,
+            plX: mw,
+            plY: 0,
+            plW: pw,
+            plH: ph
+        }
+    }
+    // dockSide === "left"
+    return {
+        docked: true,
+        winW: pw + mw,
+        winH: Math.max(mh, ph),
+        mainX: pw,
+        mainY: 0,
+        plX: 0,
+        plY: 0,
+        plW: pw,
+        plH: ph
     }
 }
 

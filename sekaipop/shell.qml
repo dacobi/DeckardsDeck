@@ -756,7 +756,7 @@ ShellRoot {
     }
 
     LazyLoader {
-        active: EoxService.loaded && EoxService.shown && EoxService.playlistOpen
+        active: EoxService.loaded && EoxService.shown && EoxService.playlistOpen && EoxService.dockSide === "free"
         EoxPlaylistWindow {}
     }
 

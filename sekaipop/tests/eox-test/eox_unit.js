@@ -129,6 +129,41 @@ eq(EM.normalizeState({ dockSide: "right" }).dockSide, "right", "dockSide right p
 eq(EM.normalizeState({ dockSide: "left" }).dockSide, "left", "dockSide left preserved");
 eq(EM.normalizeState({ dockSide: "free" }).dockSide, "free", "dockSide free preserved");
 eq(EM.normalizeState({ dockSide: "top" }).dockSide, "bottom", "dockSide top is disallowed and falls back to bottom");
+eq(def.playlistW, 460, "default playlistW is 460");
+eq(def.playlistH, 300, "default playlistH is 300");
+eq(EM.normalizeState({ playlistW: 100, playlistH: 50 }).playlistW, 380, "playlistW clamps to min 380");
+eq(EM.normalizeState({ playlistW: 100, playlistH: 50 }).playlistH, 210, "playlistH clamps to min 210");
+
+// ===== 6a. Composite single-window layout (0ms lag, 0px seam) =====
+const layBottom = EM.compositeLayout(460, 196, 620, 320, "bottom", true);
+eq(layBottom.docked, true, "bottom layout is docked");
+eq(layBottom.winW, 620, "bottom wider playlist expands composite width");
+eq(layBottom.winH, 516, "bottom composite height = mainH + plH");
+eq(layBottom.mainX, 0, "bottom main at x=0");
+eq(layBottom.plX, 0, "bottom wider playlist left-aligned at x=0");
+eq(layBottom.plY, 196, "bottom playlist flush at y=mainH");
+
+const layRight = EM.compositeLayout(460, 196, 480, 420, "right", true);
+eq(layRight.docked, true, "right layout is docked");
+eq(layRight.winW, 940, "right composite width = mainW + plW");
+eq(layRight.winH, 420, "right taller playlist expands composite height");
+eq(layRight.mainX, 0, "right main at x=0");
+eq(layRight.plX, 460, "right playlist flush at x=mainW");
+eq(layRight.plY, 0, "right taller playlist top-aligned at y=0");
+
+const layLeft = EM.compositeLayout(460, 196, 500, 420, "left", true);
+eq(layLeft.docked, true, "left layout is docked");
+eq(layLeft.winW, 960, "left composite width = plW + mainW");
+eq(layLeft.winH, 420, "left taller playlist expands composite height");
+eq(layLeft.plX, 0, "left playlist at x=0");
+eq(layLeft.plY, 0, "left taller playlist top-aligned at y=0");
+eq(layLeft.mainX, 500, "left main flush at x=plW");
+eq(layLeft.mainY, 0, "left main top-aligned at y=0");
+
+const layFree = EM.compositeLayout(460, 196, 620, 320, "free", true);
+eq(layFree.docked, false, "free layout is not docked");
+eq(layFree.winW, 460, "free composite shrinks to mainW");
+eq(layFree.winH, 196, "free composite shrinks to mainH");
 
 // ===== 6b. XMMS magnetic window snapping (bottom, right, left — never top) =====
 const mainRect = { x: 1000, y: 500, w: 460, h: 196 };
@@ -197,7 +232,8 @@ for (const fn of ["setShown", "snapshot", "restore", "persist", "play", "pause",
     ok(new RegExp("function\\s+" + fn + "\\s*\\(").test(svcSrc), "EoxService defines " + fn + "()");
 ok(svcSrc.includes("EqualizerService.openRequested()"), "EoxService opens Settings -> Equalizer");
 ok(svcSrc.includes('target: "eox"'), "EoxService exposes IPC target eox");
-ok(svcSrc.includes("EM.detectPlaylistSnap(") && svcSrc.includes("EM.dockedPlaylistPos("), "EoxService runs XMMS snap controller");
+ok(svcSrc.includes("EM.detectPlaylistSnap(") && svcSrc.includes("EM.compositeLayout("), "EoxService runs composite snap controller");
+ok(svcSrc.includes("handleDockedPlaylistDrop("), "EoxService handles tear-off drop");
 
 const eqSvcSrc = read("services/EqualizerService.qml");
 ok(eqSvcSrc.includes('"echoes of xmms"') && eqSvcSrc.includes('"eox"'), "EqualizerService Auto-EQ recognizes EOX");
@@ -213,12 +249,17 @@ ok(winSrc.includes("FloatingWindow"), "EoxWindow uses Quickshell FloatingWindow"
 ok(winSrc.includes('title: "Echoes Of XMMS"'), "EoxWindow title is Echoes Of XMMS");
 ok(winSrc.includes("startSystemMove()"), "EoxWindow supports native Wayland dragging");
 ok(winSrc.includes("onClosed: EoxService.close()"), "EoxWindow syncs compositor close");
+ok(winSrc.includes("EoxPlaylistFace") && winSrc.includes("mask: Region"), "EoxWindow hosts composite snapped EoxPlaylistFace with L-shaped click-through mask");
+
+const plFaceSrc = read("modules/sekai/eox/EoxPlaylistFace.qml");
+ok(plFaceSrc.includes("tearOffReleased") && plFaceSrc.includes("Math.hypot(dx, dy) >= 24"), "EoxPlaylistFace supports >24px tear-off drag");
 
 const plSrc = read("modules/sekai/eox/EoxPlaylistWindow.qml");
 ok(plSrc.includes("FloatingWindow"), "EoxPlaylistWindow uses Quickshell FloatingWindow");
 ok(plSrc.includes('title: "EOX Playlist"'), "EoxPlaylistWindow title is EOX Playlist");
 ok(plSrc.includes("startSystemResize("), "EoxPlaylistWindow supports native resize");
 ok(plSrc.includes("onClosed: EoxService.setPlaylistOpen(false)"), "EoxPlaylistWindow syncs compositor close");
+ok(plSrc.includes('EoxService.dockSide === "free"'), "EoxPlaylistWindow only maps when detached");
 
 const editModeSrc = read("services/EditMode.qml");
 ok(editModeSrc.includes('{ id: "eox", title: "EOX", icon: "music_note", thumb: "eox" }'), "EditMode.widgetList has EOX card");

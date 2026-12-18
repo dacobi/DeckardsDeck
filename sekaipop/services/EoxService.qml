@@ -20,6 +20,9 @@ Singleton {
     property bool shown: true
     property bool playlistOpen: false
     property string dockSide: "bottom"       // "bottom" | "right" | "left" | "free"
+    property int playlistW: 460
+    property int playlistH: 300
+    property real lastUiFactor: 1.0
     property bool shadeMode: false
     property bool doubleSize: false
     property bool alwaysOnTop: false
@@ -431,12 +434,29 @@ Singleton {
         root.persist()
     }
 
+    function setPlaylistSize(w, h, shouldPersist) {
+        const nw = Math.round(EM.clamp(w, 380, 1400))
+        const nh = Math.round(EM.clamp(h, 210, 1200))
+        if (root.playlistW === nw && root.playlistH === nh)
+            return
+        root.playlistW = nw
+        root.playlistH = nh
+        if (shouldPersist !== false)
+            root.persist()
+    }
+
     function setPlaylistOpen(value) {
         const next = value === true
         if (root.playlistOpen === next)
             return
+        const wasLeftDocked = root.playlistOpen && root.dockSide === "left"
+        const willBeLeftDocked = next && root.dockSide === "left"
         root.playlistOpen = next
-        if (next)
+        if (wasLeftDocked && !willBeLeftDocked)
+            root.shiftMainWindowX(Math.round(root.playlistW * root.lastUiFactor))
+        else if (!wasLeftDocked && willBeLeftDocked)
+            root.shiftMainWindowX(-Math.round(root.playlistW * root.lastUiFactor))
+        if (next && root.dockSide === "free")
             root.notifyWindowActivity()
         else
             root._resetSnapTracking()
@@ -464,7 +484,10 @@ Singleton {
             : "focuswindow address:" + main.addr)
     }
 
-    // ===== XMMS magnetic window snapping & docked group movement =====
+    // ===== Composite single-window snapping + tear-off / merge-back =====
+    // When dockSide is "bottom" | "right" | "left", Playlist renders inside EoxWindow
+    // (0ms lag, 0px gap, ZERO polling!). This lightweight tracker ONLY runs while
+    // Playlist is detached ("free") to detect magnetic re-snapping back to Main.
     property var _lastMain: null
     property var _lastPl: null
     property bool _plInitialized: false
@@ -474,6 +497,7 @@ Singleton {
     property int _mainStillTicks: 0
     property double _suppressSnapUntil: 0
     property double _fastPollUntil: 0
+    property var _pendingFreePos: null
 
     function _resetSnapTracking() {
         root._lastMain = null
@@ -487,7 +511,7 @@ Singleton {
 
     function notifyWindowActivity() {
         root._fastPollUntil = Date.now() + 2000
-        if (root.shown && root.playlistOpen)
+        if (root.shown && root.playlistOpen && root.dockSide === "free")
             snapPollTimer.interval = 75
     }
 
@@ -516,32 +540,102 @@ Singleton {
         return null
     }
 
-    function _movePlaylistTo(pl, x, y, targetWs) {
-        if (!pl || !pl.addr)
+    function _moveWinExact(win, x, y, targetWs) {
+        if (!win || !win.addr)
             return
         const rx = Math.round(x)
         const ry = Math.round(y)
-        root._suppressSnapUntil = Date.now() + 260
-        if (targetWs > 0 && pl.ws > 0 && pl.ws !== targetWs) {
+        if (targetWs > 0 && win.ws > 0 && win.ws !== targetWs) {
             Hyprland.dispatch(root.usingLua
-                ? "hl.dsp.window.move({ workspace = " + targetWs + ", follow = false, window = \"address:" + pl.addr + "\" })"
-                : "movetoworkspacesilent " + targetWs + ",address:" + pl.addr)
+                ? "hl.dsp.window.move({ workspace = " + targetWs + ", follow = false, window = \"address:" + win.addr + "\" })"
+                : "movetoworkspacesilent " + targetWs + ",address:" + win.addr)
         }
         Hyprland.dispatch(root.usingLua
-            ? "hl.dsp.window.move({ x = " + rx + ", y = " + ry + ", relative = false, window = \"address:" + pl.addr + "\" })"
-            : "movewindowpixel exact " + rx + " " + ry + ",address:" + pl.addr)
-        root._lastPl = {
-            x: rx,
-            y: ry,
-            w: pl.w,
-            h: pl.h,
-            ws: targetWs > 0 ? targetWs : pl.ws,
-            addr: pl.addr
-        }
+            ? "hl.dsp.window.move({ x = " + rx + ", y = " + ry + ", relative = false, window = \"address:" + win.addr + "\" })"
+            : "movewindowpixel exact " + rx + " " + ry + ",address:" + win.addr)
     }
 
-    function _checkWindowSnap() {
-        if (!root.shown || !root.playlistOpen) {
+    function shiftMainWindowX(dxPx) {
+        const d = Math.round(Number(dxPx) || 0)
+        if (d === 0)
+            return
+        Hyprland.refreshToplevels()
+        const main = root._findEoxWindow("Echoes Of XMMS")
+        if (!main)
+            return
+        root._moveWinExact(main, main.x + d, main.y, -1)
+    }
+
+    // Called when the user pulls the docked Playlist titlebar >24px and releases.
+    // Either re-snaps cleanly to bottom/right/left of Main, or detaches into a
+    // free-floating EoxPlaylistWindow at the exact drop coordinates.
+    function handleDockedPlaylistDrop(dxPx, dyPx, factor) {
+        Hyprland.refreshToplevels()
+        const f = Math.max(0.25, Number(factor) || root.lastUiFactor || 1.0)
+        const mainWin = root._findEoxWindow("Echoes Of XMMS")
+        const mainDesignW = 460
+        const mainDesignH = root.shadeMode ? 28 : 196
+        const layout = EM.compositeLayout(mainDesignW, mainDesignH, root.playlistW, root.playlistH, root.dockSide, true)
+        const prevSide = root.dockSide
+
+        if (!mainWin) {
+            root._pendingFreePos = null
+            root.dockSide = "free"
+            root.notifyWindowActivity()
+            root.persist()
+            return
+        }
+
+        const mainGlobal = {
+            x: Math.round(mainWin.x + layout.mainX * f),
+            y: Math.round(mainWin.y + layout.mainY * f),
+            w: Math.round(mainDesignW * f),
+            h: Math.round(mainDesignH * f)
+        }
+        const droppedPl = {
+            x: Math.round(mainWin.x + layout.plX * f + dxPx),
+            y: Math.round(mainWin.y + layout.plY * f + dyPx),
+            w: Math.round(root.playlistW * f),
+            h: Math.round(root.playlistH * f)
+        }
+
+        // Check if user dragged Playlist straight onto another dock edge of Main
+        const snap = EM.detectPlaylistSnap(mainGlobal, droppedPl, 34, 42)
+        if (snap && snap.side !== prevSide) {
+            const newLayout = EM.compositeLayout(mainDesignW, mainDesignH, root.playlistW, root.playlistH, snap.side, true)
+            const shiftX = Math.round((layout.mainX - newLayout.mainX) * f)
+            root.dockSide = snap.side
+            if (shiftX !== 0)
+                root._moveWinExact(mainWin, mainWin.x + shiftX, mainWin.y, -1)
+            root.persist()
+            return
+        }
+
+        // Otherwise detach into a free EoxPlaylistWindow right where dropped
+        root._pendingFreePos = { x: droppedPl.x, y: droppedPl.y, ws: mainWin.ws }
+        const detachShiftX = (prevSide === "left") ? Math.round(layout.mainX * f) : 0
+        root._resetSnapTracking()
+        root.dockSide = "free"
+        if (detachShiftX !== 0)
+            root._moveWinExact(mainWin, mainWin.x + detachShiftX, mainWin.y, -1)
+        root.notifyWindowActivity()
+        root.persist()
+    }
+
+    function _mergeFreePlaylistIntoSide(side, main, pl) {
+        const f = Math.max(0.25, root.lastUiFactor || 1.0)
+        root.setPlaylistSize(Math.round(pl.w / f), Math.round(pl.h / f), false)
+        const shiftX = (side === "left") ? -Math.round(root.playlistW * f) : 0
+        root._resetSnapTracking()
+        root._pendingFreePos = null
+        root.dockSide = side
+        if (shiftX !== 0 && main)
+            root._moveWinExact(main, main.x + shiftX, main.y, -1)
+        root.persist()
+    }
+
+    function _checkFreeWindowSnap() {
+        if (!root.shown || !root.playlistOpen || root.dockSide !== "free") {
             root._resetSnapTracking()
             return
         }
@@ -553,15 +647,17 @@ Singleton {
         if (!main || !pl)
             return
 
-        // Initial map of Playlist: snap straight to remembered dockSide (default "bottom")
+        // Initial map of detached Playlist: move to tear-off drop spot
         if (!root._plInitialized) {
             root._plInitialized = true
             root._lastMain = main
             root._lastPl = pl
-            if (root.dockSide !== "free") {
-                const initPos = EM.dockedPlaylistPos(main, pl, root.dockSide)
-                if (initPos && (Math.abs(pl.x - initPos.x) > 1 || Math.abs(pl.y - initPos.y) > 1 || pl.ws !== main.ws))
-                    root._movePlaylistTo(pl, initPos.x, initPos.y, main.ws)
+            if (root._pendingFreePos) {
+                const p = root._pendingFreePos
+                root._pendingFreePos = null
+                root._suppressSnapUntil = now + 320
+                root._moveWinExact(pl, p.x, p.y, p.ws)
+                root._lastPl = { x: p.x, y: p.y, w: pl.w, h: pl.h, ws: p.ws > 0 ? p.ws : pl.ws, addr: pl.addr }
             }
             return
         }
@@ -574,23 +670,10 @@ Singleton {
 
         const prevM = root._lastMain || main
         const prevP = root._lastPl || pl
-        const mainPosChanged = Math.abs(main.x - prevM.x) > 1 || Math.abs(main.y - prevM.y) > 1 || main.ws !== prevM.ws
-        const mainSizeChanged = Math.abs(main.w - prevM.w) > 1 || Math.abs(main.h - prevM.h) > 1
-        const plPosChanged = Math.abs(pl.x - prevP.x) > 1 || Math.abs(pl.y - prevP.y) > 1 || pl.ws !== prevP.ws
-        const plSizeChanged = Math.abs(pl.w - prevP.w) > 1 || Math.abs(pl.h - prevP.h) > 1
+        const mainChanged = Math.abs(main.x - prevM.x) > 1 || Math.abs(main.y - prevM.y) > 1 || main.ws !== prevM.ws
+        const plChanged = Math.abs(pl.x - prevP.x) > 1 || Math.abs(pl.y - prevP.y) > 1 || pl.ws !== prevP.ws
 
-        // 1. Docked group move / Main resize (Shade or Double-Size): Playlist follows Main flush
-        if (root.dockSide !== "free" && (mainPosChanged || mainSizeChanged) && !plPosChanged && !root._plMoving) {
-            root.notifyWindowActivity()
-            const target = EM.dockedPlaylistPos(main, pl, root.dockSide)
-            root._lastMain = main
-            if (target && (Math.abs(pl.x - target.x) > 1 || Math.abs(pl.y - target.y) > 1 || pl.ws !== main.ws))
-                root._movePlaylistTo(pl, target.x, target.y, main.ws)
-            return
-        }
-
-        // 2. Playlist dragged or resized independently: wait for release/settle, then snap or undock
-        if (plPosChanged || plSizeChanged) {
+        if (plChanged) {
             root._plMoving = true
             root._plStillTicks = 0
             root.notifyWindowActivity()
@@ -606,15 +689,8 @@ Singleton {
                 root._plStillTicks = 0
                 const snap = (pl.ws === main.ws) ? EM.detectPlaylistSnap(main, pl, 28, 36) : null
                 if (snap) {
-                    if (root.dockSide !== snap.side) {
-                        root.dockSide = snap.side
-                        root.persist()
-                    }
-                    if (Math.abs(pl.x - snap.x) > 1 || Math.abs(pl.y - snap.y) > 1)
-                        root._movePlaylistTo(pl, snap.x, snap.y, main.ws)
-                } else if (root.dockSide !== "free") {
-                    root.dockSide = "free"
-                    root.persist()
+                    root._mergeFreePlaylistIntoSide(snap.side, main, pl)
+                    return
                 }
             }
             root._lastMain = main
@@ -622,8 +698,7 @@ Singleton {
             return
         }
 
-        // 3. Main dragged while Playlist is undocked ("free"): snap if dropped adjacent
-        if (root.dockSide === "free" && (mainPosChanged || mainSizeChanged)) {
+        if (mainChanged) {
             root._mainMoving = true
             root._mainStillTicks = 0
             root.notifyWindowActivity()
@@ -639,10 +714,8 @@ Singleton {
                 root._mainStillTicks = 0
                 const snap = (pl.ws === main.ws) ? EM.detectPlaylistSnap(main, pl, 28, 36) : null
                 if (snap) {
-                    root.dockSide = snap.side
-                    root.persist()
-                    if (Math.abs(pl.x - snap.x) > 1 || Math.abs(pl.y - snap.y) > 1)
-                        root._movePlaylistTo(pl, snap.x, snap.y, main.ws)
+                    root._mergeFreePlaylistIntoSide(snap.side, main, pl)
+                    return
                 }
             }
             root._lastMain = main
@@ -658,10 +731,10 @@ Singleton {
         id: snapPollTimer
         interval: 90
         repeat: true
-        running: root.loaded && root.shown && root.playlistOpen
+        running: root.loaded && root.shown && root.playlistOpen && root.dockSide === "free"
         onTriggered: {
             Hyprland.refreshToplevels()
-            root._checkWindowSnap()
+            root._checkFreeWindowSnap()
         }
     }
 
@@ -933,6 +1006,8 @@ Singleton {
             shown: root.shown,
             playlistOpen: root.playlistOpen,
             dockSide: root.dockSide,
+            playlistW: root.playlistW,
+            playlistH: root.playlistH,
             shadeMode: root.shadeMode,
             doubleSize: root.doubleSize,
             alwaysOnTop: root.alwaysOnTop,
@@ -957,6 +1032,8 @@ Singleton {
         root.shown = st.shown
         root.playlistOpen = st.playlistOpen
         root.dockSide = st.dockSide
+        root.playlistW = st.playlistW
+        root.playlistH = st.playlistH
         root.shadeMode = st.shadeMode
         root.doubleSize = st.doubleSize
         root.alwaysOnTop = st.alwaysOnTop
