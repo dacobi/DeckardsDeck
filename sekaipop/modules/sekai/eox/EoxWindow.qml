@@ -5,36 +5,40 @@ import qs.modules.common
 import qs.modules.common.widgets
 import "../../common/functions/EoxMath.js" as EM
 
-// Main Echoes Of XMMS (EOX) floating application window.
+// Main Echoes Of XMMS (EOX) floating application window (double-buffered: slot 0 / slot 1).
 // Uses Quickshell's FloatingWindow (real Wayland xdg_toplevel) so it behaves
 // like a normal desktop app: floats above other windows, loses & regains focus
 // without disappearing, and binds directly to the shell's live Theme,
 // EqualizerService, and SettingsService.
 //
-// When Playlist is snapped ("bottom" | "right" | "left"), BOTH EoxFace and
-// EoxPlaylistFace live inside this single transparent FloatingWindow with an
-// L-shaped click-through mask: Region, so moving Main has 0ms lag and 0px gap.
+// Double-buffering ensures any size change (snap / detach / side-switch / PL / Shade / zoom)
+// spawns the spare slot ALREADY at its exact final (winW × winH) from Frame 0
+// (bufferSize === m_vRealSize), eliminating Hyprland's misc:background_color square flash.
 FloatingWindow {
     id: eoxWin
 
+    property int slot: 0
+
+    readonly property var slotCfg: eoxWin.slot === 0 ? EoxService.slot0 : EoxService.slot1
     readonly property real uiScale: ShellScale.forScreen(eoxWin.screen)
-    readonly property real zoom: EoxService.doubleSize ? 1.35 : 1.0
+    readonly property real zoom: eoxWin.slotCfg.doubleSize ? 1.35 : 1.0
     readonly property real factor: eoxWin.uiScale * eoxWin.zoom
 
+    readonly property real mainDesignH: eoxWin.slotCfg.shadeMode ? 28 : 196
     readonly property var layout: EM.compositeLayout(
-        face.designW,
-        face.designH,
-        EoxService.playlistW,
-        EoxService.playlistH,
-        EoxService.dockSide,
-        EoxService.playlistOpen
+        460,
+        eoxWin.mainDesignH,
+        eoxWin.slotCfg.playlistW,
+        eoxWin.slotCfg.playlistH,
+        eoxWin.slotCfg.dockSide,
+        eoxWin.slotCfg.playlistOpen
     )
 
     readonly property int winW: Math.round(eoxWin.layout.winW * eoxWin.factor)
     readonly property int winH: Math.round(eoxWin.layout.winH * eoxWin.factor)
 
     title: "Echoes Of XMMS"
-    visible: EoxService.loaded && EoxService.shown
+    visible: EoxService.loaded && EoxService.shown && eoxWin.slotCfg.mapped
     color: "transparent"
 
     implicitWidth: eoxWin.winW
@@ -42,17 +46,28 @@ FloatingWindow {
     minimumSize: Qt.size(1, 1)
     maximumSize: Qt.size(4096, 4096)
 
-    onFactorChanged: EoxService.lastUiFactor = eoxWin.factor
-    Component.onCompleted: EoxService.lastUiFactor = eoxWin.factor
+    onFactorChanged: {
+        if (eoxWin.slot === EoxService.activeWindowSlot)
+            EoxService.lastUiFactor = eoxWin.factor
+    }
+    Component.onCompleted: {
+        if (eoxWin.slot === EoxService.activeWindowSlot)
+            EoxService.lastUiFactor = eoxWin.factor
+    }
 
     onVisibleChanged: {
         if (visible && EoxService.alwaysOnTop)
             pinTimer.restart()
-        if (visible)
+        if (visible && eoxWin.slot === EoxService.activeWindowSlot) {
+            EoxService.lastUiFactor = eoxWin.factor
             EoxService.notifyWindowActivity()
+        }
     }
 
-    onClosed: EoxService.close()
+    onClosed: {
+        if (eoxWin.slot === EoxService.activeWindowSlot && eoxWin.slotCfg.mapped && !EoxService.swappingWindow)
+            EoxService.close()
+    }
 
     Timer {
         id: pinTimer
@@ -66,8 +81,8 @@ FloatingWindow {
         id: mainMask
         x: Math.round(eoxWin.layout.mainX * eoxWin.factor)
         y: Math.round(eoxWin.layout.mainY * eoxWin.factor)
-        width: Math.round(face.designW * eoxWin.factor)
-        height: Math.round(face.designH * eoxWin.factor)
+        width: Math.round(460 * eoxWin.factor)
+        height: Math.round(eoxWin.mainDesignH * eoxWin.factor)
     }
 
     Item {
@@ -88,10 +103,11 @@ FloatingWindow {
     FocusScope {
         anchors.fill: parent
         focus: true
+        opacity: eoxWin.slotCfg.ready ? 1.0 : 0.0
 
         HoverHandler {
             onHoveredChanged: {
-                if (hovered)
+                if (hovered && eoxWin.slot === EoxService.activeWindowSlot)
                     EoxService.prepareWindowAnchor()
             }
         }
@@ -175,15 +191,28 @@ FloatingWindow {
             EoxPlaylistFace {
                 id: dockedPl
                 visible: eoxWin.layout.docked
+                opacity: (EoxService.tearGhostActive && eoxWin.slot === EoxService.activeWindowSlot) ? 0.0 : 1.0
                 docked: true
                 x: eoxWin.layout.plX
                 y: eoxWin.layout.plY
                 width: eoxWin.layout.plW
                 height: eoxWin.layout.plH
 
-                onTearOffStarted: EoxService.prepareWindowAnchor()
-                onTearOffTriggered: (dx, dy) => {
-                    EoxService.detachDockedPlaylist(dx * eoxWin.factor, dy * eoxWin.factor, eoxWin.factor)
+                onTearGhostBegin: (dx, dy) => {
+                    EoxService.beginTearGhost(
+                        dx * eoxWin.factor,
+                        dy * eoxWin.factor,
+                        eoxWin.factor,
+                        eoxWin.screen ? eoxWin.screen.name : ""
+                    )
+                }
+
+                onTearGhostMove: (dx, dy) => {
+                    EoxService.updateTearGhost(dx * eoxWin.factor, dy * eoxWin.factor)
+                }
+
+                onTearGhostDrop: (dx, dy) => {
+                    EoxService.finishTearGhost(dx * eoxWin.factor, dy * eoxWin.factor)
                 }
 
                 onDockedResizeApplied: (newW, newH) => {

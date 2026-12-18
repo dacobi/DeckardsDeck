@@ -19,8 +19,9 @@ Item {
 
     signal dragRequested()
     signal resizeRequested()
-    signal tearOffStarted()
-    signal tearOffTriggered(real dx, real dy)
+    signal tearGhostBegin(real dx, real dy)
+    signal tearGhostMove(real dx, real dy)
+    signal tearGhostDrop(real dx, real dy)
     signal dockedResizeApplied(real newW, real newH)
     signal dockedResizeFinished(real deltaW)
 
@@ -119,7 +120,7 @@ Item {
 
             property real pressX: 0
             property real pressY: 0
-            property bool fired: false
+            property bool ghosting: false
 
             onEntered: {
                 if (face.docked)
@@ -133,23 +134,40 @@ Item {
                 }
                 pressX = mouse.x
                 pressY = mouse.y
-                fired = false
-                face.tearOffStarted()
+                ghosting = false
+                EoxService.prepareWindowAnchor()
             }
 
             onPositionChanged: mouse => {
-                if (!face.docked || !pressed || fired)
+                if (!face.docked || !pressed)
                     return
                 const dx = mouse.x - pressX
                 const dy = mouse.y - pressY
-                if (Math.hypot(dx, dy) >= 16) {
-                    fired = true
-                    face.tearOffTriggered(dx, dy)
+                if (!ghosting) {
+                    if (Math.hypot(dx, dy) >= 16) {
+                        ghosting = true
+                        face.tearGhostBegin(dx, dy)
+                    }
+                    return
                 }
+                face.tearGhostMove(dx, dy)
             }
 
-            onReleased: fired = false
-            onCanceled: fired = false
+            onReleased: mouse => {
+                if (!face.docked)
+                    return
+                const wasGhosting = ghosting
+                ghosting = false
+                if (wasGhosting)
+                    face.tearGhostDrop(mouse.x - pressX, mouse.y - pressY)
+            }
+
+            onCanceled: {
+                if (ghosting) {
+                    ghosting = false
+                    face.tearGhostDrop(0, 0)
+                }
+            }
         }
 
         Rectangle {

@@ -749,16 +749,28 @@ ShellRoot {
     }
 
     // Echoes Of XMMS (EOX): built-in cyberpunk XMMS-inspired audio player
-    // running as normal FloatingWindows (real xdg_toplevels) with FFmpeg + PipeWire playback.
+    // Double-buffered EoxWindow slots (0 / 1) instantiate fresh at exact final size
+    // on every snap/detach so Hyprland never grows an already-mapped window.
     LazyLoader {
-        active: EoxService.loaded && EoxService.shown
-        EoxWindow {}
+        active: EoxService.loaded && EoxService.shown && EoxService.slot0.mapped
+        EoxWindow { slot: 0 }
     }
 
-    // Pre-warmed while EOX is open so unsnap skips QML instantiation (visible gated by freePlaylistMapped)
+    LazyLoader {
+        active: EoxService.loaded && EoxService.shown && EoxService.slot1.mapped
+        EoxWindow { slot: 1 }
+    }
+
+    // Pre-warmed free Playlist window while EOX is open (visible gated by freePlaylistMapped)
     LazyLoader {
         active: EoxService.loaded && EoxService.shown
         EoxPlaylistWindow {}
+    }
+
+    // 144 Hz click-through overlay ghost while tearing a docked Playlist off Main
+    LazyLoader {
+        active: EoxService.tearGhostActive
+        EoxTearGhost {}
     }
 
     // Floating icon ghost while dragging an app from the Cyberdeck Apps screen or Dock to a Launcher bar.

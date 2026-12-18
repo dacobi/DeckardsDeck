@@ -250,6 +250,8 @@ ok(svcSrc.includes('target: "eox"'), "EoxService exposes IPC target eox");
 ok(svcSrc.includes("EM.detectPlaylistSnap(") && svcSrc.includes("EM.compositeLayout("), "EoxService runs composite snap controller");
 ok(svcSrc.includes("detachDockedPlaylist(") && svcSrc.includes("_batchResizeMoveCmd("), "EoxService uses atomic hyprctl --batch resize+move on detach/merge");
 ok(svcSrc.includes("EM.snapPlaylistWidth(") && svcSrc.includes("root.playlistW = 460"), "EoxService snaps width to 460 and resets width on Playlist close");
+ok(svcSrc.includes("_beginDoubleBufferSwap(") && svcSrc.includes("_commitWindowSwap("), "EoxService uses zero-resize double-buffered EoxWindow swap");
+ok(svcSrc.includes("beginTearGhost(") && svcSrc.includes("updateTearGhost(") && svcSrc.includes("finishTearGhost("), "EoxService drives 144 Hz EoxTearGhost drag");
 ok(svcSrc.includes('event.name !== "openwindow"') && svcSrc.includes("freePlaylistReady"), "EoxService places detached Playlist on openwindow before revealing");
 
 const eqSvcSrc = read("services/EqualizerService.qml");
@@ -265,11 +267,13 @@ const winSrc = read("modules/sekai/eox/EoxWindow.qml");
 ok(winSrc.includes("FloatingWindow"), "EoxWindow uses Quickshell FloatingWindow");
 ok(winSrc.includes('title: "Echoes Of XMMS"'), "EoxWindow title is Echoes Of XMMS");
 ok(winSrc.includes("startSystemMove()"), "EoxWindow supports native Wayland dragging");
-ok(winSrc.includes("onClosed: EoxService.close()"), "EoxWindow syncs compositor close");
+ok(winSrc.includes("onClosed:") && winSrc.includes("EoxService.close()"), "EoxWindow syncs compositor close");
 ok(winSrc.includes("EoxPlaylistFace") && winSrc.includes("mask: Region"), "EoxWindow hosts composite snapped EoxPlaylistFace with L-shaped click-through mask");
 
 const plFaceSrc = read("modules/sekai/eox/EoxPlaylistFace.qml");
-ok(plFaceSrc.includes("tearOffTriggered") && plFaceSrc.includes("Math.hypot(dx, dy) >= 16"), "EoxPlaylistFace supports immediate 16px tear-off drag");
+ok(plFaceSrc.includes("tearGhostBegin") && plFaceSrc.includes("Math.hypot(dx, dy) >= 16"), "EoxPlaylistFace drives 144 Hz EoxTearGhost past 16px");
+const ghostFileSrc = read("modules/sekai/eox/EoxTearGhost.qml");
+ok(ghostFileSrc.includes("WlrLayer.Overlay") && ghostFileSrc.includes("sekaipop-eox-tear"), "EoxTearGhost is a click-through Overlay PanelWindow");
 
 const plSrc = read("modules/sekai/eox/EoxPlaylistWindow.qml");
 ok(plSrc.includes("FloatingWindow"), "EoxPlaylistWindow uses Quickshell FloatingWindow");
@@ -294,7 +298,8 @@ ok(presetSrc.includes('id: "eox", service: EoxService'), "PresetWidgets register
 
 const shellSrc = read("shell.qml");
 ok(shellSrc.includes("import qs.modules.sekai.eox"), "shell.qml imports qs.modules.sekai.eox");
-ok(shellSrc.includes("EoxWindow {}"), "shell.qml instantiates EoxWindow");
+ok(shellSrc.includes("EoxWindow { slot: 0 }") && shellSrc.includes("EoxWindow { slot: 1 }"), "shell.qml instantiates double-buffered EoxWindow slots");
+ok(shellSrc.includes("EoxTearGhost {}"), "shell.qml instantiates EoxTearGhost");
 ok(shellSrc.includes("EoxPlaylistWindow {}"), "shell.qml instantiates EoxPlaylistWindow");
 
 const dockSrc = read("modules/sekai/dock/Dock.qml");
