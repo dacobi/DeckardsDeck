@@ -8,15 +8,25 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
 #include <math.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
+
+#ifndef EOX_NO_MPRIS
+#include <sys/eventfd.h>
+#include <systemd/sd-bus.h>
+#endif
 
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -66,12 +76,52 @@ typedef struct {
     float balance;  // -1.0 (left) .. +1.0 (right)
 
     char current_path[PATH_MAX_LEN];
+    char meta_title[512];
+    char meta_artist[512];
+    char meta_album[512];
+    char meta_art_url[PATH_MAX_LEN + 64];
+    uint64_t track_serial;
     double duration;
     double position;
+
+    bool shuffle;
+    char repeat_mode[16];
+    bool can_next;
+    bool can_prev;
+
+    bool mpris_dirty_state;
+    bool mpris_dirty_meta;
+    bool mpris_dirty_vol;
+    bool mpris_dirty_opts;
+    bool mpris_seeked;
+    double mpris_seeked_pos;
+    int mpris_efd;
 } Engine;
 
 static Engine g_eng;
 static pthread_mutex_t g_stdout_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static void mpris_wake(void) {
+#ifndef EOX_NO_MPRIS
+    if (g_eng.mpris_efd >= 0) {
+        uint64_t one = 1;
+        ssize_t r = write(g_eng.mpris_efd, &one, sizeof(one));
+        (void)r;
+    }
+#endif
+}
+
+static void mpris_mark_locked(bool state, bool meta, bool vol, bool opts, bool seeked, double seek_pos) {
+    if (state)  g_eng.mpris_dirty_state = true;
+    if (meta)   g_eng.mpris_dirty_meta  = true;
+    if (vol)    g_eng.mpris_dirty_vol   = true;
+    if (opts)   g_eng.mpris_dirty_opts  = true;
+    if (seeked) {
+        g_eng.mpris_seeked = true;
+        g_eng.mpris_seeked_pos = seek_pos;
+    }
+    mpris_wake();
+}
 
 static double mono_now_sec(void) {
     struct timespec ts;
@@ -134,6 +184,245 @@ static void emit_error(const char *msg) {
     pthread_mutex_unlock(&g_stdout_mu);
 }
 
+static void emit_mpris_cmd(const char *action) {
+    pthread_mutex_lock(&g_stdout_mu);
+    fputs("{\"type\":\"mpris_cmd\",\"action\":", stdout);
+    json_write_escaped(stdout, action);
+    fputs("}\n", stdout);
+    fflush(stdout);
+    pthread_mutex_unlock(&g_stdout_mu);
+}
+
+static void emit_mpris_cmd_double(const char *action, double val) {
+    pthread_mutex_lock(&g_stdout_mu);
+    fputs("{\"type\":\"mpris_cmd\",\"action\":", stdout);
+    json_write_escaped(stdout, action);
+    fprintf(stdout, ",\"value\":%.4f}\n", val);
+    fflush(stdout);
+    pthread_mutex_unlock(&g_stdout_mu);
+}
+
+static void emit_mpris_cmd_bool(const char *action, bool val) {
+    pthread_mutex_lock(&g_stdout_mu);
+    fputs("{\"type\":\"mpris_cmd\",\"action\":", stdout);
+    json_write_escaped(stdout, action);
+    fprintf(stdout, ",\"value\":%s}\n", val ? "true" : "false");
+    fflush(stdout);
+    pthread_mutex_unlock(&g_stdout_mu);
+}
+
+static void emit_mpris_cmd_str(const char *action, const char *val) {
+    pthread_mutex_lock(&g_stdout_mu);
+    fputs("{\"type\":\"mpris_cmd\",\"action\":", stdout);
+    json_write_escaped(stdout, action);
+    fputs(",\"value\":", stdout);
+    json_write_escaped(stdout, val ? val : "");
+    fputs("}\n", stdout);
+    fflush(stdout);
+    pthread_mutex_unlock(&g_stdout_mu);
+}
+
+// ── File URI encoding + embedded/folder cover art extraction ───────────────
+
+static void file_uri_encode(const char *path, char *out, size_t out_sz) {
+    if (!path || !path[0] || out_sz < 10) {
+        if (out && out_sz > 0) out[0] = '\0';
+        return;
+    }
+    static const char hex[] = "0123456789ABCDEF";
+    size_t pos = 0;
+    const char *prefix = "file://";
+    for (size_t i = 0; prefix[i] && pos + 1 < out_sz; i++)
+        out[pos++] = prefix[i];
+    for (const unsigned char *p = (const unsigned char *)path; *p && pos + 4 < out_sz; p++) {
+        unsigned char c = *p;
+        bool safe = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+            || c == '/' || c == '-' || c == '_' || c == '.' || c == '~' || c == ':';
+        if (safe) {
+            out[pos++] = (char)c;
+        } else {
+            out[pos++] = '%';
+            out[pos++] = hex[(c >> 4) & 0xF];
+            out[pos++] = hex[c & 0xF];
+        }
+    }
+    out[pos] = '\0';
+}
+
+static void fallback_basename_no_ext(const char *path, char *out, size_t out_sz) {
+    if (!path || !path[0] || out_sz == 0) {
+        if (out && out_sz > 0) out[0] = '\0';
+        return;
+    }
+    const char *slash = strrchr(path, '/');
+    const char *base = slash ? (slash + 1) : path;
+    const char *dot = strrchr(base, '.');
+    size_t len = (dot && dot > base) ? (size_t)(dot - base) : strlen(base);
+    if (len >= out_sz) len = out_sz - 1;
+    memcpy(out, base, len);
+    out[len] = '\0';
+}
+
+static bool ensure_art_cache_dir(char *dir, size_t dir_sz) {
+    const char *xdg = getenv("XDG_CACHE_HOME");
+    const char *home = getenv("HOME");
+    char base[PATH_MAX_LEN];
+    if (xdg && xdg[0])
+        snprintf(base, sizeof(base), "%s", xdg);
+    else if (home && home[0])
+        snprintf(base, sizeof(base), "%s/.cache", home);
+    else
+        return false;
+
+    mkdir(base, 0755);
+    char mid[PATH_MAX_LEN + 32];
+    if (snprintf(mid, sizeof(mid), "%s/sekaipop", base) >= (int)sizeof(mid))
+        return false;
+    mkdir(mid, 0755);
+    if (snprintf(dir, dir_sz, "%s/eox-art", mid) >= (int)dir_sz)
+        return false;
+    if (mkdir(dir, 0755) < 0 && errno != EEXIST)
+        return false;
+    return true;
+}
+
+static bool str_eq_ci(const char *a, const char *b) {
+    while (*a && *b) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
+            return false;
+        a++;
+        b++;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+static bool find_folder_cover(const char *audio_path, char *out_url, size_t out_sz) {
+    const char *slash = strrchr(audio_path, '/');
+    if (!slash || slash == audio_path)
+        return false;
+    size_t dlen = (size_t)(slash - audio_path);
+    if (dlen >= PATH_MAX_LEN - 2)
+        return false;
+    char dir[PATH_MAX_LEN];
+    memcpy(dir, audio_path, dlen);
+    dir[dlen] = '\0';
+
+    static const char *const stems[] = { "cover", "folder", "front", "album", "art", "albumart", NULL };
+    static const char *const exts[]  = { "jpg", "jpeg", "png", "webp", NULL };
+
+    DIR *dp = opendir(dir);
+    if (!dp)
+        return false;
+
+    bool found = false;
+    char match_path[PATH_MAX_LEN + 300];
+    match_path[0] = '\0';
+
+    struct dirent *de;
+    while ((de = readdir(dp)) != NULL) {
+        const char *name = de->d_name;
+        if (name[0] == '.')
+            continue;
+        const char *dot = strrchr(name, '.');
+        if (!dot || dot == name)
+            continue;
+        const char *ext = dot + 1;
+        bool ext_ok = false;
+        for (int e = 0; exts[e]; e++) {
+            if (str_eq_ci(ext, exts[e])) { ext_ok = true; break; }
+        }
+        if (!ext_ok)
+            continue;
+        size_t slen = (size_t)(dot - name);
+        if (slen >= 64)
+            continue;
+        char stem[64];
+        memcpy(stem, name, slen);
+        stem[slen] = '\0';
+        for (int s = 0; stems[s]; s++) {
+            if (str_eq_ci(stem, stems[s])) {
+                snprintf(match_path, sizeof(match_path), "%s/%s", dir, name);
+                found = true;
+                break;
+            }
+        }
+        if (found)
+            break;
+    }
+    closedir(dp);
+
+    if (found) {
+        file_uri_encode(match_path, out_url, out_sz);
+        return true;
+    }
+    return false;
+}
+
+static void extract_cover_art(AVFormatContext *fmt, const char *audio_path, char *out_url, size_t out_sz) {
+    if (out_url && out_sz > 0)
+        out_url[0] = '\0';
+    if (!fmt || !audio_path || !audio_path[0])
+        return;
+
+    // 1. Embedded album art via FFmpeg AV_DISPOSITION_ATTACHED_PIC
+    for (unsigned i = 0; i < fmt->nb_streams; i++) {
+        AVStream *st = fmt->streams[i];
+        if (!st || !(st->disposition & AV_DISPOSITION_ATTACHED_PIC))
+            continue;
+        const uint8_t *data = st->attached_pic.data;
+        int size = st->attached_pic.size;
+        if (!data || size <= 16)
+            continue;
+
+        const char *ext = "jpg";
+        if ((st->codecpar && st->codecpar->codec_id == AV_CODEC_ID_PNG)
+                || (size >= 4 && data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47))
+            ext = "png";
+        else if (st->codecpar && st->codecpar->codec_id == AV_CODEC_ID_WEBP)
+            ext = "webp";
+
+        char cache_dir[PATH_MAX_LEN];
+        if (!ensure_art_cache_dir(cache_dir, sizeof(cache_dir)))
+            break;
+
+        // 64-bit FNV-1a hash of path + size + header bytes
+        uint64_t h = 14695981039346656037ULL;
+        for (const unsigned char *p = (const unsigned char *)audio_path; *p; p++)
+            h = (h ^ *p) * 1099511628211ULL;
+        h = (h ^ (uint64_t)size) * 1099511628211ULL;
+        int sample_n = size < 128 ? size : 128;
+        for (int k = 0; k < sample_n; k++)
+            h = (h ^ data[k]) * 1099511628211ULL;
+
+        char img_path[PATH_MAX_LEN + 64];
+        if (snprintf(img_path, sizeof(img_path), "%s/%016llx.%s", cache_dir, (unsigned long long)h, ext) >= (int)sizeof(img_path))
+            break;
+
+        struct stat sb;
+        if (stat(img_path, &sb) != 0 || sb.st_size != size) {
+            char tmp_path[PATH_MAX_LEN + 96];
+            if (snprintf(tmp_path, sizeof(tmp_path), "%s.tmp.%ld", img_path, (long)getpid()) < (int)sizeof(tmp_path)) {
+                FILE *fp = fopen(tmp_path, "wb");
+                if (fp) {
+                    size_t wrote = fwrite(data, 1, (size_t)size, fp);
+                    fclose(fp);
+                    if (wrote == (size_t)size)
+                        rename(tmp_path, img_path);
+                    else
+                        unlink(tmp_path);
+                }
+            }
+        }
+        if (stat(img_path, &sb) == 0 && sb.st_size > 0) {
+            file_uri_encode(img_path, out_url, out_sz);
+            return;
+        }
+    }
+
+    // 2. Fallback: folder cover image beside audio file
+    find_folder_cover(audio_path, out_url, out_sz);
+}
+
 static const char *dict_get_ci(AVDictionary *d, const char *key) {
     if (!d)
         return NULL;
@@ -146,7 +435,8 @@ static void emit_meta_event(
     const char *path,
     AVFormatContext *fmt,
     AVStream *st,
-    AVCodecParameters *par
+    AVCodecParameters *par,
+    const char *art_url
 ) {
     const char *title = dict_get_ci(fmt->metadata, "title");
     if (!title && st) title = dict_get_ci(st->metadata, "title");
@@ -179,6 +469,10 @@ static void emit_meta_event(
     json_write_escaped(stdout, artist ? artist : "");
     fputs(",\"album\":", stdout);
     json_write_escaped(stdout, album ? album : "");
+    if (art_url) {
+        fputs(",\"artUrl\":", stdout);
+        json_write_escaped(stdout, art_url);
+    }
     fprintf(
         stdout,
         ",\"duration\":%.3f,\"bitrate\":%lld,\"sampleRate\":%d,\"channels\":%d}\n",
@@ -204,7 +498,7 @@ static void probe_file(const char *path) {
     int idx = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
     AVStream *st = (idx >= 0) ? fmt->streams[idx] : NULL;
     AVCodecParameters *par = st ? st->codecpar : NULL;
-    emit_meta_event("probe_result", path, fmt, st, par);
+    emit_meta_event("probe_result", path, fmt, st, par, NULL);
     avformat_close_input(&fmt);
 }
 
@@ -443,7 +737,29 @@ static bool decoder_open(Decoder *d, const char *path) {
         d->duration = 0.0;
     d->pts_sec = 0.0;
 
-    emit_meta_event("track", path, d->fmt, st, st->codecpar);
+    const char *title = dict_get_ci(d->fmt->metadata, "title");
+    if (!title) title = dict_get_ci(st->metadata, "title");
+    const char *artist = dict_get_ci(d->fmt->metadata, "artist");
+    if (!artist) artist = dict_get_ci(st->metadata, "artist");
+    const char *album = dict_get_ci(d->fmt->metadata, "album");
+    if (!album) album = dict_get_ci(st->metadata, "album");
+
+    char art_url[PATH_MAX_LEN + 64];
+    extract_cover_art(d->fmt, path, art_url, sizeof(art_url));
+
+    pthread_mutex_lock(&g_eng.mu);
+    snprintf(g_eng.current_path, sizeof(g_eng.current_path), "%s", path);
+    snprintf(g_eng.meta_title, sizeof(g_eng.meta_title), "%s", title ? title : "");
+    snprintf(g_eng.meta_artist, sizeof(g_eng.meta_artist), "%s", artist ? artist : "");
+    snprintf(g_eng.meta_album, sizeof(g_eng.meta_album), "%s", album ? album : "");
+    snprintf(g_eng.meta_art_url, sizeof(g_eng.meta_art_url), "%s", art_url);
+    g_eng.track_serial++;
+    g_eng.duration = d->duration;
+    g_eng.position = 0.0;
+    mpris_mark_locked(false, true, false, false, false, 0.0);
+    pthread_mutex_unlock(&g_eng.mu);
+
+    emit_meta_event("track", path, d->fmt, st, st->codecpar, art_url);
     return true;
 }
 
@@ -467,6 +783,7 @@ static void *playback_thread(void *arg) {
             if (g_eng.desired_state == STATE_STOPPED && g_eng.state != STATE_STOPPED) {
                 g_eng.state = STATE_STOPPED;
                 g_eng.position = 0.0;
+                mpris_mark_locked(true, false, false, false, false, 0.0);
                 pthread_mutex_unlock(&g_eng.mu);
                 if (pa) {
                     pa_simple_flush(pa, NULL);
@@ -486,6 +803,7 @@ static void *playback_thread(void *arg) {
             }
             if (g_eng.desired_state == STATE_PAUSED && g_eng.state == STATE_PLAYING) {
                 g_eng.state = STATE_PAUSED;
+                mpris_mark_locked(true, false, false, false, false, 0.0);
                 pthread_mutex_unlock(&g_eng.mu);
                 if (pa) pa_simple_flush(pa, NULL);
                 emit_state(STATE_PAUSED);
@@ -503,6 +821,7 @@ static void *playback_thread(void *arg) {
                 viz_emit_tick(&viz, target, dec.duration);
                 pthread_mutex_lock(&g_eng.mu);
                 g_eng.position = target;
+                mpris_mark_locked(false, false, false, false, true, target);
                 continue;
             }
             pthread_cond_wait(&g_eng.cv, &g_eng.mu);
@@ -530,12 +849,10 @@ static void *playback_thread(void *arg) {
 
             if (decoder_open(&dec, path)) {
                 pthread_mutex_lock(&g_eng.mu);
-                snprintf(g_eng.current_path, sizeof(g_eng.current_path), "%s", path);
-                g_eng.duration = dec.duration;
-                g_eng.position = 0.0;
                 g_eng.desired_state = autoplay ? STATE_PLAYING : STATE_STOPPED;
                 g_eng.state = autoplay ? STATE_PLAYING : STATE_STOPPED;
                 PlayState st = g_eng.state;
+                mpris_mark_locked(true, true, false, false, false, 0.0);
                 pthread_mutex_unlock(&g_eng.mu);
                 emit_state(st);
                 viz_emit_tick(&viz, 0.0, dec.duration);
@@ -544,6 +861,7 @@ static void *playback_thread(void *arg) {
                 pthread_mutex_lock(&g_eng.mu);
                 g_eng.desired_state = STATE_STOPPED;
                 g_eng.state = STATE_STOPPED;
+                mpris_mark_locked(true, false, false, false, false, 0.0);
                 pthread_mutex_unlock(&g_eng.mu);
                 emit_state(STATE_STOPPED);
             }
@@ -553,6 +871,7 @@ static void *playback_thread(void *arg) {
         if (!dec.fmt) {
             g_eng.desired_state = STATE_STOPPED;
             g_eng.state = STATE_STOPPED;
+            mpris_mark_locked(true, false, false, false, false, 0.0);
             pthread_mutex_unlock(&g_eng.mu);
             emit_state(STATE_STOPPED);
             continue;
@@ -563,6 +882,7 @@ static void *playback_thread(void *arg) {
         g_eng.seek_pending = false;
         if (g_eng.state != STATE_PLAYING) {
             g_eng.state = STATE_PLAYING;
+            mpris_mark_locked(true, false, false, false, false, 0.0);
             pthread_mutex_unlock(&g_eng.mu);
             emit_state(STATE_PLAYING);
         } else {
@@ -575,6 +895,10 @@ static void *playback_thread(void *arg) {
             av_seek_frame(dec.fmt, dec.stream_idx, ts, AVSEEK_FLAG_BACKWARD);
             avcodec_flush_buffers(dec.dec);
             dec.pts_sec = seek_to;
+            pthread_mutex_lock(&g_eng.mu);
+            g_eng.position = seek_to;
+            mpris_mark_locked(false, false, false, false, true, seek_to);
+            pthread_mutex_unlock(&g_eng.mu);
             viz_emit_tick(&viz, seek_to, dec.duration);
             last_tick = mono_now_sec();
         }
@@ -614,6 +938,7 @@ static void *playback_thread(void *arg) {
                 g_eng.desired_state = STATE_STOPPED;
                 g_eng.state = STATE_STOPPED;
                 g_eng.position = 0.0;
+                mpris_mark_locked(true, false, false, false, false, 0.0);
             }
             bool send_eof = !g_eng.load_pending && !g_eng.quit;
             pthread_mutex_unlock(&g_eng.mu);
@@ -704,12 +1029,13 @@ static void *playback_thread(void *arg) {
                 dec.pts_sec += (double)n / (double)OUT_RATE;
                 offset += n;
 
+                pthread_mutex_lock(&g_eng.mu);
+                g_eng.position = dec.pts_sec;
+                pthread_mutex_unlock(&g_eng.mu);
+
                 double now = mono_now_sec();
                 if (now - last_tick >= 0.036) {
                     last_tick = now;
-                    pthread_mutex_lock(&g_eng.mu);
-                    g_eng.position = dec.pts_sec;
-                    pthread_mutex_unlock(&g_eng.mu);
                     viz_emit_tick(&viz, dec.pts_sec, dec.duration);
                 }
             }
@@ -784,6 +1110,512 @@ static bool json_get_bool(const char *json, const char *key, bool fallback) {
     return fallback;
 }
 
+// ── Native MPRIS2 D-Bus Service (org.mpris.MediaPlayer2.eox via sd-bus) ────
+
+#ifndef EOX_NO_MPRIS
+
+static const char *mpris_playback_status(PlayState s) {
+    switch (s) {
+        case STATE_PLAYING: return "Playing";
+        case STATE_PAUSED:  return "Paused";
+        default:            return "Stopped";
+    }
+}
+
+static const char *mpris_loop_status(const char *rep) {
+    if (rep && strcmp(rep, "one") == 0) return "Track";
+    if (rep && strcmp(rep, "all") == 0) return "Playlist";
+    return "None";
+}
+
+// Root interface methods
+static int mpris_method_raise(sd_bus_message *m, void *userdata, sd_bus_error *err) {
+    (void)userdata; (void)err;
+    emit_mpris_cmd("raise");
+    return sd_bus_reply_method_return(m, "");
+}
+
+static int mpris_method_quit(sd_bus_message *m, void *userdata, sd_bus_error *err) {
+    (void)userdata; (void)err;
+    emit_mpris_cmd("close");
+    return sd_bus_reply_method_return(m, "");
+}
+
+// Root interface property getters
+static int mpris_prop_true(sd_bus *b, const char *p, const char *i, const char *pr,
+                           sd_bus_message *reply, void *u, sd_bus_error *err) {
+    (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
+    return sd_bus_message_append(reply, "b", 1);
+}
+
+static int mpris_prop_false(sd_bus *b, const char *p, const char *i, const char *pr,
+                            sd_bus_message *reply, void *u, sd_bus_error *err) {
+    (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
+    return sd_bus_message_append(reply, "b", 0);
+}
+
+static int mpris_prop_identity(sd_bus *b, const char *p, const char *i, const char *pr,
+                               sd_bus_message *reply, void *u, sd_bus_error *err) {
+    (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
+    return sd_bus_message_append(reply, "s", "Echoes Of XMMS");
+}
+
+static int mpris_prop_desktop_entry(sd_bus *b, const char *p, const char *i, const char *pr,
+                                    sd_bus_message *reply, void *u, sd_bus_error *err) {
+    (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
+    return sd_bus_message_append(reply, "s", "eox");
+}
+
+static int mpris_prop_uri_schemes(sd_bus *b, const char *p, const char *i, const char *pr,
+                                  sd_bus_message *reply, void *u, sd_bus_error *err) {
+    (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
+    return sd_bus_message_append(reply, "as", 1, "file");
+}
+
+static int mpris_prop_mime_types(sd_bus *b, const char *p, const char *i, const char *pr,
+                                 sd_bus_message *reply, void *u, sd_bus_error *err) {
+    (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
+    return sd_bus_message_append(
+        reply, "as", 8,
+        "audio/mpeg", "audio/flac", "audio/ogg", "audio/opus",
+        "audio/wav", "audio/x-wav", "audio/mp4", "audio/aac"
+    );
+}
+
+// Player interface methods
+static int mpris_method_next(sd_bus_message *m, void *u, sd_bus_error *err) {
+    (void)u; (void)err;
+    emit_mpris_cmd("next");
+    return sd_bus_reply_method_return(m, "");
+}
+
+static int mpris_method_prev(sd_bus_message *m, void *u, sd_bus_error *err) {
+    (void)u; (void)err;
+    emit_mpris_cmd("prev");
+    return sd_bus_reply_method_return(m, "");
+}
+
+static int mpris_method_pause(sd_bus_message *m, void *u, sd_bus_error *err) {
+    (void)u; (void)err;
+    emit_mpris_cmd("pause");
+    return sd_bus_reply_method_return(m, "");
+}
+
+static int mpris_method_play_pause(sd_bus_message *m, void *u, sd_bus_error *err) {
+    (void)u; (void)err;
+    emit_mpris_cmd("playPause");
+    return sd_bus_reply_method_return(m, "");
+}
+
+static int mpris_method_stop(sd_bus_message *m, void *u, sd_bus_error *err) {
+    (void)u; (void)err;
+    emit_mpris_cmd("stop");
+    return sd_bus_reply_method_return(m, "");
+}
+
+static int mpris_method_play(sd_bus_message *m, void *u, sd_bus_error *err) {
+    (void)u; (void)err;
+    emit_mpris_cmd("play");
+    return sd_bus_reply_method_return(m, "");
+}
+
+static int mpris_method_seek(sd_bus_message *m, void *u, sd_bus_error *err) {
+    (void)u; (void)err;
+    int64_t offset_us = 0;
+    int r = sd_bus_message_read(m, "x", &offset_us);
+    if (r < 0) return r;
+    pthread_mutex_lock(&g_eng.mu);
+    double target = g_eng.position + ((double)offset_us / 1e6);
+    if (target < 0.0) target = 0.0;
+    if (g_eng.duration > 0.0 && target > g_eng.duration) target = g_eng.duration;
+    g_eng.seek_target = target;
+    g_eng.seek_pending = true;
+    pthread_cond_broadcast(&g_eng.cv);
+    pthread_mutex_unlock(&g_eng.mu);
+    return sd_bus_reply_method_return(m, "");
+}
+
+static int mpris_method_set_position(sd_bus_message *m, void *u, sd_bus_error *err) {
+    (void)u; (void)err;
+    const char *track_id = NULL;
+    int64_t pos_us = 0;
+    int r = sd_bus_message_read(m, "ox", &track_id, &pos_us);
+    if (r < 0) return r;
+    (void)track_id;
+    double target = (double)pos_us / 1e6;
+    if (target < 0.0) target = 0.0;
+    pthread_mutex_lock(&g_eng.mu);
+    if (g_eng.duration > 0.0 && target > g_eng.duration) target = g_eng.duration;
+    g_eng.seek_target = target;
+    g_eng.seek_pending = true;
+    pthread_cond_broadcast(&g_eng.cv);
+    pthread_mutex_unlock(&g_eng.mu);
+    return sd_bus_reply_method_return(m, "");
+}
+
+// Player interface properties
+static int mpris_prop_playback_status(sd_bus *b, const char *p, const char *i, const char *pr,
+                                      sd_bus_message *reply, void *u, sd_bus_error *err) {
+    (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
+    pthread_mutex_lock(&g_eng.mu);
+    PlayState st = g_eng.state;
+    pthread_mutex_unlock(&g_eng.mu);
+    return sd_bus_message_append(reply, "s", mpris_playback_status(st));
+}
+
+static int mpris_prop_loop_get(sd_bus *b, const char *p, const char *i, const char *pr,
+                               sd_bus_message *reply, void *u, sd_bus_error *err) {
+    (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
+    char rep[16];
+    pthread_mutex_lock(&g_eng.mu);
+    snprintf(rep, sizeof(rep), "%s", g_eng.repeat_mode);
+    pthread_mutex_unlock(&g_eng.mu);
+    return sd_bus_message_append(reply, "s", mpris_loop_status(rep));
+}
+
+static int mpris_prop_loop_set(sd_bus *b, const char *p, const char *i, const char *pr,
+                               sd_bus_message *val, void *u, sd_bus_error *err) {
+    (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
+    const char *s = NULL;
+    int r = sd_bus_message_read(val, "s", &s);
+    if (r < 0) return r;
+    const char *mode = "off";
+    if (s && strcmp(s, "Track") == 0) mode = "one";
+    else if (s && strcmp(s, "Playlist") == 0) mode = "all";
+    pthread_mutex_lock(&g_eng.mu);
+    snprintf(g_eng.repeat_mode, sizeof(g_eng.repeat_mode), "%s", mode);
+    mpris_mark_locked(false, false, false, true, false, 0.0);
+    pthread_mutex_unlock(&g_eng.mu);
+    emit_mpris_cmd_str("repeat", mode);
+    return 0;
+}
+
+static int mpris_prop_rate_get(sd_bus *b, const char *p, const char *i, const char *pr,
+                               sd_bus_message *reply, void *u, sd_bus_error *err) {
+    (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
+    return sd_bus_message_append(reply, "d", 1.0);
+}
+
+static int mpris_prop_rate_set(sd_bus *b, const char *p, const char *i, const char *pr,
+                               sd_bus_message *val, void *u, sd_bus_error *err) {
+    (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
+    double d = 1.0;
+    return sd_bus_message_read(val, "d", &d);
+}
+
+static int mpris_prop_shuffle_get(sd_bus *b, const char *p, const char *i, const char *pr,
+                                  sd_bus_message *reply, void *u, sd_bus_error *err) {
+    (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
+    pthread_mutex_lock(&g_eng.mu);
+    int shuf = g_eng.shuffle ? 1 : 0;
+    pthread_mutex_unlock(&g_eng.mu);
+    return sd_bus_message_append(reply, "b", shuf);
+}
+
+static int mpris_prop_shuffle_set(sd_bus *b, const char *p, const char *i, const char *pr,
+                                  sd_bus_message *val, void *u, sd_bus_error *err) {
+    (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
+    int shuf = 0;
+    int r = sd_bus_message_read(val, "b", &shuf);
+    if (r < 0) return r;
+    pthread_mutex_lock(&g_eng.mu);
+    g_eng.shuffle = (shuf != 0);
+    mpris_mark_locked(false, false, false, true, false, 0.0);
+    pthread_mutex_unlock(&g_eng.mu);
+    emit_mpris_cmd_bool("shuffle", shuf != 0);
+    return 0;
+}
+
+static int mpris_prop_volume_get(sd_bus *b, const char *p, const char *i, const char *pr,
+                                 sd_bus_message *reply, void *u, sd_bus_error *err) {
+    (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
+    pthread_mutex_lock(&g_eng.mu);
+    double vol = (double)g_eng.volume;
+    pthread_mutex_unlock(&g_eng.mu);
+    return sd_bus_message_append(reply, "d", vol);
+}
+
+static int mpris_prop_volume_set(sd_bus *b, const char *p, const char *i, const char *pr,
+                                 sd_bus_message *val, void *u, sd_bus_error *err) {
+    (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
+    double vol = 0.85;
+    int r = sd_bus_message_read(val, "d", &vol);
+    if (r < 0) return r;
+    if (vol < 0.0) vol = 0.0;
+    if (vol > 1.0) vol = 1.0;
+    pthread_mutex_lock(&g_eng.mu);
+    g_eng.volume = (float)vol;
+    mpris_mark_locked(false, false, true, false, false, 0.0);
+    pthread_mutex_unlock(&g_eng.mu);
+    emit_mpris_cmd_double("volume", vol);
+    return 0;
+}
+
+static int mpris_prop_position_get(sd_bus *b, const char *p, const char *i, const char *pr,
+                                   sd_bus_message *reply, void *u, sd_bus_error *err) {
+    (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
+    pthread_mutex_lock(&g_eng.mu);
+    int64_t pos_us = (int64_t)llround(g_eng.position * 1000000.0);
+    pthread_mutex_unlock(&g_eng.mu);
+    if (pos_us < 0) pos_us = 0;
+    return sd_bus_message_append(reply, "x", pos_us);
+}
+
+static int mpris_prop_can_next(sd_bus *b, const char *p, const char *i, const char *pr,
+                               sd_bus_message *reply, void *u, sd_bus_error *err) {
+    (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
+    pthread_mutex_lock(&g_eng.mu);
+    int v = g_eng.can_next ? 1 : 0;
+    pthread_mutex_unlock(&g_eng.mu);
+    return sd_bus_message_append(reply, "b", v);
+}
+
+static int mpris_prop_can_prev(sd_bus *b, const char *p, const char *i, const char *pr,
+                               sd_bus_message *reply, void *u, sd_bus_error *err) {
+    (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
+    pthread_mutex_lock(&g_eng.mu);
+    int v = g_eng.can_prev ? 1 : 0;
+    pthread_mutex_unlock(&g_eng.mu);
+    return sd_bus_message_append(reply, "b", v);
+}
+
+static int mpris_prop_can_seek(sd_bus *b, const char *p, const char *i, const char *pr,
+                               sd_bus_message *reply, void *u, sd_bus_error *err) {
+    (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
+    pthread_mutex_lock(&g_eng.mu);
+    int v = (g_eng.duration > 0.0) ? 1 : 0;
+    pthread_mutex_unlock(&g_eng.mu);
+    return sd_bus_message_append(reply, "b", v);
+}
+
+static int mpris_prop_metadata(sd_bus *b, const char *p, const char *i, const char *pr,
+                               sd_bus_message *reply, void *u, sd_bus_error *err) {
+    (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
+    char path[PATH_MAX_LEN];
+    char title[512];
+    char artist[512];
+    char album[512];
+    char art_url[PATH_MAX_LEN + 64];
+    uint64_t serial = 0;
+    double dur = 0.0;
+
+    pthread_mutex_lock(&g_eng.mu);
+    snprintf(path, sizeof(path), "%s", g_eng.current_path);
+    snprintf(title, sizeof(title), "%s", g_eng.meta_title);
+    snprintf(artist, sizeof(artist), "%s", g_eng.meta_artist);
+    snprintf(album, sizeof(album), "%s", g_eng.meta_album);
+    snprintf(art_url, sizeof(art_url), "%s", g_eng.meta_art_url);
+    serial = g_eng.track_serial;
+    dur = g_eng.duration;
+    pthread_mutex_unlock(&g_eng.mu);
+
+    int r = sd_bus_message_open_container(reply, 'a', "{sv}");
+    if (r < 0) return r;
+
+    if (path[0]) {
+        char track_id[64];
+        snprintf(track_id, sizeof(track_id), "/org/eox/track/%llu", (unsigned long long)(serial ? serial : 1));
+        r = sd_bus_message_append(reply, "{sv}", "mpris:trackid", "o", track_id);
+        if (r < 0) return r;
+
+        if (dur > 0.0) {
+            int64_t len_us = (int64_t)llround(dur * 1000000.0);
+            r = sd_bus_message_append(reply, "{sv}", "mpris:length", "x", len_us);
+            if (r < 0) return r;
+        }
+
+        if (!title[0])
+            fallback_basename_no_ext(path, title, sizeof(title));
+        r = sd_bus_message_append(reply, "{sv}", "xesam:title", "s", title);
+        if (r < 0) return r;
+
+        if (artist[0]) {
+            r = sd_bus_message_open_container(reply, 'e', "sv");
+            if (r < 0) return r;
+            r = sd_bus_message_append(reply, "s", "xesam:artist");
+            if (r < 0) return r;
+            r = sd_bus_message_open_container(reply, 'v', "as");
+            if (r < 0) return r;
+            r = sd_bus_message_append(reply, "as", 1, artist);
+            if (r < 0) return r;
+            r = sd_bus_message_close_container(reply);
+            if (r < 0) return r;
+            r = sd_bus_message_close_container(reply);
+            if (r < 0) return r;
+        }
+
+        if (album[0]) {
+            r = sd_bus_message_append(reply, "{sv}", "xesam:album", "s", album);
+            if (r < 0) return r;
+        }
+
+        char file_url[PATH_MAX_LEN + 64];
+        file_uri_encode(path, file_url, sizeof(file_url));
+        if (file_url[0]) {
+            r = sd_bus_message_append(reply, "{sv}", "xesam:url", "s", file_url);
+            if (r < 0) return r;
+        }
+
+        if (art_url[0]) {
+            r = sd_bus_message_append(reply, "{sv}", "mpris:artUrl", "s", art_url);
+            if (r < 0) return r;
+        }
+    }
+
+    return sd_bus_message_close_container(reply);
+}
+
+static const sd_bus_vtable g_mpris_root_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_METHOD("Raise", "", "", mpris_method_raise, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("Quit",  "", "", mpris_method_quit,  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_PROPERTY("CanQuit",            "b",  mpris_prop_true,          0, SD_BUS_VTABLE_PROPERTY_CONST),
+    SD_BUS_PROPERTY("CanRaise",           "b",  mpris_prop_true,          0, SD_BUS_VTABLE_PROPERTY_CONST),
+    SD_BUS_PROPERTY("HasTrackList",       "b",  mpris_prop_false,         0, SD_BUS_VTABLE_PROPERTY_CONST),
+    SD_BUS_PROPERTY("Identity",           "s",  mpris_prop_identity,      0, SD_BUS_VTABLE_PROPERTY_CONST),
+    SD_BUS_PROPERTY("DesktopEntry",       "s",  mpris_prop_desktop_entry, 0, SD_BUS_VTABLE_PROPERTY_CONST),
+    SD_BUS_PROPERTY("SupportedUriSchemes","as", mpris_prop_uri_schemes,   0, SD_BUS_VTABLE_PROPERTY_CONST),
+    SD_BUS_PROPERTY("SupportedMimeTypes", "as", mpris_prop_mime_types,    0, SD_BUS_VTABLE_PROPERTY_CONST),
+    SD_BUS_VTABLE_END
+};
+
+static const sd_bus_vtable g_mpris_player_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_METHOD("Next",        "",   "", mpris_method_next,         SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("Previous",    "",   "", mpris_method_prev,         SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("Pause",       "",   "", mpris_method_pause,        SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("PlayPause",   "",   "", mpris_method_play_pause,   SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("Stop",        "",   "", mpris_method_stop,         SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("Play",        "",   "", mpris_method_play,         SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("Seek",        "x",  "", mpris_method_seek,         SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("SetPosition", "ox", "", mpris_method_set_position, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_SIGNAL("Seeked",      "x",  0),
+    SD_BUS_PROPERTY("PlaybackStatus", "s",     mpris_prop_playback_status, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_WRITABLE_PROPERTY("LoopStatus", "s", mpris_prop_loop_get,    mpris_prop_loop_set,    0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_WRITABLE_PROPERTY("Rate",       "d", mpris_prop_rate_get,    mpris_prop_rate_set,    0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_WRITABLE_PROPERTY("Shuffle",    "b", mpris_prop_shuffle_get, mpris_prop_shuffle_set, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("Metadata",       "a{sv}", mpris_prop_metadata,        0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_WRITABLE_PROPERTY("Volume",     "d", mpris_prop_volume_get,  mpris_prop_volume_set,  0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("Position",       "x",     mpris_prop_position_get,    0, 0),
+    SD_BUS_PROPERTY("MinimumRate",    "d",     mpris_prop_rate_get,        0, SD_BUS_VTABLE_PROPERTY_CONST),
+    SD_BUS_PROPERTY("MaximumRate",    "d",     mpris_prop_rate_get,        0, SD_BUS_VTABLE_PROPERTY_CONST),
+    SD_BUS_PROPERTY("CanGoNext",      "b",     mpris_prop_can_next,        0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("CanGoPrevious",  "b",     mpris_prop_can_prev,        0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("CanPlay",        "b",     mpris_prop_true,            0, SD_BUS_VTABLE_PROPERTY_CONST),
+    SD_BUS_PROPERTY("CanPause",       "b",     mpris_prop_true,            0, SD_BUS_VTABLE_PROPERTY_CONST),
+    SD_BUS_PROPERTY("CanSeek",        "b",     mpris_prop_can_seek,        0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("CanControl",     "b",     mpris_prop_true,            0, SD_BUS_VTABLE_PROPERTY_CONST),
+    SD_BUS_VTABLE_END
+};
+
+static void *mpris_thread(void *arg) {
+    (void)arg;
+    sd_bus *bus = NULL;
+    sd_bus_slot *slot_root = NULL;
+    sd_bus_slot *slot_player = NULL;
+
+    if (sd_bus_open_user(&bus) < 0 || !bus)
+        return NULL;
+
+    if (sd_bus_add_object_vtable(bus, &slot_root, "/org/mpris/MediaPlayer2",
+                                 "org.mpris.MediaPlayer2", g_mpris_root_vtable, NULL) < 0
+            || sd_bus_add_object_vtable(bus, &slot_player, "/org/mpris/MediaPlayer2",
+                                        "org.mpris.MediaPlayer2.Player", g_mpris_player_vtable, NULL) < 0
+            || sd_bus_request_name(bus, "org.mpris.MediaPlayer2.eox", SD_BUS_NAME_REPLACE_EXISTING) < 0) {
+        if (slot_player) sd_bus_slot_unref(slot_player);
+        if (slot_root)   sd_bus_slot_unref(slot_root);
+        sd_bus_unref(bus);
+        return NULL;
+    }
+
+    for (;;) {
+        while (sd_bus_process(bus, NULL) > 0) {}
+
+        pthread_mutex_lock(&g_eng.mu);
+        bool quit = g_eng.quit;
+        bool d_state = g_eng.mpris_dirty_state;
+        bool d_meta  = g_eng.mpris_dirty_meta;
+        bool d_vol   = g_eng.mpris_dirty_vol;
+        bool d_opts  = g_eng.mpris_dirty_opts;
+        bool seeked  = g_eng.mpris_seeked;
+        double seek_pos = g_eng.mpris_seeked_pos;
+        g_eng.mpris_dirty_state = false;
+        g_eng.mpris_dirty_meta  = false;
+        g_eng.mpris_dirty_vol   = false;
+        g_eng.mpris_dirty_opts  = false;
+        g_eng.mpris_seeked      = false;
+        pthread_mutex_unlock(&g_eng.mu);
+
+        if (quit)
+            break;
+
+        if (d_state) {
+            sd_bus_emit_properties_changed(bus, "/org/mpris/MediaPlayer2",
+                                           "org.mpris.MediaPlayer2.Player", "PlaybackStatus", NULL);
+        }
+        if (d_meta) {
+            sd_bus_emit_properties_changed(bus, "/org/mpris/MediaPlayer2",
+                                           "org.mpris.MediaPlayer2.Player", "Metadata", "CanSeek", NULL);
+        }
+        if (d_vol) {
+            sd_bus_emit_properties_changed(bus, "/org/mpris/MediaPlayer2",
+                                           "org.mpris.MediaPlayer2.Player", "Volume", NULL);
+        }
+        if (d_opts) {
+            sd_bus_emit_properties_changed(bus, "/org/mpris/MediaPlayer2",
+                                           "org.mpris.MediaPlayer2.Player",
+                                           "Shuffle", "LoopStatus", "CanGoNext", "CanGoPrevious", NULL);
+        }
+        if (seeked) {
+            int64_t us = (int64_t)llround(seek_pos * 1000000.0);
+            if (us < 0) us = 0;
+            sd_bus_emit_signal(bus, "/org/mpris/MediaPlayer2",
+                               "org.mpris.MediaPlayer2.Player", "Seeked", "x", us);
+        }
+        sd_bus_flush(bus);
+
+        int bfd = sd_bus_get_fd(bus);
+        int bev = sd_bus_get_events(bus);
+        uint64_t usec = 0;
+        int timeout_ms = 200;
+        if (sd_bus_get_timeout(bus, &usec) > 0 && usec != UINT64_MAX) {
+            uint64_t ms = usec / 1000;
+            if (ms < (uint64_t)timeout_ms) timeout_ms = (int)ms;
+        }
+
+        struct pollfd pfds[2];
+        nfds_t nfds = 0;
+        if (bfd >= 0) {
+            pfds[nfds].fd = bfd;
+            pfds[nfds].events = (short)bev;
+            pfds[nfds].revents = 0;
+            nfds++;
+        }
+        if (g_eng.mpris_efd >= 0) {
+            pfds[nfds].fd = g_eng.mpris_efd;
+            pfds[nfds].events = POLLIN;
+            pfds[nfds].revents = 0;
+            nfds++;
+        }
+        if (nfds > 0) {
+            int pr = poll(pfds, nfds, timeout_ms);
+            if (pr > 0 && g_eng.mpris_efd >= 0 && nfds > 0 && (pfds[nfds - 1].revents & POLLIN)) {
+                uint64_t val = 0;
+                ssize_t rr = read(g_eng.mpris_efd, &val, sizeof(val));
+                (void)rr;
+            }
+        }
+    }
+
+    sd_bus_release_name(bus, "org.mpris.MediaPlayer2.eox");
+    sd_bus_slot_unref(slot_player);
+    sd_bus_slot_unref(slot_root);
+    sd_bus_flush_close_unref(bus);
+    return NULL;
+}
+
+#endif // !EOX_NO_MPRIS
+
 int main(void) {
     av_log_set_level(AV_LOG_QUIET);
 
@@ -794,12 +1626,25 @@ int main(void) {
     g_eng.balance = 0.0f;
     g_eng.state = STATE_STOPPED;
     g_eng.desired_state = STATE_STOPPED;
+    snprintf(g_eng.repeat_mode, sizeof(g_eng.repeat_mode), "%s", "off");
+    g_eng.can_next = true;
+    g_eng.can_prev = true;
+    g_eng.mpris_efd = -1;
+
+#ifndef EOX_NO_MPRIS
+    g_eng.mpris_efd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+#endif
 
     pthread_t th;
     if (pthread_create(&th, NULL, playback_thread, NULL) != 0) {
         emit_error("Failed to start playback thread");
         return 1;
     }
+
+#ifndef EOX_NO_MPRIS
+    pthread_t mpris_th;
+    bool mpris_started = (pthread_create(&mpris_th, NULL, mpris_thread, NULL) == 0);
+#endif
 
     pthread_mutex_lock(&g_stdout_mu);
     fputs("{\"type\":\"ready\"}\n", stdout);
@@ -839,6 +1684,19 @@ int main(void) {
             g_eng.desired_state = STATE_STOPPED;
             pthread_cond_broadcast(&g_eng.cv);
             pthread_mutex_unlock(&g_eng.mu);
+        } else if (strcmp(cmd, "clear") == 0) {
+            pthread_mutex_lock(&g_eng.mu);
+            g_eng.desired_state = STATE_STOPPED;
+            g_eng.current_path[0] = '\0';
+            g_eng.meta_title[0] = '\0';
+            g_eng.meta_artist[0] = '\0';
+            g_eng.meta_album[0] = '\0';
+            g_eng.meta_art_url[0] = '\0';
+            g_eng.duration = 0.0;
+            g_eng.position = 0.0;
+            mpris_mark_locked(true, true, false, false, false, 0.0);
+            pthread_cond_broadcast(&g_eng.cv);
+            pthread_mutex_unlock(&g_eng.mu);
         } else if (strcmp(cmd, "seek") == 0) {
             double pos = 0.0;
             if (json_get_double(line, "pos", &pos)) {
@@ -856,6 +1714,7 @@ int main(void) {
                 if (vol > 1.0) vol = 1.0;
                 pthread_mutex_lock(&g_eng.mu);
                 g_eng.volume = (float)vol;
+                mpris_mark_locked(false, false, true, false, false, 0.0);
                 pthread_mutex_unlock(&g_eng.mu);
             }
         } else if (strcmp(cmd, "balance") == 0) {
@@ -867,6 +1726,19 @@ int main(void) {
                 g_eng.balance = (float)bal;
                 pthread_mutex_unlock(&g_eng.mu);
             }
+        } else if (strcmp(cmd, "mpris_state") == 0) {
+            bool shuf = json_get_bool(line, "shuffle", false);
+            bool cn   = json_get_bool(line, "canNext", true);
+            bool cp   = json_get_bool(line, "canPrev", true);
+            char rep[16] = "off";
+            json_get_string(line, "repeat", rep, sizeof(rep));
+            pthread_mutex_lock(&g_eng.mu);
+            g_eng.shuffle = shuf;
+            g_eng.can_next = cn;
+            g_eng.can_prev = cp;
+            snprintf(g_eng.repeat_mode, sizeof(g_eng.repeat_mode), "%s", rep);
+            mpris_mark_locked(false, false, false, true, false, 0.0);
+            pthread_mutex_unlock(&g_eng.mu);
         } else if (strcmp(cmd, "probe") == 0) {
             char path[PATH_MAX_LEN];
             if (json_get_string(line, "path", path, sizeof(path)))
@@ -878,10 +1750,17 @@ int main(void) {
 
     pthread_mutex_lock(&g_eng.mu);
     g_eng.quit = true;
+    mpris_wake();
     pthread_cond_broadcast(&g_eng.cv);
     pthread_mutex_unlock(&g_eng.mu);
 
     pthread_join(th, NULL);
+#ifndef EOX_NO_MPRIS
+    if (mpris_started)
+        pthread_join(mpris_th, NULL);
+    if (g_eng.mpris_efd >= 0)
+        close(g_eng.mpris_efd);
+#endif
     pthread_cond_destroy(&g_eng.cv);
     pthread_mutex_destroy(&g_eng.mu);
     return 0;

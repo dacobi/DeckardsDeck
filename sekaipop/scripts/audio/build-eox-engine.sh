@@ -30,6 +30,13 @@ CC="${CC:-gcc}"
 CFLAGS="$(pkg-config --cflags libavformat libavcodec libavutil libswresample libpulse-simple)"
 LIBS="$(pkg-config --libs libavformat libavcodec libavutil libswresample libpulse-simple)"
 
+if pkg-config --exists libsystemd; then
+    CFLAGS="$CFLAGS $(pkg-config --cflags libsystemd)"
+    LIBS="$LIBS $(pkg-config --libs libsystemd)"
+else
+    CFLAGS="$CFLAGS -DEOX_NO_MPRIS"
+fi
+
 TMP="${DEST}.tmp.$$"
 # shellcheck disable=SC2086
 "$CC" -O2 -std=c11 -Wall -Wextra $CFLAGS "$SRC" -o "$TMP" $LIBS -lm -lpthread

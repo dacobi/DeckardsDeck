@@ -27,7 +27,12 @@ FloatingWindow {
     onVisibleChanged: {
         if (visible && EoxService.alwaysOnTop)
             pinTimer.restart()
+        if (visible)
+            EoxService.notifyWindowActivity()
     }
+
+    onWidthChanged: EoxService.notifyWindowActivity()
+    onHeightChanged: EoxService.notifyWindowActivity()
 
     onClosed: EoxService.setPlaylistOpen(false)
 
@@ -146,7 +151,10 @@ FloatingWindow {
 
             MouseArea {
                 anchors.fill: parent
-                onPressed: plWin.startSystemMove()
+                onPressed: {
+                    EoxService.notifyWindowActivity()
+                    plWin.startSystemMove()
+                }
             }
 
             Rectangle {
@@ -395,7 +403,10 @@ FloatingWindow {
             MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.SizeFDiagCursor
-                onPressed: plWin.startSystemResize(Qt.RightEdge | Qt.BottomEdge)
+                onPressed: {
+                    EoxService.notifyWindowActivity()
+                    plWin.startSystemResize(Qt.RightEdge | Qt.BottomEdge)
+                }
             }
         }
     }

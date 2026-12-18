@@ -19,6 +19,7 @@ Singleton {
     property bool loaded: false
     property bool shown: true
     property bool playlistOpen: false
+    property string dockSide: "bottom"       // "bottom" | "right" | "left" | "free"
     property bool shadeMode: false
     property bool doubleSize: false
     property bool alwaysOnTop: false
@@ -43,6 +44,7 @@ Singleton {
     property int bitrate: 0
     property int sampleRate: 0
     property int channels: 2
+    property string artUrl: ""
     property var bars: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     property var wave: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     property string lastError: ""
@@ -94,11 +96,24 @@ Singleton {
             return
         engineProc.write(JSON.stringify({ cmd: "volume", value: root.volume }) + "\n")
         engineProc.write(JSON.stringify({ cmd: "balance", value: root.balance }) + "\n")
+        root.pushMprisState()
         const queue = root._pendingCmds
         root._pendingCmds = []
         for (let i = 0; i < queue.length; i++)
             engineProc.write(queue[i])
         root.pumpProbeQueue()
+    }
+
+    function pushMprisState() {
+        if (!engineProc.running || !root.engineReady)
+            return
+        engineProc.write(JSON.stringify({
+            cmd: "mpris_state",
+            shuffle: root.shuffle,
+            repeat: root.repeatMode,
+            canNext: root.playlist.length > 0,
+            canPrev: root.playlist.length > 0
+        }) + "\n")
     }
 
     function pumpProbeQueue() {
@@ -190,6 +205,7 @@ Singleton {
             root.bitrate = Math.max(0, Math.round(Number(msg.bitrate) || 0))
             root.sampleRate = Math.max(0, Math.round(Number(msg.sampleRate) || 0))
             root.channels = Math.max(0, Math.round(Number(msg.channels) || 0))
+            root.artUrl = typeof msg.artUrl === "string" ? msg.artUrl : ""
             root.patchTrackMeta(msg)
         } else if (msg.type === "probe_result") {
             root.patchTrackMeta(msg)
@@ -199,8 +215,44 @@ Singleton {
                 root.playIndex(nextIdx)
             else
                 root.position = 0
+        } else if (msg.type === "mpris_cmd") {
+            root.handleMprisCmd(msg)
         } else if (msg.type === "error") {
             root.lastError = String(msg.message || "Playback error")
+        }
+    }
+
+    function handleMprisCmd(msg) {
+        const action = String(msg.action || "")
+        if (action === "play") {
+            if (root.playbackState === "paused")
+                root.sendCmd({ cmd: "play" })
+            else if (root.playbackState === "stopped" && root.playlist.length > 0)
+                root.playIndex((root.currentIndex >= 0 && root.currentIndex < root.playlist.length) ? root.currentIndex : 0)
+        } else if (action === "pause") {
+            if (root.playbackState === "playing")
+                root.sendCmd({ cmd: "pause" })
+        } else if (action === "playPause") {
+            if (root.playbackState === "playing" || root.playbackState === "paused")
+                root.sendCmd({ cmd: "pause" })
+            else if (root.playlist.length > 0)
+                root.playIndex((root.currentIndex >= 0 && root.currentIndex < root.playlist.length) ? root.currentIndex : 0)
+        } else if (action === "stop") {
+            root.stop()
+        } else if (action === "next") {
+            root.next()
+        } else if (action === "prev") {
+            root.prev()
+        } else if (action === "volume" && typeof msg.value === "number") {
+            root.setVolume(msg.value)
+        } else if (action === "shuffle") {
+            root.setShuffle(msg.value === true)
+        } else if (action === "repeat") {
+            root.setRepeatMode(String(msg.value || "off"))
+        } else if (action === "raise") {
+            root.raiseWindow()
+        } else if (action === "close") {
+            root.close()
         }
     }
 
@@ -329,15 +381,31 @@ Singleton {
         root.persist()
     }
 
+    function setShuffle(value) {
+        const next = value === true
+        if (root.shuffle === next)
+            return
+        root.shuffle = next
+        root.pushMprisState()
+        root.persist()
+    }
+
     function toggleShuffle() {
-        root.shuffle = !root.shuffle
+        root.setShuffle(!root.shuffle)
+    }
+
+    function setRepeatMode(mode) {
+        const next = EM.REPEAT_MODES.indexOf(mode) >= 0 ? mode : "off"
+        if (root.repeatMode === next)
+            return
+        root.repeatMode = next
+        root.pushMprisState()
         root.persist()
     }
 
     function cycleRepeat() {
         const idx = EM.REPEAT_MODES.indexOf(root.repeatMode)
-        root.repeatMode = EM.REPEAT_MODES[(idx + 1) % EM.REPEAT_MODES.length]
-        root.persist()
+        root.setRepeatMode(EM.REPEAT_MODES[(idx + 1) % EM.REPEAT_MODES.length])
     }
 
     function cycleVizMode() {
@@ -353,17 +421,248 @@ Singleton {
 
     function toggleShade() {
         root.shadeMode = !root.shadeMode
+        root.notifyWindowActivity()
         root.persist()
     }
 
     function toggleDoubleSize() {
         root.doubleSize = !root.doubleSize
+        root.notifyWindowActivity()
+        root.persist()
+    }
+
+    function setPlaylistOpen(value) {
+        const next = value === true
+        if (root.playlistOpen === next)
+            return
+        root.playlistOpen = next
+        if (next)
+            root.notifyWindowActivity()
+        else
+            root._resetSnapTracking()
         root.persist()
     }
 
     function togglePlaylist() {
-        root.playlistOpen = !root.playlistOpen
-        root.persist()
+        root.setPlaylistOpen(!root.playlistOpen)
+    }
+
+    function raiseWindow() {
+        if (!root.shown)
+            root.open()
+        Hyprland.refreshToplevels()
+        const main = root._findEoxWindow("Echoes Of XMMS")
+        if (!main || !main.addr)
+            return
+        if (main.ws > 0) {
+            Hyprland.dispatch(root.usingLua
+                ? "hl.dsp.focus({ workspace = " + main.ws + " })"
+                : "workspace " + main.ws)
+        }
+        Hyprland.dispatch(root.usingLua
+            ? "hl.dsp.focus({ window = \"address:" + main.addr + "\" })"
+            : "focuswindow address:" + main.addr)
+    }
+
+    // ===== XMMS magnetic window snapping & docked group movement =====
+    property var _lastMain: null
+    property var _lastPl: null
+    property bool _plInitialized: false
+    property bool _plMoving: false
+    property int _plStillTicks: 0
+    property bool _mainMoving: false
+    property int _mainStillTicks: 0
+    property double _suppressSnapUntil: 0
+    property double _fastPollUntil: 0
+
+    function _resetSnapTracking() {
+        root._lastMain = null
+        root._lastPl = null
+        root._plInitialized = false
+        root._plMoving = false
+        root._plStillTicks = 0
+        root._mainMoving = false
+        root._mainStillTicks = 0
+    }
+
+    function notifyWindowActivity() {
+        root._fastPollUntil = Date.now() + 2000
+        if (root.shown && root.playlistOpen)
+            snapPollTimer.interval = 75
+    }
+
+    function _findEoxWindow(winTitle) {
+        const tls = Hyprland.toplevels?.values ?? []
+        for (let i = 0; i < tls.length; i++) {
+            const t = tls[i]
+            if (!t || String(t.title || "") !== winTitle)
+                continue
+            const o = t.lastIpcObject || {}
+            if (!o.at || !o.size || o.at.length < 2 || o.size.length < 2)
+                continue
+            const w = Math.round(Number(o.size[0]) || 0)
+            const h = Math.round(Number(o.size[1]) || 0)
+            if (w < 10 || h < 10)
+                continue
+            return {
+                x: Math.round(Number(o.at[0]) || 0),
+                y: Math.round(Number(o.at[1]) || 0),
+                w: w,
+                h: h,
+                ws: t.workspace ? t.workspace.id : (o.workspace ? o.workspace.id : -1),
+                addr: DockService.hexAddr(t.address)
+            }
+        }
+        return null
+    }
+
+    function _movePlaylistTo(pl, x, y, targetWs) {
+        if (!pl || !pl.addr)
+            return
+        const rx = Math.round(x)
+        const ry = Math.round(y)
+        root._suppressSnapUntil = Date.now() + 260
+        if (targetWs > 0 && pl.ws > 0 && pl.ws !== targetWs) {
+            Hyprland.dispatch(root.usingLua
+                ? "hl.dsp.window.move({ workspace = " + targetWs + ", follow = false, window = \"address:" + pl.addr + "\" })"
+                : "movetoworkspacesilent " + targetWs + ",address:" + pl.addr)
+        }
+        Hyprland.dispatch(root.usingLua
+            ? "hl.dsp.window.move({ x = " + rx + ", y = " + ry + ", relative = false, window = \"address:" + pl.addr + "\" })"
+            : "movewindowpixel exact " + rx + " " + ry + ",address:" + pl.addr)
+        root._lastPl = {
+            x: rx,
+            y: ry,
+            w: pl.w,
+            h: pl.h,
+            ws: targetWs > 0 ? targetWs : pl.ws,
+            addr: pl.addr
+        }
+    }
+
+    function _checkWindowSnap() {
+        if (!root.shown || !root.playlistOpen) {
+            root._resetSnapTracking()
+            return
+        }
+        const now = Date.now()
+        snapPollTimer.interval = (now < root._fastPollUntil || root._plMoving || root._mainMoving) ? 75 : 220
+
+        const main = root._findEoxWindow("Echoes Of XMMS")
+        const pl = root._findEoxWindow("EOX Playlist")
+        if (!main || !pl)
+            return
+
+        // Initial map of Playlist: snap straight to remembered dockSide (default "bottom")
+        if (!root._plInitialized) {
+            root._plInitialized = true
+            root._lastMain = main
+            root._lastPl = pl
+            if (root.dockSide !== "free") {
+                const initPos = EM.dockedPlaylistPos(main, pl, root.dockSide)
+                if (initPos && (Math.abs(pl.x - initPos.x) > 1 || Math.abs(pl.y - initPos.y) > 1 || pl.ws !== main.ws))
+                    root._movePlaylistTo(pl, initPos.x, initPos.y, main.ws)
+            }
+            return
+        }
+
+        if (now < root._suppressSnapUntil) {
+            root._lastMain = main
+            root._lastPl = pl
+            return
+        }
+
+        const prevM = root._lastMain || main
+        const prevP = root._lastPl || pl
+        const mainPosChanged = Math.abs(main.x - prevM.x) > 1 || Math.abs(main.y - prevM.y) > 1 || main.ws !== prevM.ws
+        const mainSizeChanged = Math.abs(main.w - prevM.w) > 1 || Math.abs(main.h - prevM.h) > 1
+        const plPosChanged = Math.abs(pl.x - prevP.x) > 1 || Math.abs(pl.y - prevP.y) > 1 || pl.ws !== prevP.ws
+        const plSizeChanged = Math.abs(pl.w - prevP.w) > 1 || Math.abs(pl.h - prevP.h) > 1
+
+        // 1. Docked group move / Main resize (Shade or Double-Size): Playlist follows Main flush
+        if (root.dockSide !== "free" && (mainPosChanged || mainSizeChanged) && !plPosChanged && !root._plMoving) {
+            root.notifyWindowActivity()
+            const target = EM.dockedPlaylistPos(main, pl, root.dockSide)
+            root._lastMain = main
+            if (target && (Math.abs(pl.x - target.x) > 1 || Math.abs(pl.y - target.y) > 1 || pl.ws !== main.ws))
+                root._movePlaylistTo(pl, target.x, target.y, main.ws)
+            return
+        }
+
+        // 2. Playlist dragged or resized independently: wait for release/settle, then snap or undock
+        if (plPosChanged || plSizeChanged) {
+            root._plMoving = true
+            root._plStillTicks = 0
+            root.notifyWindowActivity()
+            root._lastMain = main
+            root._lastPl = pl
+            return
+        }
+
+        if (root._plMoving) {
+            root._plStillTicks += 1
+            if (root._plStillTicks >= 2) {
+                root._plMoving = false
+                root._plStillTicks = 0
+                const snap = (pl.ws === main.ws) ? EM.detectPlaylistSnap(main, pl, 28, 36) : null
+                if (snap) {
+                    if (root.dockSide !== snap.side) {
+                        root.dockSide = snap.side
+                        root.persist()
+                    }
+                    if (Math.abs(pl.x - snap.x) > 1 || Math.abs(pl.y - snap.y) > 1)
+                        root._movePlaylistTo(pl, snap.x, snap.y, main.ws)
+                } else if (root.dockSide !== "free") {
+                    root.dockSide = "free"
+                    root.persist()
+                }
+            }
+            root._lastMain = main
+            root._lastPl = pl
+            return
+        }
+
+        // 3. Main dragged while Playlist is undocked ("free"): snap if dropped adjacent
+        if (root.dockSide === "free" && (mainPosChanged || mainSizeChanged)) {
+            root._mainMoving = true
+            root._mainStillTicks = 0
+            root.notifyWindowActivity()
+            root._lastMain = main
+            root._lastPl = pl
+            return
+        }
+
+        if (root._mainMoving) {
+            root._mainStillTicks += 1
+            if (root._mainStillTicks >= 2) {
+                root._mainMoving = false
+                root._mainStillTicks = 0
+                const snap = (pl.ws === main.ws) ? EM.detectPlaylistSnap(main, pl, 28, 36) : null
+                if (snap) {
+                    root.dockSide = snap.side
+                    root.persist()
+                    if (Math.abs(pl.x - snap.x) > 1 || Math.abs(pl.y - snap.y) > 1)
+                        root._movePlaylistTo(pl, snap.x, snap.y, main.ws)
+                }
+            }
+            root._lastMain = main
+            root._lastPl = pl
+            return
+        }
+
+        root._lastMain = main
+        root._lastPl = pl
+    }
+
+    Timer {
+        id: snapPollTimer
+        interval: 90
+        repeat: true
+        running: root.loaded && root.shown && root.playlistOpen
+        onTriggered: {
+            Hyprland.refreshToplevels()
+            root._checkWindowSnap()
+        }
     }
 
     function toggleAlwaysOnTop() {
@@ -425,6 +724,7 @@ Singleton {
         }
         if (autoplayIfEmpty && (wasEmpty || root.playbackState === "stopped"))
             root.playIndex(startIdx)
+        root.pushMprisState()
         root.persist()
     }
 
@@ -470,17 +770,20 @@ Singleton {
         } else if (idx < root.currentIndex) {
             root.currentIndex -= 1
         }
+        root.pushMprisState()
         root.persist()
     }
 
     function clearPlaylist() {
-        root.stop()
+        root.sendCmd({ cmd: "clear" })
         root.playlist = []
         root.currentIndex = -1
         root.position = 0
         root.duration = 0
         root.bitrate = 0
         root.sampleRate = 0
+        root.artUrl = ""
+        root.pushMprisState()
         root.persist()
     }
 
@@ -596,8 +899,14 @@ Singleton {
         if (root.shown === next)
             return
         root.shown = next
-        if (!next && root.playbackState === "stopped" && engineProc.running) {
-            engineProc.write(JSON.stringify({ cmd: "quit" }) + "\n")
+        if (next) {
+            root.ensureEngine()
+            if (root.playlistOpen)
+                root.notifyWindowActivity()
+        } else {
+            root._resetSnapTracking()
+            if (root.playbackState === "stopped" && engineProc.running)
+                engineProc.write(JSON.stringify({ cmd: "quit" }) + "\n")
         }
         root.persist()
     }
@@ -623,6 +932,7 @@ Singleton {
             version: 1,
             shown: root.shown,
             playlistOpen: root.playlistOpen,
+            dockSide: root.dockSide,
             shadeMode: root.shadeMode,
             doubleSize: root.doubleSize,
             alwaysOnTop: root.alwaysOnTop,
@@ -646,6 +956,7 @@ Singleton {
         const st = EM.normalizeState(parsed)
         root.shown = st.shown
         root.playlistOpen = st.playlistOpen
+        root.dockSide = st.dockSide
         root.shadeMode = st.shadeMode
         root.doubleSize = st.doubleSize
         root.alwaysOnTop = st.alwaysOnTop
@@ -664,6 +975,8 @@ Singleton {
             root.channels = root.currentTrack.channels || 2
         }
         root.loaded = true
+        if (root.shown)
+            root.ensureEngine()
     }
 
     Process {

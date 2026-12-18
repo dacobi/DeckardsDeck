@@ -14,6 +14,10 @@ function classOf(t) {
     return String(t.wayland?.appId || t.lastIpcObject?.class || t.lastIpcObject?.initialClass || "").toLowerCase()
 }
 
+function titleOf(t) {
+    return String(t.title || t.lastIpcObject?.title || t.lastIpcObject?.initialTitle || "").toLowerCase().trim()
+}
+
 // -> { matches: [toplevel...], viaFallback: bool }
 function resolve(p, toplevels) {
     const names = []
@@ -38,6 +42,15 @@ function resolve(p, toplevels) {
     if (byName.length > 0)
         return { matches: byName, viaFallback: false }
 
+    // Built-in Quickshell floating players (e.g. Echoes Of XMMS) share class "org.quickshell"
+    // and identify themselves by window title rather than appId.
+    const identityLower = String(p.identity ?? "").toLowerCase().trim()
+    if (identityLower !== "") {
+        const byTitle = all.filter(t => titleOf(t) === identityLower)
+        if (byTitle.length > 0)
+            return { matches: byTitle, viaFallback: false }
+    }
+
     if (names.some(n => firefoxFamily.test(n))) {
         const forks = all.filter(t => firefoxFamily.test(classOf(t)))
         if (forks.length > 0)
@@ -57,8 +70,10 @@ function onePerApp(players, toplevels, featured, playingState) {
     const score = q => (q === featured ? 2 : 0) + (q.playbackState === playingState ? 1 : 0)
     for (const p of players) {
         const info = resolve(p, toplevels)
-        const key = info.matches.length > 0
-            ? "win:" + classOf(info.matches[0])
+        const firstMatch = info.matches.length > 0 ? info.matches[0] : null
+        const firstCls = firstMatch ? classOf(firstMatch) : ""
+        const key = firstMatch
+            ? (firstCls === "org.quickshell" ? ("win:title:" + titleOf(firstMatch)) : ("win:" + firstCls))
             : "id:" + String(p.desktopEntry || p.identity || p.dbusName || "").toLowerCase()
         const best = groups[key]
         if (best === undefined) {

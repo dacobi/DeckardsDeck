@@ -370,7 +370,7 @@ Singleton {
     // Which players Auto reacts to at all (substring of the player's name,
     // lower case). Empty = whatever is playing. Check yours with
     // `playerctl -l`.
-    readonly property var allowedPlayerIdentities: ["spotify", "firefox"]
+    readonly property var allowedPlayerIdentities: ["spotify", "firefox", "echoes of xmms", "eox"]
     // For these, the page the player is on has to be one of these hosts as well
     // (so a podcast in another tab does not count as "watching YouTube").
     readonly property var domainRestrictedIdentities: ({

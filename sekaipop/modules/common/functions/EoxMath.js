@@ -12,6 +12,7 @@ var AUDIO_EXTS = [
 
 var REPEAT_MODES = ["off", "all", "one"]
 var VIZ_MODES = ["bars", "wave", "off"]
+var DOCK_SIDES = ["bottom", "right", "left", "free"]
 
 function clamp(v, lo, hi) {
     v = Number(v)
@@ -241,6 +242,7 @@ function defaultState() {
         version: 1,
         shown: true,
         playlistOpen: false,
+        dockSide: "bottom",
         shadeMode: false,
         doubleSize: false,
         alwaysOnTop: false,
@@ -276,6 +278,7 @@ function normalizeState(raw) {
         version: 1,
         shown: raw.shown !== undefined ? raw.shown === true : d.shown,
         playlistOpen: raw.playlistOpen === true,
+        dockSide: pick(DOCK_SIDES, raw.dockSide, d.dockSide),
         shadeMode: raw.shadeMode === true,
         doubleSize: raw.doubleSize === true,
         alwaysOnTop: raw.alwaysOnTop === true,
@@ -288,4 +291,87 @@ function normalizeState(raw) {
         currentIndex: cur,
         playlist: list
     }
+}
+
+// ===== XMMS magnetic window snapping (bottom, right, left — never top) =====
+
+function rectEqual(a, b, tol) {
+    if (!a || !b)
+        return false
+    var t = num(tol, 2)
+    return Math.abs(num(a.x, 0) - num(b.x, 0)) <= t
+        && Math.abs(num(a.y, 0) - num(b.y, 0)) <= t
+        && Math.abs(num(a.w, 0) - num(b.w, 0)) <= t
+        && Math.abs(num(a.h, 0) - num(b.h, 0)) <= t
+}
+
+// Exact target top-left position for Playlist docked to `side` of Main.
+// Bottom aligns along the left edge; right/left align along the top edge.
+function dockedPlaylistPos(main, pl, side) {
+    if (!main || !pl)
+        return null
+    var mx = num(main.x, 0)
+    var my = num(main.y, 0)
+    var mw = Math.max(1, num(main.w, 0))
+    var mh = Math.max(1, num(main.h, 0))
+    var pw = Math.max(1, num(pl.w, 0))
+    if (side === "bottom")
+        return { x: Math.round(mx), y: Math.round(my + mh) }
+    if (side === "right")
+        return { x: Math.round(mx + mw), y: Math.round(my) }
+    if (side === "left")
+        return { x: Math.round(mx - pw), y: Math.round(my) }
+    return null
+}
+
+// Detect whether Playlist is within magnetic snap range of Main's bottom, right, or left edge.
+// Never snaps above Main ("top").
+//   - Bottom: wider (or equal) Playlist aligns along Main's left edge.
+//   - Right / Left: taller (or equal) Playlist aligns along Main's top edge.
+function detectPlaylistSnap(main, pl, snapDist, alignDist) {
+    if (!main || !pl)
+        return null
+    var sd = Math.max(4, num(snapDist, 28))
+    var ad = Math.max(sd, num(alignDist, 36))
+    var mx = num(main.x, 0)
+    var my = num(main.y, 0)
+    var mw = Math.max(1, num(main.w, 0))
+    var mh = Math.max(1, num(main.h, 0))
+    var px = num(pl.x, 0)
+    var py = num(pl.y, 0)
+    var pw = Math.max(1, num(pl.w, 0))
+    var ph = Math.max(1, num(pl.h, 0))
+
+    var best = null
+
+    // 1. Bottom edge (Playlist under Main)
+    var dyBottom = Math.abs(py - (my + mh))
+    if (dyBottom <= sd && px <= mx + mw + sd && (px + pw) >= mx - sd) {
+        var bx = mx
+        if (pw < mw && Math.abs((px + pw) - (mx + mw)) <= ad && Math.abs(px - mx) > ad)
+            bx = mx + mw - pw
+        best = { side: "bottom", x: Math.round(bx), y: Math.round(my + mh), dist: dyBottom }
+    }
+
+    // 2. Right edge (Playlist beside Main on the right)
+    var dxRight = Math.abs(px - (mx + mw))
+    if (dxRight <= sd && py <= my + mh + sd && (py + ph) >= my - sd) {
+        var ry = my
+        if (ph < mh && Math.abs((py + ph) - (my + mh)) <= ad && Math.abs(py - my) > ad)
+            ry = my + mh - ph
+        if (!best || dxRight < best.dist)
+            best = { side: "right", x: Math.round(mx + mw), y: Math.round(ry), dist: dxRight }
+    }
+
+    // 3. Left edge (Playlist beside Main on the left)
+    var dxLeft = Math.abs((px + pw) - mx)
+    if (dxLeft <= sd && py <= my + mh + sd && (py + ph) >= my - sd) {
+        var ly = my
+        if (ph < mh && Math.abs((py + ph) - (my + mh)) <= ad && Math.abs(py - my) > ad)
+            ly = my + mh - ph
+        if (!best || dxLeft < best.dist)
+            best = { side: "left", x: Math.round(mx - pw), y: Math.round(ly), dist: dxLeft }
+    }
+
+    return best ? { side: best.side, x: best.x, y: best.y } : null
 }

@@ -124,15 +124,83 @@ eq(norm.currentIndex, 0, "out-of-range currentIndex normalized to 0");
 
 // Missing `shown` preserves default true
 eq(EM.normalizeState({}).shown, true, "missing shown defaults to true");
+eq(def.dockSide, "bottom", "default dockSide is bottom");
+eq(EM.normalizeState({ dockSide: "right" }).dockSide, "right", "dockSide right preserved");
+eq(EM.normalizeState({ dockSide: "left" }).dockSide, "left", "dockSide left preserved");
+eq(EM.normalizeState({ dockSide: "free" }).dockSide, "free", "dockSide free preserved");
+eq(EM.normalizeState({ dockSide: "top" }).dockSide, "bottom", "dockSide top is disallowed and falls back to bottom");
+
+// ===== 6b. XMMS magnetic window snapping (bottom, right, left — never top) =====
+const mainRect = { x: 1000, y: 500, w: 460, h: 196 };
+
+// dockedPlaylistPos: bottom aligns left edge, right/left align top edge
+const posB = EM.dockedPlaylistPos(mainRect, { x: 0, y: 0, w: 620, h: 320 }, "bottom");
+eq(posB.x, 1000, "bottom docked wider playlist aligns left edge");
+eq(posB.y, 696, "bottom docked flush under main");
+
+const posR = EM.dockedPlaylistPos(mainRect, { x: 0, y: 0, w: 460, h: 420 }, "right");
+eq(posR.x, 1460, "right docked flush beside main");
+eq(posR.y, 500, "right docked taller playlist aligns top edge");
+
+const posL = EM.dockedPlaylistPos(mainRect, { x: 0, y: 0, w: 500, h: 420 }, "left");
+eq(posL.x, 500, "left docked flush to left of main");
+eq(posL.y, 500, "left docked taller playlist aligns top edge");
+
+eq(EM.dockedPlaylistPos(mainRect, { x: 0, y: 0, w: 460, h: 300 }, "top"), null, "top dock side not supported");
+eq(EM.dockedPlaylistPos(mainRect, { x: 0, y: 0, w: 460, h: 300 }, "free"), null, "free dock side returns null");
+
+// detectPlaylistSnap: bottom with wider playlist -> aligns left edge
+const snapBottomWide = EM.detectPlaylistSnap(mainRect, { x: 1020, y: 710, w: 640, h: 300 }, 28, 36);
+ok(snapBottomWide !== null, "detects bottom snap within 28px");
+eq(snapBottomWide.side, "bottom", "snap side is bottom");
+eq(snapBottomWide.x, 1000, "wider playlist on bottom aligns along left edge");
+eq(snapBottomWide.y, 696, "wider playlist snaps flush under main");
+
+// detectPlaylistSnap: side-by-side right with taller playlist -> aligns top edge
+const snapRightTall = EM.detectPlaylistSnap(mainRect, { x: 1478, y: 486, w: 460, h: 420 }, 28, 36);
+ok(snapRightTall !== null, "detects right snap within 28px");
+eq(snapRightTall.side, "right", "snap side is right");
+eq(snapRightTall.x, 1460, "right snap x flush to main right edge");
+eq(snapRightTall.y, 500, "taller playlist on right aligns along top edge");
+
+// detectPlaylistSnap: side-by-side left with taller playlist -> aligns top edge
+const snapLeftTall = EM.detectPlaylistSnap(mainRect, { x: 525, y: 520, w: 460, h: 420 }, 28, 36);
+ok(snapLeftTall !== null, "detects left snap within 28px");
+eq(snapLeftTall.side, "left", "snap side is left");
+eq(snapLeftTall.x, 540, "left snap x flush to main left edge");
+eq(snapLeftTall.y, 500, "taller playlist on left aligns along top edge");
+
+// detectPlaylistSnap: NEVER snaps on top of main
+const snapTopAttempt = EM.detectPlaylistSnap(mainRect, { x: 1000, y: 195, w: 460, h: 300 }, 28, 36);
+eq(snapTopAttempt, null, "playlist placed directly above main does NOT snap");
+
+// detectPlaylistSnap: far away undocks
+const snapFar = EM.detectPlaylistSnap(mainRect, { x: 1800, y: 900, w: 460, h: 300 }, 28, 36);
+eq(snapFar, null, "playlist dragged far away returns null (undocked)");
+
+// ===== 6c. MediaOwner.js title resolution for EOX Quickshell window =====
+const ownerSrc = read("modules/sekai/mediaControls/MediaOwner.js");
+const ownerBox = {};
+vm.runInNewContext(ownerSrc.replace(/^\.pragma library\s*/, ""), ownerBox);
+const eoxPlayer = { identity: "Echoes Of XMMS", desktopEntry: "eox", dbusName: "org.mpris.MediaPlayer2.eox", playbackState: 1 };
+const otherQsWin = { title: "QuickPanel", lastIpcObject: { class: "org.quickshell", title: "QuickPanel" } };
+const eoxWinTl = { title: "Echoes Of XMMS", lastIpcObject: { class: "org.quickshell", title: "Echoes Of XMMS" } };
+const resolved = ownerBox.resolve(eoxPlayer, [otherQsWin, eoxWinTl]);
+eq(resolved.matches.length, 1, "MediaOwner resolves EOX by title");
+eq(resolved.matches[0], eoxWinTl, "MediaOwner picks Echoes Of XMMS window");
 
 // ===== 7. Integration wiring checks across shell, Edit Desktop, presets, Dock/Clip, Hyprland =====
 const svcSrc = read("services/EoxService.qml");
 ok(svcSrc.includes("pragma Singleton"), "EoxService is a Singleton");
 ok(/property\s+bool\s+shown:\s*true/.test(svcSrc), "EoxService.shown defaults to true");
-for (const fn of ["setShown", "snapshot", "restore", "persist", "play", "pause", "stop", "seek", "next", "prev", "togglePlaylist", "openEqualizer"])
+for (const fn of ["setShown", "snapshot", "restore", "persist", "play", "pause", "stop", "seek", "next", "prev", "togglePlaylist", "setPlaylistOpen", "openEqualizer", "raiseWindow", "handleMprisCmd", "notifyWindowActivity"])
     ok(new RegExp("function\\s+" + fn + "\\s*\\(").test(svcSrc), "EoxService defines " + fn + "()");
 ok(svcSrc.includes("EqualizerService.openRequested()"), "EoxService opens Settings -> Equalizer");
 ok(svcSrc.includes('target: "eox"'), "EoxService exposes IPC target eox");
+ok(svcSrc.includes("EM.detectPlaylistSnap(") && svcSrc.includes("EM.dockedPlaylistPos("), "EoxService runs XMMS snap controller");
+
+const eqSvcSrc = read("services/EqualizerService.qml");
+ok(eqSvcSrc.includes('"echoes of xmms"') && eqSvcSrc.includes('"eox"'), "EqualizerService Auto-EQ recognizes EOX");
 
 const faceSrc = read("modules/sekai/eox/EoxFace.qml");
 ok(faceSrc.includes("EqualizerService") || faceSrc.includes("EoxService.openEqualizer()"), "EoxFace EQ button opens Equalizer");
@@ -185,5 +253,7 @@ ok(rulesSrc.includes('title = "^(Echoes Of XMMS|EOX Playlist)$"'), "Hyprland rul
 
 const engineSrc = read("native/eox-engine/eox_engine.c");
 ok(engineSrc.includes("libavformat/avformat.h") && engineSrc.includes("pulse/simple.h"), "eox_engine.c uses FFmpeg + libpulse-simple");
+ok(engineSrc.includes("org.mpris.MediaPlayer2.eox") && engineSrc.includes("systemd/sd-bus.h"), "eox_engine.c exposes native MPRIS2 via sd-bus");
+ok(engineSrc.includes("AV_DISPOSITION_ATTACHED_PIC") && engineSrc.includes("mpris:artUrl"), "eox_engine.c extracts embedded/folder cover art for MPRIS");
 
 console.log("eox_unit: all " + n + " checks passed");

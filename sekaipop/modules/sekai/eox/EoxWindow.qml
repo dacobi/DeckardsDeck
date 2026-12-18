@@ -30,7 +30,12 @@ FloatingWindow {
     onVisibleChanged: {
         if (visible && EoxService.alwaysOnTop)
             pinTimer.restart()
+        if (visible)
+            EoxService.notifyWindowActivity()
     }
+
+    onWinWChanged: EoxService.notifyWindowActivity()
+    onWinHChanged: EoxService.notifyWindowActivity()
 
     onClosed: EoxService.close()
 
@@ -91,7 +96,10 @@ FloatingWindow {
 
             EoxFace {
                 id: face
-                onDragRequested: eoxWin.startSystemMove()
+                onDragRequested: {
+                    EoxService.notifyWindowActivity()
+                    eoxWin.startSystemMove()
+                }
                 onMinimizeRequested: eoxWin.minimized = true
                 onCloseRequested: EoxService.close()
             }
