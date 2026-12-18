@@ -19,8 +19,6 @@ Item {
 
     signal dragRequested()
     signal resizeRequested()
-    signal tearOffStarted()
-    signal tearOffTriggered(real dx, real dy)
     signal dockedResizeApplied(real newW, real newH)
     signal dockedResizeFinished(real deltaW)
 
@@ -114,42 +112,9 @@ Item {
         MouseArea {
             id: dragArea
             anchors.fill: parent
-            hoverEnabled: true
+            enabled: !face.docked
             cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-
-            property real pressX: 0
-            property real pressY: 0
-            property bool fired: false
-
-            onEntered: {
-                if (face.docked)
-                    EoxService.prepareWindowAnchor()
-            }
-
-            onPressed: mouse => {
-                if (!face.docked) {
-                    face.dragRequested()
-                    return
-                }
-                pressX = mouse.x
-                pressY = mouse.y
-                fired = false
-                face.tearOffStarted()
-            }
-
-            onPositionChanged: mouse => {
-                if (!face.docked || !pressed || fired)
-                    return
-                const dx = mouse.x - pressX
-                const dy = mouse.y - pressY
-                if (Math.hypot(dx, dy) >= 16) {
-                    fired = true
-                    face.tearOffTriggered(dx, dy)
-                }
-            }
-
-            onReleased: fired = false
-            onCanceled: fired = false
+            onPressed: face.dragRequested()
         }
 
         Rectangle {

@@ -327,5 +327,10 @@ hl.config({
 
     xwayland = {
         force_zero_scaling = true
+    },
+
+    render = {
+        -- Don't stretch an undersized client texture across newly grown transparent space during floating resizes.
+        expand_undersized_textures = false
     }
 })

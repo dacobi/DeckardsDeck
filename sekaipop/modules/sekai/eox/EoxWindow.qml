@@ -181,11 +181,6 @@ FloatingWindow {
                 width: eoxWin.layout.plW
                 height: eoxWin.layout.plH
 
-                onTearOffStarted: EoxService.prepareWindowAnchor()
-                onTearOffTriggered: (dx, dy) => {
-                    EoxService.detachDockedPlaylist(dx * eoxWin.factor, dy * eoxWin.factor, eoxWin.factor)
-                }
-
                 onDockedResizeApplied: (newW, newH) => {
                     EoxService.resizeDockedPlaylist(newW, newH, eoxWin.factor)
                 }
@@ -194,6 +189,67 @@ FloatingWindow {
                     EoxService.persist()
                     EoxService.pinMainAfterResize()
                 }
+            }
+        }
+
+        // Persistent tear-off drag carrier over the docked Playlist titlebar (excludes X close button).
+        // Stays visible while pressed even after dockSide flips to "free", keeping Wayland's implicit
+        // pointer grab alive so the detached EOX Playlist window glides smoothly under the cursor
+        // in ONE continuous drag without ever releasing the mouse button.
+        MouseArea {
+            id: tearCarrier
+            z: 25
+            visible: eoxWin.layout.docked || tearCarrier.pressed
+            hoverEnabled: true
+            cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+            x: Math.round((eoxWin.layout.plX + 8) * eoxWin.factor)
+            y: Math.round((eoxWin.layout.plY + 4) * eoxWin.factor)
+            width: Math.max(20, Math.round((eoxWin.layout.plW - 44) * eoxWin.factor))
+            height: Math.round(24 * eoxWin.factor)
+
+            property real startWinX: 0
+            property real startWinY: 0
+            property bool detached: false
+
+            onEntered: {
+                if (eoxWin.layout.docked)
+                    EoxService.prepareWindowAnchor()
+            }
+
+            onPressed: mouse => {
+                const p = tearCarrier.mapToItem(null, mouse.x, mouse.y)
+                startWinX = p.x
+                startWinY = p.y
+                detached = false
+                EoxService.prepareWindowAnchor()
+            }
+
+            onPositionChanged: mouse => {
+                if (!pressed)
+                    return
+                const p = tearCarrier.mapToItem(null, mouse.x, mouse.y)
+                const dx = (p.x + EoxService.activeDetachWinShiftX) - startWinX
+                const dy = p.y - startWinY
+                if (!detached) {
+                    if (Math.hypot(dx, dy) >= 16) {
+                        detached = true
+                        EoxService.detachDockedPlaylist(dx, dy, eoxWin.factor)
+                    }
+                    return
+                }
+                EoxService.updateContinuousDetachDrag(dx, dy)
+            }
+
+            onReleased: {
+                if (detached)
+                    EoxService.finishContinuousDetachDrag()
+                detached = false
+            }
+
+            onCanceled: {
+                if (detached)
+                    EoxService.finishContinuousDetachDrag()
+                detached = false
             }
         }
     }
