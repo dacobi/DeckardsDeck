@@ -422,11 +422,23 @@ PanelWindow {
 
     // ===== Popup menus =====
     property bool anchorMenuOpen: false
+    property real anchorMenuAnchorX: -1
+    property real anchorMenuAnchorY: -1
     property bool appMenuOpen: false
     property string appMenuClass: ""
     property var appMenuRows: []
     property real appMenuAnchorX: 0
     property real appMenuAnchorY: 0
+
+    function toggleAnchorMenuAt(ax, ay, forceOpen) {
+        const wasOpen = clipWin.anchorMenuOpen
+        clipWin.closePopups()
+        if (!wasOpen || forceOpen) {
+            clipWin.anchorMenuAnchorX = ax
+            clipWin.anchorMenuAnchorY = ay
+            clipWin.anchorMenuOpen = true
+        }
+    }
 
     function closePopups() {
         clipWin.anchorMenuOpen = false
@@ -1229,6 +1241,20 @@ PanelWindow {
                     ringColorBottom: ringColorTop
                     shadowDx: pillBox.bodyShadowDx
                     shadowDy: pillBox.bodyShadowDy
+
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: !clipWin.editing && clipWin.fullBar
+                        acceptedButtons: Qt.RightButton
+                        onClicked: mouse => {
+                            if (mouse.button !== Qt.RightButton)
+                                return
+                            const ax = pillBox.x + bodyPill.x + mouse.x
+                            const ay = pillBox.y + bodyPill.y + mouse.y
+                            const moved = Math.abs(ax - clipWin.anchorMenuAnchorX) > 24 || Math.abs(ay - clipWin.anchorMenuAnchorY) > 24
+                            clipWin.toggleAnchorMenuAt(ax, ay, moved)
+                        }
+                    }
                 }
 
                 // Cyberpunk transparent dotted smoked-glass rail for Bar mode.
@@ -1273,6 +1299,22 @@ PanelWindow {
                         height: 2
                         color: mt.accentYellow
                         opacity: 0.85
+                    }
+
+                    // Right-clicking any empty part of the smoked-glass bar opens the Clip menu at the cursor.
+                    MouseArea {
+                        id: barGlassContextArea
+                        anchors.fill: parent
+                        enabled: !clipWin.editing && clipWin.fullBar
+                        acceptedButtons: Qt.RightButton
+                        onClicked: mouse => {
+                            if (mouse.button !== Qt.RightButton)
+                                return
+                            const ax = pillBox.x + barGlassBody.x + mouse.x
+                            const ay = pillBox.y + barGlassBody.y + mouse.y
+                            const moved = Math.abs(ax - clipWin.anchorMenuAnchorX) > 24 || Math.abs(ay - clipWin.anchorMenuAnchorY) > 24
+                            clipWin.toggleAnchorMenuAt(ax, ay, moved)
+                        }
                     }
                 }
 
@@ -1378,17 +1420,6 @@ PanelWindow {
 
                             Behavior on border.color { ColorAnimation { duration: 120 } }
                             Behavior on color { ColorAnimation { duration: 120 } }
-                        }
-
-                        // Subtle micro-dot mesh inside the Anchor in Bar mode to match the smoked-glass rail.
-                        Image {
-                            visible: pillBox.barGlassOn && anchorFrame.width > 16 && anchorFrame.height > 16
-                            anchors.fill: parent
-                            anchors.margins: Math.max(5, Math.ceil(anchorStrip.anchorCut * 0.6))
-                            source: pillBox.hudDotTile
-                            fillMode: Image.Tile
-                            mipmap: true
-                            opacity: anchorStrip.anchorCenterHot ? 0.14 : 0.22
                         }
 
                         // Canvas draws:
@@ -1645,9 +1676,11 @@ PanelWindow {
 
                         onClicked: mouse => {
                             if (mouse.button === Qt.RightButton) {
-                                const wasOpen = clipWin.anchorMenuOpen
-                                clipWin.closePopups()
-                                clipWin.anchorMenuOpen = !wasOpen
+                                clipWin.toggleAnchorMenuAt(
+                                    pillBox.x + anchorStrip.x + anchorStrip.width / 2,
+                                    pillBox.y + anchorStrip.y + anchorStrip.height / 2,
+                                    false
+                                )
                                 return
                             }
                             if (mouse.button !== Qt.LeftButton)
@@ -2092,8 +2125,12 @@ PanelWindow {
                     workspaceNumber: clipWin.activeLogicalWs
                     position: clipWin.position
                     dockPill: pillBox
-                    anchorX: pillBox.x + anchorStrip.x + anchorStrip.width / 2
-                    anchorY: pillBox.y + anchorStrip.y + anchorStrip.height / 2
+                    anchorX: clipWin.anchorMenuAnchorX >= 0
+                        ? clipWin.anchorMenuAnchorX
+                        : (pillBox.x + anchorStrip.x + anchorStrip.width / 2)
+                    anchorY: clipWin.anchorMenuAnchorY >= 0
+                        ? clipWin.anchorMenuAnchorY
+                        : (pillBox.y + anchorStrip.y + anchorStrip.height / 2)
                     open: clipWin.anchorMenuOpen && !clipWin.editing
                     onSaveWorkspaceRequested: WorkspaceSyncService.saveWorkspaceFor(clipWin.screen, clipWin.hyprMonitor)
                     onRestoreWorkspaceRequested: WorkspaceSyncService.restoreWorkspaceFor(clipWin.screen, clipWin.hyprMonitor)

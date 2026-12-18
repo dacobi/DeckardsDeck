@@ -400,7 +400,10 @@ DockCard {
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
+                width: root.menuW - 16
+                elide: Text.ElideRight
                 text: "CLIP · WORKSPACE " + root.workspaceNumber
+                    + (root.screenName !== "" ? " · " + root.screenName : "")
                 color: mt.inkSub
                 font.family: mt.fontFamily
                 font.pixelSize: 12

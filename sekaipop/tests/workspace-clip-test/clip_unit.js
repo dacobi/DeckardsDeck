@@ -210,6 +210,8 @@ ok(/syncBarPosition/.test(svcSrc), "ClipService updates auto-placed Clips on Bar
 ok(/anchorLength:\s*clipWin\.pillThickness/.test(clipSrc), "WorkspaceClip uses a complete square anchor");
 ok(/anchorHitZone/.test(clipSrc) && /anchorTriangleMetrics/.test(clipSrc), "WorkspaceClip uses exact shared triangle metrics and hit testing");
 ok(/id:\s*barGlassBody/.test(clipSrc) && /hud-dot-tile\.png/.test(clipSrc) && /Qt\.alpha\(mt\.hudSurface,\s*0\.56\)/.test(clipSrc), "WorkspaceClip renders Bar mode with cyberpunk transparent dotted smoked glass");
+ok(/id:\s*barGlassContextArea/.test(clipSrc) && /toggleAnchorMenuAt/.test(clipSrc), "WorkspaceClip opens Clip menu at cursor when right-clicking empty Bar smoked glass");
+ok(!/id:\s*anchorFrame[\s\S]{0,1800}hudDotTile/.test(clipSrc), "WorkspaceClip keeps square Anchor clean without Bar micro-dot overlay");
 ok(/localWindowEdgeInsets/.test(clipSrc) && /compositorWindowInsets/.test(clipSrc) && /general\.gaps_out/.test(clipSrc), "WorkspaceClip aligns Clip & Bar mode to Hyprland tiled window edges with LayerShell inset compensation");
 ok(/windowOffsetX:\s*clipWin\.compInsets\.left/.test(clipSrc) && /windowOffsetY:\s*clipWin\.compInsets\.top/.test(clipSrc), "WorkspaceClip exposes compositor window offsets for BarTip and EditStage");
 ok(/clipWin\.edgeLen - clipWin\.wallMinPad - clipWin\.wallMaxPad/.test(clipSrc) && /return Math\.round\(clipWin\.wallMinPad\)/.test(clipSrc), "WorkspaceClip Bar mode aligns top with upper window edge and cuts bottom off at lower window edge");
@@ -228,6 +230,7 @@ ok(/springBackAnim/.test(clipSrc) && /shouldBreakLoose/.test(clipSrc) && /detect
 ok(!/dragRemoveReady/.test(clipSrc) && !/actionSlot/.test(clipSrc), "WorkspaceClip omits Launcher +/-/X/drag-app features");
 ok(/WlrLayershell\.layer:\s*WlrLayer\.Top/.test(clipSrc), "WorkspaceClip stays on Top layer across all hiding modes");
 ok(/Save Workspace/.test(menuSrc) && /Restore Workspace/.test(menuSrc), "ClipAnchorMenu exposes Save & Restore Workspace");
+ok(/CLIP · WORKSPACE "\s*\+\s*root\.workspaceNumber[\s\S]{0,80}" · "\s*\+\s*root\.screenName/.test(menuSrc), "ClipAnchorMenu header displays CLIP · WORKSPACE # · MONITOR-ID");
 ok(/Never hide/.test(menuSrc) && !/Always on top/.test(menuSrc), "ClipAnchorMenu labels off mode as Never hide and removes redundant Always on top toggle");
 ok(/Fade enabled/.test(menuSrc) && /Fade delay/.test(menuSrc) && /Final transparency/.test(menuSrc) && /SliderRow/.test(menuSrc), "ClipAnchorMenu exposes Never-hide Fade enabled toggle, Fade delay, and Transparency slider");
 ok(/Auto recreate on first create/.test(menuSrc) && /Hover appear/.test(menuSrc) && /Hide delay/.test(menuSrc), "ClipAnchorMenu exposes auto-recreate and Smart Hide timing controls");
