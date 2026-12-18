@@ -106,6 +106,24 @@ eq(CM.anchorHitZone(0.50, 0.50), "center", "center hits toggle zone");
 eq(CM.anchorHitZone(0.95, 0.05), "center", "top-right cut corner hits center");
 eq(CM.anchorHitZone(0.05, 0.95), "center", "bottom-left cut corner hits center");
 
+for (const sz of [42, 56, 68]) {
+    const m = CM.anchorTriangleMetrics(sz);
+    // Every painted vertex + hypotenuse midpoint of Next triangle must register "next"
+    eq(CM.anchorHitZone(m.pad / sz, m.pad / sz, m.hitHyp, m.hitLeg), "next", `sz=${sz} next corner vertex hits next`);
+    eq(CM.anchorHitZone((m.pad + m.leg) / sz, m.pad / sz, m.hitHyp, m.hitLeg), "next", `sz=${sz} next right tip hits next`);
+    eq(CM.anchorHitZone(m.pad / sz, (m.pad + m.leg) / sz, m.hitHyp, m.hitLeg), "next", `sz=${sz} next bottom tip hits next`);
+    eq(CM.anchorHitZone((m.pad + m.leg * 0.5) / sz, (m.pad + m.leg * 0.5) / sz, m.hitHyp, m.hitLeg), "next", `sz=${sz} next hypotenuse midpoint hits next`);
+    // Every painted vertex + hypotenuse midpoint of Prev triangle must register "prev"
+    eq(CM.anchorHitZone((sz - m.pad) / sz, (sz - m.pad) / sz, m.hitHyp, m.hitLeg), "prev", `sz=${sz} prev corner vertex hits prev`);
+    eq(CM.anchorHitZone((sz - m.pad - m.leg) / sz, (sz - m.pad) / sz, m.hitHyp, m.hitLeg), "prev", `sz=${sz} prev left tip hits prev`);
+    eq(CM.anchorHitZone((sz - m.pad) / sz, (sz - m.pad - m.leg) / sz, m.hitHyp, m.hitLeg), "prev", `sz=${sz} prev top tip hits prev`);
+    eq(CM.anchorHitZone((sz - m.pad - m.leg * 0.5) / sz, (sz - m.pad - m.leg * 0.5) / sz, m.hitHyp, m.hitLeg), "prev", `sz=${sz} prev hypotenuse midpoint hits prev`);
+    // Center and both chamfer corners stay cleanly in "center"
+    eq(CM.anchorHitZone(0.50, 0.50, m.hitHyp, m.hitLeg), "center", `sz=${sz} center stays center`);
+    eq(CM.anchorHitZone(0.95, 0.05, m.hitHyp, m.hitLeg), "center", `sz=${sz} top-right cut stays center`);
+    eq(CM.anchorHitZone(0.05, 0.95, m.hitHyp, m.hitLeg), "center", `sz=${sz} bottom-left cut stays center`);
+}
+
 // ===== 6. State normalization =====
 const normAuto = CM.normalize({ corner: "bottom-left", customPlaced: false, position: "top" }, "DP-3", "top-right", "top");
 eq(normAuto.screen, "DP-3", "normalize preserves screen name");
@@ -190,7 +208,8 @@ ok(/^pragma Singleton/.test(svcSrc), "ClipService is a singleton");
 ok(/hidesDockAutoSlots/.test(svcSrc), "ClipService exposes hidesDockAutoSlots");
 ok(/syncBarPosition/.test(svcSrc), "ClipService updates auto-placed Clips on Bar position change");
 ok(/anchorLength:\s*clipWin\.pillThickness/.test(clipSrc), "WorkspaceClip uses a complete square anchor");
-ok(/anchorHitZone/.test(clipSrc), "WorkspaceClip uses exact triangle hit testing");
+ok(/anchorHitZone/.test(clipSrc) && /anchorTriangleMetrics/.test(clipSrc), "WorkspaceClip uses exact shared triangle metrics and hit testing");
+ok(/id:\s*barGlassBody/.test(clipSrc) && /hud-dot-tile\.png/.test(clipSrc) && /Qt\.alpha\(mt\.hudSurface,\s*0\.56\)/.test(clipSrc), "WorkspaceClip renders Bar mode with cyberpunk transparent dotted smoked glass");
 ok(/localWindowEdgeInsets/.test(clipSrc) && /compositorWindowInsets/.test(clipSrc) && /general\.gaps_out/.test(clipSrc), "WorkspaceClip aligns Clip & Bar mode to Hyprland tiled window edges with LayerShell inset compensation");
 ok(/windowOffsetX:\s*clipWin\.compInsets\.left/.test(clipSrc) && /windowOffsetY:\s*clipWin\.compInsets\.top/.test(clipSrc), "WorkspaceClip exposes compositor window offsets for BarTip and EditStage");
 ok(/clipWin\.edgeLen - clipWin\.wallMinPad - clipWin\.wallMaxPad/.test(clipSrc) && /return Math\.round\(clipWin\.wallMinPad\)/.test(clipSrc), "WorkspaceClip Bar mode aligns top with upper window edge and cuts bottom off at lower window edge");

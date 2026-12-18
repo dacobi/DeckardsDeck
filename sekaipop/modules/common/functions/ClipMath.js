@@ -39,7 +39,8 @@ var MAX_IDLE_FADE_TRANSPARENCY = 100
 var DEFAULT_IDLE_FADE_TRANSPARENCY = 65
 
 var DEFAULT_BREAK_LOOSE_PX = 42
-var DEFAULT_TRIANGLE_HIT_RATIO = 0.44
+var DEFAULT_TRIANGLE_HIT_RATIO = 0.56
+var DEFAULT_TRIANGLE_HIT_SLOP_PX = 3.0
 
 function clamp(v, lo, hi) {
     v = Number(v)
@@ -290,22 +291,44 @@ function detectCornerSnap(centerX, centerY, screenW, screenH, snapRadius) {
     return best
 }
 
+// Shared geometry & normalized hit-test metrics for the square Clip Anchor's
+// Next (top-left) and Previous (bottom-right) corner triangles so painting
+// and pointer hit-testing stay locked together at every Anchor size.
+function anchorTriangleMetrics(size) {
+    var s = Math.max(16, num(size, 56))
+    var pad = Math.max(5, Math.round(s * 0.095))
+    var leg = Math.max(11, Math.round((s - pad * 2) * 0.40))
+    var slop = DEFAULT_TRIANGLE_HIT_SLOP_PX
+    return {
+        pad: pad,
+        leg: leg,
+        // Hypotenuse x + y = (2*pad + leg) / s plus a magnetic edge halo
+        hitHyp: clamp((2 * pad + leg + slop) / s, 0.48, 0.66),
+        // Leg extent along the outer edges so tips stay responsive without
+        // encroaching on the opposite chamfered corners
+        hitLeg: clamp((pad + leg + slop) / s, 0.40, 0.58)
+    }
+}
+
 // Exact normalized hit-test inside the square Clip Anchor (nx, ny in [0..1]).
 // Returns:
 //   "next"   -> top-left triangular button
 //   "prev"   -> bottom-right triangular button
 //   "center" -> anchor body (click-to-toggle open/close)
-function anchorHitZone(nx, ny, hitRatio) {
-    var s = clamp(num(hitRatio, DEFAULT_TRIANGLE_HIT_RATIO), 0.2, 0.48)
+function anchorHitZone(nx, ny, hitRatio, legRatio) {
+    var hypLim = clamp(num(hitRatio, DEFAULT_TRIANGLE_HIT_RATIO), 0.2, 0.68)
+    var legLim = (legRatio === undefined || legRatio === null)
+        ? hypLim
+        : clamp(num(legRatio, hypLim), 0.2, 0.68)
     var x = num(nx, 0.5)
     var y = num(ny, 0.5)
     if (x < 0 || x > 1 || y < 0 || y > 1)
         return "center"
-    // Top-left corner triangle: (0, 0) -- (s, 0) -- (0, s)
-    if (x <= s && y <= s && (x + y) <= s)
+    // Top-left corner triangle: (0, 0) -- (legLim, 0) -- (0, legLim) clipped by x + y <= hypLim
+    if (x <= legLim && y <= legLim && (x + y) <= hypLim)
         return "next"
-    // Bottom-right corner triangle: (1-s, 1) -- (1, 1) -- (1, 1-s)
-    if (x >= (1 - s) && y >= (1 - s) && ((1 - x) + (1 - y)) <= s)
+    // Bottom-right corner triangle: mirrored at (1, 1)
+    if (x >= (1 - legLim) && y >= (1 - legLim) && ((1 - x) + (1 - y)) <= hypLim)
         return "prev"
     return "center"
 }

@@ -1206,6 +1206,9 @@ PanelWindow {
                 readonly property real appTraySpan: Math.max(0, clipWin.pillLength - clipWin.anchorLength - clipWin.anchorGap + 4)
                 readonly property real bodyShadowDx: clipWin.fullBar ? 0 : (mt.edgy ? 2 : 0)
                 readonly property real bodyShadowDy: clipWin.fullBar ? 0 : mt.shadowOffset
+                readonly property url hudDotTile: Directories.asset("images/hud-dot-tile.png")
+                readonly property bool barGlassOn: clipWin.fullBar && mt.edgy
+                readonly property bool bodyVisible: clipWin.look !== "transparent" && !clipWin.iconsHidden && (clipWin.hasAnySlots || clipWin.stretchEdge) && pillBox.appTraySpan > 8
 
                 Pill {
                     id: bodyPill
@@ -1213,7 +1216,7 @@ PanelWindow {
                     y: clipWin.vertical ? clipWin.axisCoord(clipWin.anchorLength + clipWin.anchorGap - 4, pillBox.appTraySpan) : 0
                     width: (clipWin.vertical ? pillBox.width : pillBox.appTraySpan) + pillBox.bodyShadowDx
                     height: (clipWin.vertical ? pillBox.appTraySpan : pillBox.height) + pillBox.bodyShadowDy
-                    visible: clipWin.look !== "transparent" && !clipWin.iconsHidden && (clipWin.hasAnySlots || clipWin.stretchEdge) && pillBox.appTraySpan > 8
+                    visible: !pillBox.barGlassOn && pillBox.bodyVisible
                     capRim: clipWin.capKeys
                     flat: clipWin.capKeys
                     cornerRadius: clipWin.fullBar ? 0 : (mt.edgy ? mt.radiusInner : mt.radiusOuter)
@@ -1226,6 +1229,51 @@ PanelWindow {
                     ringColorBottom: ringColorTop
                     shadowDx: pillBox.bodyShadowDx
                     shadowDy: pillBox.bodyShadowDy
+                }
+
+                // Cyberpunk transparent dotted smoked-glass rail for Bar mode.
+                CyberBox {
+                    id: barGlassBody
+                    x: bodyPill.x
+                    y: bodyPill.y
+                    width: clipWin.vertical ? pillBox.width : pillBox.appTraySpan
+                    height: clipWin.vertical ? pillBox.appTraySpan : pillBox.height
+                    visible: pillBox.barGlassOn && pillBox.bodyVisible
+                    cutTR: 10
+                    cutBL: 8
+                    fillColor: Qt.alpha(mt.hudSurface, 0.56)
+                    borderWidth: 1.5
+                    borderColor: clipWin.freeDragging
+                        ? (clipWin.hoveredCorner !== "" ? mt.accentCyan : mt.accentAmber)
+                        : Qt.alpha(mt.hudBorder, 0.85)
+
+                    // Shared GPU micro-dot mesh inset strictly inside the TR/BL chamfer cuts.
+                    Image {
+                        anchors.fill: parent
+                        anchors.margins: 6
+                        source: pillBox.hudDotTile
+                        fillMode: Image.Tile
+                        mipmap: true
+                        opacity: 0.34
+                    }
+
+                    // Corner micro-ticks on the sharp TL & BR corners (matches LauncherFace/SearchPill).
+                    Rectangle {
+                        x: 0
+                        y: 0
+                        width: clipWin.vertical ? 14 : 18
+                        height: 2
+                        color: mt.accentCyan
+                        opacity: 0.85
+                    }
+                    Rectangle {
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        width: clipWin.vertical ? 14 : 18
+                        height: 2
+                        color: mt.accentYellow
+                        opacity: 0.85
+                    }
                 }
 
                 // ===== SQUARE CYBERPUNK CLIP ANCHOR =====
@@ -1332,6 +1380,17 @@ PanelWindow {
                             Behavior on color { ColorAnimation { duration: 120 } }
                         }
 
+                        // Subtle micro-dot mesh inside the Anchor in Bar mode to match the smoked-glass rail.
+                        Image {
+                            visible: pillBox.barGlassOn && anchorFrame.width > 16 && anchorFrame.height > 16
+                            anchors.fill: parent
+                            anchors.margins: Math.max(5, Math.ceil(anchorStrip.anchorCut * 0.6))
+                            source: pillBox.hudDotTile
+                            fillMode: Image.Tile
+                            mipmap: true
+                            opacity: anchorStrip.anchorCenterHot ? 0.14 : 0.22
+                        }
+
                         // Canvas draws:
                         //   1. Decorative cyberpunk corner accents tucked along the top-right & bottom-left
                         //      45° cut corners (parallel to the chamfers).
@@ -1375,8 +1434,9 @@ PanelWindow {
                                 if (w < 16 || h < 16)
                                     return
 
-                                const pad = Math.max(5, Math.round(w * 0.095))
-                                const leg = Math.max(11, Math.round((w - pad * 2) * 0.40))
+                                const tri = CM.anchorTriangleMetrics(w)
+                                const pad = tri.pad
+                                const leg = tri.leg
                                 const cut = Math.max(0, cutLen)
 
                                 // --- Subtle inner cyan highlight rim when center is hovered / menu open ---
@@ -1550,7 +1610,8 @@ PanelWindow {
                         function zoneAt(mx, my) {
                             const w = Math.max(1, anchorStrip.width)
                             const h = Math.max(1, anchorStrip.height)
-                            return CM.anchorHitZone(mx / w, my / h)
+                            const tri = CM.anchorTriangleMetrics(w)
+                            return CM.anchorHitZone(mx / w, my / h, tri.hitHyp, tri.hitLeg)
                         }
 
                         onPositionChanged: mouse => {
@@ -1558,6 +1619,14 @@ PanelWindow {
                         }
                         onEntered: {
                             anchorStrip.hoveredZone = anchorArea.zoneAt(mouseX, mouseY)
+                        }
+                        onContainsMouseChanged: {
+                            if (containsMouse) {
+                                anchorStrip.hoveredZone = anchorArea.zoneAt(mouseX, mouseY)
+                            } else {
+                                anchorStrip.hoveredZone = ""
+                                anchorStrip.pressedZone = ""
+                            }
                         }
                         onExited: {
                             anchorStrip.hoveredZone = ""
