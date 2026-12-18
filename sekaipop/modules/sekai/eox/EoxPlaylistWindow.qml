@@ -56,6 +56,7 @@ FloatingWindow {
     FocusScope {
         anchors.fill: parent
         focus: true
+        opacity: EoxService.freePlaylistReady ? 1.0 : 0.0
 
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Delete && plFace.selectedIndex >= 0) {

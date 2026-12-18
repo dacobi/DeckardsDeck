@@ -39,8 +39,8 @@ FloatingWindow {
 
     implicitWidth: eoxWin.winW
     implicitHeight: eoxWin.winH
-    minimumSize: Qt.size(eoxWin.winW, eoxWin.winH)
-    maximumSize: Qt.size(eoxWin.winW, eoxWin.winH)
+    minimumSize: Qt.size(1, 1)
+    maximumSize: Qt.size(4096, 4096)
 
     onFactorChanged: EoxService.lastUiFactor = eoxWin.factor
     Component.onCompleted: EoxService.lastUiFactor = eoxWin.factor
@@ -187,13 +187,12 @@ FloatingWindow {
                 }
 
                 onDockedResizeApplied: (newW, newH) => {
-                    EoxService.setPlaylistSize(newW, newH, false)
+                    EoxService.resizeDockedPlaylist(newW, newH, eoxWin.factor)
                 }
 
                 onDockedResizeFinished: deltaW => {
                     EoxService.persist()
-                    if (EoxService.dockSide === "left" && Math.abs(deltaW) > 1)
-                        EoxService.pinMainAfterResize()
+                    EoxService.pinMainAfterResize()
                 }
             }
         }

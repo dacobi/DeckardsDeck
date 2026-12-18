@@ -496,8 +496,10 @@ Singleton {
     property double _suppressSnapUntil: 0
     property double _fastPollUntil: 0
     property var _pendingFreePos: null
+    property bool freePlaylistReady: true
     property var _pinMainJob: null
     property var _pinPlJob: null
+    property var _pendingBatchAction: null
 
     function prepareWindowAnchor() {
         Hyprland.refreshToplevels()
@@ -529,12 +531,72 @@ Singleton {
         }
     }
 
+    function _batchResizeMoveCmd(addr, w, h, x, y) {
+        const rw = Math.max(10, Math.round(w))
+        const rh = Math.max(10, Math.round(h))
+        const rx = Math.round(x)
+        const ry = Math.round(y)
+        if (root.usingLua) {
+            return "dispatch hl.dsp.window.resize({ x = " + rw + ", y = " + rh + ", relative = false, window = \"address:" + addr + "\" }) ; "
+                + "dispatch hl.dsp.window.move({ x = " + rx + ", y = " + ry + ", relative = false, window = \"address:" + addr + "\" })"
+        }
+        return "dispatch resizewindowpixel exact " + rw + " " + rh + ",address:" + addr + " ; "
+            + "dispatch movewindowpixel exact " + rx + " " + ry + ",address:" + addr
+    }
+
+    function _runAtomicMainResizeMove(addr, w, h, x, y, afterFn) {
+        if (!addr) {
+            if (afterFn) afterFn()
+            return
+        }
+        const batchStr = root._batchResizeMoveCmd(addr, w, h, x, y)
+        root._pendingBatchAction = afterFn || null
+        if (batchResizeProc.running) {
+            Quickshell.execDetached(["hyprctl", "--batch", batchStr])
+            if (afterFn) {
+                root._pendingBatchAction = null
+                afterFn()
+            }
+            return
+        }
+        batchResizeProc.command = ["hyprctl", "--batch", batchStr]
+        batchResizeProc.running = true
+    }
+
+    Process {
+        id: batchResizeProc
+        onExited: {
+            const fn = root._pendingBatchAction
+            root._pendingBatchAction = null
+            if (fn)
+                fn()
+            Hyprland.refreshToplevels()
+        }
+    }
+
+    Timer {
+        id: revealFreePlTimer
+        interval: 24
+        repeat: false
+        onTriggered: {
+            root.freePlaylistReady = true
+            Hyprland.refreshToplevels()
+        }
+    }
+
+    Timer {
+        id: revealFreePlFallback
+        interval: 180
+        repeat: false
+        onTriggered: root.freePlaylistReady = true
+    }
+
     function _pinMainAt(addr, targetX, targetY) {
         if (!addr)
             return
         const rx = Math.round(targetX)
         const ry = Math.round(targetY)
-        root._pinMainJob = { addr: addr, x: rx, y: ry, tries: 5 }
+        root._pinMainJob = { addr: addr, x: rx, y: ry, tries: 2 }
         root._moveWinExact({ addr: addr, ws: -1 }, rx, ry, -1)
         pinMainTimer.restart()
     }
@@ -544,7 +606,7 @@ Singleton {
             return
         const rx = Math.round(targetX)
         const ry = Math.round(targetY)
-        root._pinPlJob = { addr: addr, x: rx, y: ry, ws: ws, tries: 3 }
+        root._pinPlJob = { addr: addr, x: rx, y: ry, ws: ws, tries: 2 }
         root._moveWinExact({ addr: addr, ws: -1 }, rx, ry, ws)
         pinPlTimer.restart()
     }
@@ -554,8 +616,11 @@ Singleton {
             return
         const f = Math.max(0.25, anchor.factor || root.lastUiFactor || 1.0)
         const newLay = root._currentLayout()
+        const targetW = Math.round(newLay.winW * f)
+        const targetH = Math.round(newLay.winH * f)
         const targetX = Math.round(anchor.anchorX - newLay.mainX * f)
         const targetY = Math.round(anchor.anchorY - newLay.mainY * f)
+        Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(anchor.addr, targetW, targetH, targetX, targetY)])
         root._pinMainAt(anchor.addr, targetX, targetY)
     }
 
@@ -616,6 +681,7 @@ Singleton {
                     root._pendingFreePos = null
                     root._suppressSnapUntil = Date.now() + 450
                     root._pinPlAt(addr, p.x, p.y, p.ws)
+                    revealFreePlTimer.restart()
                 }
             }
         }
@@ -685,12 +751,28 @@ Singleton {
             : "movewindowpixel exact " + rx + " " + ry + ",address:" + win.addr)
     }
 
+    function resizeDockedPlaylist(newW, newH, factor) {
+        const anchor = root._captureMainAnchor()
+        root.setPlaylistSize(newW, newH, false)
+        if (!anchor || !anchor.addr)
+            return
+        const f = Math.max(0.25, Number(factor) || anchor.factor || root.lastUiFactor || 1.0)
+        const newLay = root._currentLayout()
+        const targetW = Math.round(newLay.winW * f)
+        const targetH = Math.round(newLay.winH * f)
+        const targetX = Math.round(anchor.anchorX - newLay.mainX * f)
+        const targetY = Math.round(anchor.anchorY - newLay.mainY * f)
+        Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(anchor.addr, targetW, targetH, targetX, targetY)])
+    }
+
     // Immediate detach when user pulls a docked Playlist titlebar past 16px:
-    // Main stays 100% frozen at its anchor; Playlist pops out cleanly at a fixed ~28px offset.
+    // 1. Atomically resize+move Echoes Of XMMS back to Main-only at (anchorX, anchorY) (0 center-shift frames!)
+    // 2. Spawn detached EoxPlaylistWindow invisible (opacity 0), place it on openwindow at ~28px offset, then reveal (0 monitor-center flash!)
     function detachDockedPlaylist(dxPx, dyPx, factor) {
         const anchor = root._captureMainAnchor()
         if (!anchor) {
             root._pendingFreePos = null
+            root.freePlaylistReady = true
             root._resetSnapTracking()
             root.dockSide = "free"
             root.notifyWindowActivity()
@@ -698,33 +780,66 @@ Singleton {
             return
         }
 
+        const f = Math.max(0.25, anchor.factor || Number(factor) || root.lastUiFactor || 1.0)
+        const mainDesignH = root.shadeMode ? 28 : 196
+        const targetW = Math.round(460 * f)
+        const targetH = Math.round(mainDesignH * f)
         const dropPos = EM.detachedPlaylistPos(anchor.plX, anchor.plY, anchor.prevSide, dxPx, dyPx, 28)
+
         root._pendingFreePos = { x: dropPos.x, y: dropPos.y, ws: anchor.ws }
+        root.freePlaylistReady = false
+        revealFreePlFallback.restart()
         root._resetSnapTracking()
-        root._suppressSnapUntil = Date.now() + 450
-        root.dockSide = "free"
-        // Pin Main at its exact pre-detach anchor so shrinking EoxWindow NEVER moves Main
-        root._pinMainAt(anchor.addr, anchor.anchorX, anchor.anchorY)
-        root.notifyWindowActivity()
-        root.persist()
+        root._suppressSnapUntil = Date.now() + 500
+
+        if (anchor.prevSide === "left") {
+            // For left-detach, Main shifts back to x=0 inside EoxWindow, so flip dockSide + batch together
+            root.dockSide = "free"
+            Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(anchor.addr, targetW, targetH, anchor.anchorX, anchor.anchorY)])
+            root.notifyWindowActivity()
+            root.persist()
+            return
+        }
+
+        // For bottom/right-detach, Main is already at (0,0): resize+pin atomically FIRST, then flip dockSide = "free"
+        root._runAtomicMainResizeMove(anchor.addr, targetW, targetH, anchor.anchorX, anchor.anchorY, () => {
+            root.dockSide = "free"
+            root.notifyWindowActivity()
+            root.persist()
+        })
     }
 
     // Merge a free Playlist into Main's bottom / right / left edge.
     // Rule: Main ALWAYS stays completely still at (main.x, main.y); only Playlist moves.
+    // Atomic hyprctl --batch resizes+positions Echoes Of XMMS BEFORE flipping dockSide so 0 frames glitch!
     function _mergeFreePlaylistIntoSide(side, main, pl) {
         const f = Math.max(0.25, root.lastUiFactor || 1.0)
         root.setPlaylistSize(Math.round(pl.w / f), Math.round(pl.h / f), false)
         const mainDesignH = root.shadeMode ? 28 : 196
         const newLay = EM.compositeLayout(460, mainDesignH, root.playlistW, root.playlistH, side, true)
+        const targetW = Math.round(newLay.winW * f)
+        const targetH = Math.round(newLay.winH * f)
         const targetWinX = Math.round(main.x - newLay.mainX * f)
         const targetWinY = Math.round(main.y - newLay.mainY * f)
 
         root._resetSnapTracking()
         root._pendingFreePos = null
-        root.dockSide = side
-        if (main && main.addr)
-            root._pinMainAt(main.addr, targetWinX, targetWinY)
-        root.persist()
+        root.freePlaylistReady = true
+
+        if (side === "left") {
+            // For left-snap, Main shifts inside the composite canvas (mainX = plW), so flip dockSide + batch together
+            root.dockSide = side
+            if (main && main.addr)
+                Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(main.addr, targetW, targetH, targetWinX, targetWinY)])
+            root.persist()
+            return
+        }
+
+        // For bottom/right-snap, Main stays at (0,0) inside composite canvas: resize+pin atomically FIRST, then mount docked Playlist!
+        root._runAtomicMainResizeMove(main ? main.addr : "", targetW, targetH, targetWinX, targetWinY, () => {
+            root.dockSide = side
+            root.persist()
+        })
     }
 
     function _checkFreeWindowSnap() {
@@ -750,6 +865,7 @@ Singleton {
                 root._pendingFreePos = null
                 root._suppressSnapUntil = now + 400
                 root._pinPlAt(pl.addr, p.x, p.y, p.ws)
+                revealFreePlTimer.restart()
                 root._lastPl = { x: p.x, y: p.y, w: pl.w, h: pl.h, ws: p.ws > 0 ? p.ws : pl.ws, addr: pl.addr }
             }
             return

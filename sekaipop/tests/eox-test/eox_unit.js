@@ -244,8 +244,8 @@ for (const fn of ["setShown", "snapshot", "restore", "persist", "play", "pause",
 ok(svcSrc.includes("EqualizerService.openRequested()"), "EoxService opens Settings -> Equalizer");
 ok(svcSrc.includes('target: "eox"'), "EoxService exposes IPC target eox");
 ok(svcSrc.includes("EM.detectPlaylistSnap(") && svcSrc.includes("EM.compositeLayout("), "EoxService runs composite snap controller");
-ok(svcSrc.includes("detachDockedPlaylist(") && svcSrc.includes("_pinMainAt("), "EoxService pins Main anchor on detach/merge");
-ok(svcSrc.includes('event.name !== "openwindow"'), "EoxService places detached Playlist immediately on openwindow");
+ok(svcSrc.includes("detachDockedPlaylist(") && svcSrc.includes("_batchResizeMoveCmd("), "EoxService uses atomic hyprctl --batch resize+move on detach/merge");
+ok(svcSrc.includes('event.name !== "openwindow"') && svcSrc.includes("freePlaylistReady"), "EoxService places detached Playlist on openwindow before revealing");
 
 const eqSvcSrc = read("services/EqualizerService.qml");
 ok(eqSvcSrc.includes('"echoes of xmms"') && eqSvcSrc.includes('"eox"'), "EqualizerService Auto-EQ recognizes EOX");
@@ -272,6 +272,7 @@ ok(plSrc.includes('title: "EOX Playlist"'), "EoxPlaylistWindow title is EOX Play
 ok(plSrc.includes("startSystemResize("), "EoxPlaylistWindow supports native resize");
 ok(plSrc.includes("onClosed: EoxService.setPlaylistOpen(false)"), "EoxPlaylistWindow syncs compositor close");
 ok(plSrc.includes('EoxService.dockSide === "free"'), "EoxPlaylistWindow only maps when detached");
+ok(plSrc.includes("EoxService.freePlaylistReady ? 1.0 : 0.0"), "EoxPlaylistWindow stays invisible until placed at detach coordinates");
 
 const editModeSrc = read("services/EditMode.qml");
 ok(editModeSrc.includes('{ id: "eox", title: "EOX", icon: "music_note", thumb: "eox" }'), "EditMode.widgetList has EOX card");
