@@ -13,6 +13,7 @@ import qs.modules.sekai.desktopMenu
 import qs.modules.sekai.desktopWidgets
 import qs.modules.sekai.dock
 import qs.modules.sekai.editMode
+import qs.modules.sekai.eox
 import qs.modules.sekai.framing
 import qs.modules.sekai.keyboard
 import qs.modules.sekai.launcher
@@ -745,6 +746,18 @@ ShellRoot {
         LauncherBar {
             quickPanel: panel
         }
+    }
+
+    // Echoes Of XMMS (EOX): built-in cyberpunk XMMS-inspired audio player
+    // running as normal FloatingWindows (real xdg_toplevels) with FFmpeg + PipeWire playback.
+    LazyLoader {
+        active: EoxService.loaded && EoxService.shown
+        EoxWindow {}
+    }
+
+    LazyLoader {
+        active: EoxService.loaded && EoxService.shown && EoxService.playlistOpen
+        EoxPlaylistWindow {}
     }
 
     // Floating icon ghost while dragging an app from the Cyberdeck Apps screen or Dock to a Launcher bar.

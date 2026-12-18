@@ -158,6 +158,9 @@ PanelWindow {
     // A toplevel's window class / app id ("org.mozilla.firefox", "kitty"...), same
     // fallback chain as Bar.qml's `windowClass`.
     function toplevelClass(t) {
+        const title = String(t?.title || "")
+        if (title === "Echoes Of XMMS" || title === "EOX Playlist")
+            return "eox"
         return t.wayland?.appId
             || t.lastIpcObject?.class
             || t.lastIpcObject?.initialClass

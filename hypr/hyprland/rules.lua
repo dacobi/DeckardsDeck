@@ -4,6 +4,12 @@
 hl.window_rule({match = {class = "^()$", title = "^()$" },                   no_blur = true })
 
 -- Floating dialogs
+-- Echoes Of XMMS (EOX) built-in floating cyberpunk audio player & playlist
+hl.window_rule({match = {title = "^(Echoes Of XMMS|EOX Playlist)$" },        float = true})
+hl.window_rule({match = {title = "^(Echoes Of XMMS|EOX Playlist)$" },        border_size = 0})
+hl.window_rule({match = {title = "^(Echoes Of XMMS|EOX Playlist)$" },        no_shadow = true})
+hl.window_rule({match = {title = "^(Echoes Of XMMS|EOX Playlist)$" },        no_blur = true})
+
 hl.window_rule({match = {title = "^(Open File)(.*)$" },                      center = true})
 hl.window_rule({match = {title = "^(Open File)(.*)$" },                      float = true})
 hl.window_rule({match = {title = "^(Select a File)(.*)$" },                  center = true})

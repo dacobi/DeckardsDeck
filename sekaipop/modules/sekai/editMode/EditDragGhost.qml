@@ -53,14 +53,16 @@ PanelWindow {
         }
         return ""
     }
-    readonly property bool hasStaticThumb: win.thumb === "edgebar"
+    readonly property bool hasStaticThumb: win.thumb === "edgebar" || win.thumb === "eox"
 
     readonly property string url: win.hasStaticThumb ? "" : (EditMode.previewUrls[win.id_] ?? "")
     readonly property var size: EditMode.previewSizes[win.id_] ?? ({ w: 0, h: 0 })
     readonly property real cardScale: win.screen
         ? EditMode.cardRect(win.screen.width, win.screen.height, win.uiScale).s : 1
     readonly property var real: win.hasStaticThumb
-        ? ({ w: Math.max(120, Math.round(184 * win.uiScale * win.cardScale)), h: Math.max(42, Math.round(64 * win.uiScale * win.cardScale)) })
+        ? (win.thumb === "eox"
+            ? ({ w: Math.max(150, Math.round(230 * win.uiScale * win.cardScale)), h: Math.max(66, Math.round(104 * win.uiScale * win.cardScale)) })
+            : ({ w: Math.max(120, Math.round(184 * win.uiScale * win.cardScale)), h: Math.max(42, Math.round(64 * win.uiScale * win.cardScale)) }))
         : SDM.ghostSize(win.size.w, win.size.h, win.uiScale, win.cardScale, 96)
 
     readonly property string over: EditMode.dragOver
@@ -120,7 +122,20 @@ PanelWindow {
         Loader {
             anchors.fill: parent
             active: win.hasStaticThumb
-            sourceComponent: EdgeBarThumb {
+            sourceComponent: win.thumb === "eox" ? eoxGhostThumbComp : edgeBarGhostThumbComp
+        }
+
+        Component {
+            id: edgeBarGhostThumbComp
+            EdgeBarThumb {
+                width: ghost.width
+                height: ghost.height
+            }
+        }
+
+        Component {
+            id: eoxGhostThumbComp
+            EoxThumb {
                 width: ghost.width
                 height: ghost.height
             }

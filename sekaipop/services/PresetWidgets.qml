@@ -118,6 +118,9 @@ Singleton {
         // The Launcher bars: on / off; each Launcher's apps & instances are yours, not the look's.
         { id: "launcherbar", service: LauncherBarService, skip: ["apps", "items"] },
 
+        // Echoes Of XMMS (EOX) audio player: on / off & UI flags; your playlist & audio levels stay yours.
+        { id: "eox", service: EoxService, skip: ["playlist", "currentIndex", "volume", "balance"] },
+
         // The sticky notes: on / off here. Their content is per preset but kept by NotesService
         // itself (switchSet / adoptSet / renameSet / dropSet, called by DesktopPresetService).
         {

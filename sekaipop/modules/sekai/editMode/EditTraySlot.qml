@@ -42,7 +42,7 @@ Item {
     // ===== what the shelf knows =====
     readonly property bool placed: EditMode.widgetOn(root.widgetId)
     readonly property bool editing: root.placed && EditMode.editTarget === root.widgetId
-    readonly property bool hasStaticThumb: root.thumb === "edgebar"
+    readonly property bool hasStaticThumb: root.thumb === "edgebar" || root.thumb === "eox"
     readonly property string previewUrl: root.hasStaticThumb ? "" : (EditMode.previewUrls[root.widgetId] ?? "")
     readonly property var previewSize: EditMode.previewSizes[root.widgetId] ?? ({ w: 0, h: 0 })
 
@@ -55,7 +55,7 @@ Item {
     readonly property real fit: root.hasPreview
         ? Math.max(0.3, Math.min(root.boxW / root.pw, root.boxH / root.ph, 0.62)) : 1
     readonly property real shownW: root.hasStaticThumb ? 148 : (root.hasPreview ? Math.min(root.pw * root.fit, root.boxW) : 84)
-    readonly property real shownH: root.hasStaticThumb ? 52 : (root.hasPreview ? Math.min(root.ph * root.fit, root.boxH) : 84)
+    readonly property real shownH: root.hasStaticThumb ? (root.thumb === "eox" ? 66 : 52) : (root.hasPreview ? Math.min(root.ph * root.fit, root.boxH) : 84)
 
     readonly property real mountH: 130          // the framed screen, hard shadow included
 
@@ -181,7 +181,20 @@ Item {
                     height: root.shownH
                     x: (screen.width - width) / 2
                     y: Math.max(4, (screen.height - 14 - height) / 2 + 2)
-                    sourceComponent: EdgeBarThumb {
+                    sourceComponent: root.thumb === "eox" ? eoxThumbComp : edgeBarThumbComp
+                }
+
+                Component {
+                    id: edgeBarThumbComp
+                    EdgeBarThumb {
+                        width: root.shownW
+                        height: root.shownH
+                    }
+                }
+
+                Component {
+                    id: eoxThumbComp
+                    EoxThumb {
                         width: root.shownW
                         height: root.shownH
                     }

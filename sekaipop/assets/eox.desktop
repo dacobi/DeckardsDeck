@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Echoes Of XMMS
+GenericName=Audio Player
+Comment=Cyberpunk XMMS-inspired FFmpeg audio player for Deckard's Deck
+Exec=qs -c sekaipop ipc call eox open
+Icon=eox
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=music;audio;player;xmms;eox;mp3;flac;
+StartupWMClass=eox

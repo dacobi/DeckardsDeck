@@ -1,0 +1,291 @@
+.pragma library
+
+// Pure JS helpers for Echoes Of XMMS (EOX) — time formatting, marquee titles,
+// playlist navigation (shuffle/repeat), M3U load/save, audio file matching, and
+// persisted state normalization. Kept free of QML so Node unit tests run directly.
+
+var AUDIO_EXTS = [
+    "mp3", "flac", "ogg", "opus", "wav", "m4a", "aac", "wma",
+    "aiff", "aif", "wv", "ape", "mka", "webm", "oga", "spx",
+    "mp2", "mpc", "ac3", "dts", "mod", "xm", "it", "s3m"
+]
+
+var REPEAT_MODES = ["off", "all", "one"]
+var VIZ_MODES = ["bars", "wave", "off"]
+
+function clamp(v, lo, hi) {
+    v = Number(v)
+    if (!isFinite(v))
+        v = lo
+    return Math.max(lo, Math.min(hi, v))
+}
+
+function num(v, fallback) {
+    v = Number(v)
+    return isFinite(v) ? v : fallback
+}
+
+function pick(list, v, fallback) {
+    return list.indexOf(v) >= 0 ? v : fallback
+}
+
+function extOf(path) {
+    var s = String(path || "")
+    var slash = Math.max(s.lastIndexOf("/"), s.lastIndexOf("\\"))
+    var base = slash >= 0 ? s.slice(slash + 1) : s
+    var dot = base.lastIndexOf(".")
+    if (dot <= 0)
+        return ""
+    return base.slice(dot + 1).toLowerCase()
+}
+
+function isAudioFile(path) {
+    var ext = extOf(path)
+    return ext !== "" && AUDIO_EXTS.indexOf(ext) >= 0
+}
+
+function isPlaylistFile(path) {
+    var ext = extOf(path)
+    return ext === "m3u" || ext === "m3u8"
+}
+
+function baseNameNoExt(path) {
+    var s = String(path || "")
+    var slash = Math.max(s.lastIndexOf("/"), s.lastIndexOf("\\"))
+    var base = slash >= 0 ? s.slice(slash + 1) : s
+    var dot = base.lastIndexOf(".")
+    return dot > 0 ? base.slice(0, dot) : base
+}
+
+function formatTime(sec, remaining, total) {
+    var s = Math.max(0, num(sec, 0))
+    var prefix = ""
+    if (remaining === true && num(total, 0) > 0) {
+        s = Math.max(0, num(total, 0) - s)
+        prefix = "-"
+    }
+    var whole = Math.floor(s)
+    var hrs = Math.floor(whole / 3600)
+    var mins = Math.floor((whole % 3600) / 60)
+    var secs = whole % 60
+    var mm = mins < 10 ? ("0" + mins) : String(mins)
+    var ss = secs < 10 ? ("0" + secs) : String(secs)
+    if (hrs > 0)
+        return prefix + hrs + ":" + mm + ":" + ss
+    return prefix + mm + ":" + ss
+}
+
+function trackLabel(track) {
+    if (!track || typeof track !== "object")
+        return ""
+    var title = String(track.title || "").trim()
+    var artist = String(track.artist || "").trim()
+    if (artist !== "" && title !== "")
+        return artist + " - " + title
+    if (title !== "")
+        return title
+    return baseNameNoExt(track.path || "")
+}
+
+function displayTitle(track, index) {
+    var label = trackLabel(track)
+    if (label === "")
+        return "EOX // ECHOES OF XMMS — DROP FILES OR CLICK EJECT"
+    var idx = (index !== undefined && index >= 0) ? (String(index + 1) + ". ") : ""
+    var dur = num(track && track.duration, 0)
+    var durTag = dur > 0 ? (" (" + formatTime(dur, false, 0) + ")") : ""
+    return idx + label.toUpperCase() + durTag
+}
+
+function normalizeTrack(raw) {
+    if (typeof raw === "string") {
+        var p = raw.trim()
+        if (p === "")
+            return null
+        return {
+            path: p,
+            title: "",
+            artist: "",
+            album: "",
+            duration: 0,
+            bitrate: 0,
+            sampleRate: 0,
+            channels: 0
+        }
+    }
+    if (!raw || typeof raw !== "object")
+        return null
+    var path = String(raw.path || "").trim()
+    if (path === "")
+        return null
+    return {
+        path: path,
+        title: String(raw.title || "").trim(),
+        artist: String(raw.artist || "").trim(),
+        album: String(raw.album || "").trim(),
+        duration: Math.max(0, num(raw.duration, 0)),
+        bitrate: Math.max(0, Math.round(num(raw.bitrate, 0))),
+        sampleRate: Math.max(0, Math.round(num(raw.sampleRate, 0))),
+        channels: Math.max(0, Math.round(num(raw.channels, 0)))
+    }
+}
+
+function nextTrackIndex(current, count, shuffle, repeatMode, manual, rngVal) {
+    var n = Math.max(0, Math.round(num(count, 0)))
+    if (n === 0)
+        return -1
+    var cur = Math.round(num(current, -1))
+    var rep = pick(REPEAT_MODES, repeatMode, "off")
+    if (!manual && rep === "one" && cur >= 0 && cur < n)
+        return cur
+    if (shuffle === true) {
+        if (n === 1)
+            return (manual || rep !== "off") ? 0 : -1
+        var r = clamp(num(rngVal, Math.random()), 0, 0.999999)
+        var pickIdx = Math.floor(r * (n - 1))
+        if (cur >= 0 && pickIdx >= cur)
+            pickIdx += 1
+        return pickIdx % n
+    }
+    if (cur < 0)
+        return 0
+    if (cur + 1 < n)
+        return cur + 1
+    if (rep === "all" || manual)
+        return 0
+    return -1
+}
+
+function prevTrackIndex(current, count, repeatMode) {
+    var n = Math.max(0, Math.round(num(count, 0)))
+    if (n === 0)
+        return -1
+    var cur = Math.round(num(current, 0))
+    if (cur > 0)
+        return cur - 1
+    var rep = pick(REPEAT_MODES, repeatMode, "off")
+    return (rep === "all" || cur <= 0) ? (n - 1) : 0
+}
+
+function dirName(path) {
+    var s = String(path || "")
+    var slash = s.lastIndexOf("/")
+    return slash > 0 ? s.slice(0, slash) : ""
+}
+
+function parseM3u(text, baseDir) {
+    var lines = String(text || "").split(/\r?\n/)
+    var out = []
+    var pendingTitle = ""
+    var pendingDur = 0
+    var base = String(baseDir || "").replace(/\/+$/, "")
+
+    for (var i = 0; i < lines.length; i++) {
+        var line = lines[i].trim()
+        if (line === "")
+            continue
+        if (line.indexOf("#EXTINF:") === 0) {
+            var body = line.slice(8)
+            var comma = body.indexOf(",")
+            if (comma >= 0) {
+                var d = parseFloat(body.slice(0, comma))
+                pendingDur = (isFinite(d) && d > 0) ? d : 0
+                pendingTitle = body.slice(comma + 1).trim()
+            }
+            continue
+        }
+        if (line.charAt(0) === "#")
+            continue
+        var path = line
+        if (path.indexOf("file://") === 0) {
+            try { path = decodeURIComponent(path.slice(7)) } catch (e) { path = path.slice(7) }
+        } else if (path.charAt(0) !== "/" && path.indexOf("://") < 0 && base !== "") {
+            path = base + "/" + path
+        }
+        var artist = ""
+        var title = pendingTitle
+        var sep = pendingTitle.indexOf(" - ")
+        if (sep > 0) {
+            artist = pendingTitle.slice(0, sep).trim()
+            title = pendingTitle.slice(sep + 3).trim()
+        }
+        out.push(normalizeTrack({
+            path: path,
+            artist: artist,
+            title: title,
+            duration: pendingDur
+        }))
+        pendingTitle = ""
+        pendingDur = 0
+    }
+    return out.filter(function(x) { return x !== null })
+}
+
+function serializeM3u(tracks) {
+    var lines = ["#EXTM3U"]
+    var list = Array.isArray(tracks) ? tracks : []
+    for (var i = 0; i < list.length; i++) {
+        var t = list[i]
+        if (!t || !t.path)
+            continue
+        var dur = Math.round(num(t.duration, -1))
+        var lbl = trackLabel(t)
+        lines.push("#EXTINF:" + (dur > 0 ? dur : -1) + "," + lbl)
+        lines.push(t.path)
+    }
+    return lines.join("\n") + "\n"
+}
+
+function defaultState() {
+    return {
+        version: 1,
+        shown: true,
+        playlistOpen: false,
+        shadeMode: false,
+        doubleSize: false,
+        alwaysOnTop: false,
+        vizMode: "bars",
+        timeRemaining: false,
+        shuffle: false,
+        repeatMode: "off",
+        volume: 0.85,
+        balance: 0.0,
+        currentIndex: -1,
+        playlist: []
+    }
+}
+
+function normalizeState(raw) {
+    var d = defaultState()
+    if (!raw || typeof raw !== "object")
+        return d
+    var list = []
+    if (Array.isArray(raw.playlist)) {
+        for (var i = 0; i < raw.playlist.length; i++) {
+            var t = normalizeTrack(raw.playlist[i])
+            if (t)
+                list.push(t)
+        }
+    }
+    var cur = Math.round(num(raw.currentIndex, list.length > 0 ? 0 : -1))
+    if (list.length === 0)
+        cur = -1
+    else if (cur < -1 || cur >= list.length)
+        cur = 0
+    return {
+        version: 1,
+        shown: raw.shown !== undefined ? raw.shown === true : d.shown,
+        playlistOpen: raw.playlistOpen === true,
+        shadeMode: raw.shadeMode === true,
+        doubleSize: raw.doubleSize === true,
+        alwaysOnTop: raw.alwaysOnTop === true,
+        vizMode: pick(VIZ_MODES, raw.vizMode, d.vizMode),
+        timeRemaining: raw.timeRemaining === true,
+        shuffle: raw.shuffle === true,
+        repeatMode: pick(REPEAT_MODES, raw.repeatMode, d.repeatMode),
+        volume: clamp(num(raw.volume, d.volume), 0.0, 1.0),
+        balance: clamp(num(raw.balance, d.balance), -1.0, 1.0),
+        currentIndex: cur,
+        playlist: list
+    }
+}
