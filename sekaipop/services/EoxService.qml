@@ -600,8 +600,10 @@ Singleton {
         root._pendingDetachMain = null
         if (root.dockSide !== "free") {
             root.dockSide = "free"
-            if (d && d.addr)
+            if (d && d.addr) {
+                Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(d.addr, d.w, d.h, d.x, d.y)])
                 root._pinMainAt(d.addr, d.x, d.y)
+            }
             root.notifyWindowActivity()
             root.persist()
         }
@@ -646,10 +648,15 @@ Singleton {
     function _pinPlAt(addr, targetX, targetY, ws) {
         if (!addr)
             return
+        const f = Math.max(0.25, root.lastUiFactor || 1.0)
+        const rw = Math.round(root.playlistW * f)
+        const rh = Math.round(root.playlistH * f)
         const rx = Math.round(targetX)
         const ry = Math.round(targetY)
         root._pinPlJob = { addr: addr, x: rx, y: ry, ws: ws, tries: 2 }
-        root._moveWinExact({ addr: addr, ws: -1 }, rx, ry, ws)
+        if (ws > 0)
+            root._moveWinExact({ addr: addr, ws: -1 }, rx, ry, ws)
+        Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(addr, rw, rh, rx, ry)])
         pinPlTimer.restart()
     }
 
@@ -658,8 +665,11 @@ Singleton {
             return
         const f = Math.max(0.25, anchor.factor || root.lastUiFactor || 1.0)
         const newLay = root._currentLayout()
+        const targetW = Math.round(newLay.winW * f)
+        const targetH = Math.round(newLay.winH * f)
         const targetX = Math.round(anchor.anchorX - newLay.mainX * f)
         const targetY = Math.round(anchor.anchorY - newLay.mainY * f)
+        Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(anchor.addr, targetW, targetH, targetX, targetY)])
         root._pinMainAt(anchor.addr, targetX, targetY)
     }
 
@@ -793,13 +803,15 @@ Singleton {
     function resizeDockedPlaylist(newW, newH, factor) {
         const anchor = root._captureMainAnchor()
         root.setPlaylistSize(newW, newH, false)
-        if (!anchor || !anchor.addr || root.dockSide !== "left")
+        if (!anchor || !anchor.addr)
             return
         const f = Math.max(0.25, Number(factor) || anchor.factor || root.lastUiFactor || 1.0)
         const newLay = root._currentLayout()
+        const targetW = Math.round(newLay.winW * f)
+        const targetH = Math.round(newLay.winH * f)
         const targetX = Math.round(anchor.anchorX - newLay.mainX * f)
         const targetY = Math.round(anchor.anchorY - newLay.mainY * f)
-        root._moveWinExact({ addr: anchor.addr, ws: -1 }, targetX, targetY, -1)
+        Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(anchor.addr, targetW, targetH, targetX, targetY)])
     }
 
     // Immediate detach when user pulls a docked Playlist titlebar past 16px:
@@ -839,8 +851,8 @@ Singleton {
 
     // Merge a free Playlist into Main's bottom / right / left edge.
     // Rule: Main ALWAYS stays completely still at (main.x, main.y); only Playlist moves.
-    // Lets Qt commit the resized transparent buffer directly (no hl.dsp.window.resize pre-stretch
-    // so Hyprland never flashes an opaque square in the L-cutout), while pinning Main's exact anchor.
+    // Overlap handoff: keeps freePlaylistMapped visible for ~28ms while EoxWindow commits its
+    // resized transparent composite buffer, eliminating the 1-frame snap blink.
     function _mergeFreePlaylistIntoSide(side, main, pl) {
         revealFreePlTimer.stop()
         revealFreePlFallback.stop()
@@ -849,6 +861,8 @@ Singleton {
         root.setPlaylistSize(Math.round(pl.w / f), Math.round(pl.h / f), false)
         const mainDesignH = root.shadeMode ? 28 : 196
         const newLay = EM.compositeLayout(460, mainDesignH, root.playlistW, root.playlistH, side, true)
+        const targetW = Math.round(newLay.winW * f)
+        const targetH = Math.round(newLay.winH * f)
         const targetWinX = Math.round(main.x - newLay.mainX * f)
         const targetWinY = Math.round(main.y - newLay.mainY * f)
 
@@ -856,8 +870,10 @@ Singleton {
         root._pendingFreePos = null
         root.freePlaylistReady = true
         root.dockSide = side
-        if (main && main.addr)
+        if (main && main.addr) {
+            Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(main.addr, targetW, targetH, targetWinX, targetWinY)])
             root._pinMainAt(main.addr, targetWinX, targetWinY)
+        }
         hideFreePlTimer.restart()
         root.persist()
     }

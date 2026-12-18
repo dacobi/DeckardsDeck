@@ -24,17 +24,10 @@ FloatingWindow {
     minimumSize: Qt.size(Math.round(380 * plWin.factor), Math.round(210 * plWin.factor))
 
     onVisibleChanged: {
-        if (visible) {
-            const wantW = Math.round(EoxService.playlistW * plWin.factor)
-            const wantH = Math.round(EoxService.playlistH * plWin.factor)
-            if (Math.abs(plWin.width - wantW) > 1)
-                plWin.width = wantW
-            if (Math.abs(plWin.height - wantH) > 1)
-                plWin.height = wantH
-            if (EoxService.alwaysOnTop)
-                pinTimer.restart()
+        if (visible && EoxService.alwaysOnTop)
+            pinTimer.restart()
+        if (visible)
             EoxService.notifyWindowActivity()
-        }
     }
 
     onWidthChanged: {
