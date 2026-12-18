@@ -65,4 +65,14 @@ const placeholder = readRaw("modules/sekai/launcher/AppPlaceholder.qml")
 assert.ok(/CyberBox\s*\{/.test(placeholder), "AppPlaceholder uses CyberBox")
 assert.ok(!/rotation:/.test(placeholder), "AppPlaceholder has no rotated highlight")
 
+// 5. Side Dock rotated 90° HUD outline (Pill.hudNotchEdge)
+const pill = readRaw("modules/common/widgets/Pill.qml")
+assert.ok(/property string hudNotchEdge:\s*"bottom"/.test(pill), "Pill defaults hudNotchEdge to bottom")
+assert.ok(/readonly property bool hudVertical:\s*root\.hudNotchEdge === "left" \|\| root\.hudNotchEdge === "right"/.test(pill),
+          "Pill derives hudVertical from hudNotchEdge")
+assert.ok(/root\.hudVertical[\s\S]{0,80}root\.height >= 160 && root\.width >= 54/.test(pill),
+          "Pill treats tall side HUD docks as isHudCard")
+assert.ok(/hudNotchEdge:\s*dockWindow\.vertical \? dockWindow\.position : "bottom"/.test(dock),
+          "Dock passes vertical position to Pill.hudNotchEdge")
+
 console.log("dock_launcher_cyber_test: ok")

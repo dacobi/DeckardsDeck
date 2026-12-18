@@ -1853,12 +1853,17 @@ PanelWindow {
                 ringColorTop: mt.edgy ? mt.hudBorder : mt.surfaceRing
                 ringColorBottom: mt.edgy ? mt.accentCyan : mt.surfaceRing
                 fillColor: mt.edgy ? mt.hudSurface : mt.surface
+                // Rotate the stepped HUD outline 90° onto the monitor-facing edge for side docks.
+                hudNotchEdge: dockWindow.vertical ? dockWindow.position : "bottom"
 
                 // The row: every item placed by `rowPos` along it (this file does
                 // the layout, see the header).
                 Item {
                     id: dockRow
                     anchors.centerIn: parent
+                    anchors.horizontalCenterOffset: (dockWindow.vertical && mt.edgy
+                        && dockWindow.look !== "capsule" && dockWindow.look !== "transparent")
+                        ? (dockWindow.position === "right" ? -2 : 2) : 0
                     width: dockWindow.vertical ? dockWindow.iconSize : dockWindow.rowLen
                     height: dockWindow.vertical ? dockWindow.rowLen : dockWindow.iconSize + mt.shadowOffset
 
