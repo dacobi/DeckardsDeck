@@ -16,6 +16,7 @@ Item {
 
     property bool docked: false
     property int selectedIndex: -1
+    readonly property bool resizingDocked: face.docked && resizeArea.pressed
 
     signal dragRequested()
     signal resizeRequested()

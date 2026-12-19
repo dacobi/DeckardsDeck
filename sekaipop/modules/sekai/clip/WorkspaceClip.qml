@@ -217,7 +217,7 @@ PanelWindow {
     function toplevelClass(t) {
         const title = String(t?.title || "")
         if (title === "Echoes Of XMMS" || title === "EOX Playlist")
-            return "eox"
+            return EoxService.isLiveWindow(t) ? "eox" : ""
         return t.wayland?.appId
             || t.lastIpcObject?.class
             || t.lastIpcObject?.initialClass
@@ -247,6 +247,8 @@ PanelWindow {
 
     readonly property var workspaceRunning: {
         const _origins = DockService.origins
+        const _eoxShown = EoxService.shown
+        const _eoxLive = EoxService.liveClientAddrs
         const _split = ClipService.splitCombined
         const _mode = WorkspaceSyncService.mode
         const _ws = clipWin.myPhysicalWs

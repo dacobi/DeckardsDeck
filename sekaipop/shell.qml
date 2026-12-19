@@ -749,15 +749,17 @@ ShellRoot {
     }
 
     // Echoes Of XMMS (EOX): built-in cyberpunk XMMS-inspired audio player
-    // Double-buffered EoxWindow slots (0 / 1) instantiate fresh at exact final size
-    // on every snap/detach so Hyprland never grows an already-mapped window.
+    // Double-buffered EoxWindow slots (0 / 1) stay mounted while EOX is open and toggle
+    // `visible` (same lifecycle as EoxPlaylistWindow) so swaps never tear down LazyLoader
+    // mid-event (preventing Hyprland.toplevels zombie leaks) while still opening fresh
+    // at exact locked (winW × winH) on every snap/detach.
     LazyLoader {
-        active: EoxService.loaded && EoxService.shown && EoxService.slot0.mapped
+        active: EoxService.loaded && EoxService.shown
         EoxWindow { slot: 0 }
     }
 
     LazyLoader {
-        active: EoxService.loaded && EoxService.shown && EoxService.slot1.mapped
+        active: EoxService.loaded && EoxService.shown
         EoxWindow { slot: 1 }
     }
 

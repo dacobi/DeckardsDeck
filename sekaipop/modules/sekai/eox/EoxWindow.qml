@@ -18,13 +18,14 @@ FloatingWindow {
     id: eoxWin
 
     property int slot: 0
+    property bool resizingDocked: false
 
     readonly property var slotCfg: eoxWin.slot === 0 ? EoxService.slot0 : EoxService.slot1
     readonly property real uiScale: ShellScale.forScreen(eoxWin.screen)
     readonly property real zoom: eoxWin.slotCfg.doubleSize ? 1.35 : 1.0
     readonly property real factor: eoxWin.uiScale * eoxWin.zoom
 
-    readonly property real mainDesignH: eoxWin.slotCfg.shadeMode ? 28 : 196
+    readonly property real mainDesignH: eoxWin.slotCfg.shadeMode ? 36 : 196
     readonly property var layout: EM.compositeLayout(
         460,
         eoxWin.mainDesignH,
@@ -43,8 +44,10 @@ FloatingWindow {
 
     implicitWidth: eoxWin.winW
     implicitHeight: eoxWin.winH
-    minimumSize: Qt.size(1, 1)
-    maximumSize: Qt.size(4096, 4096)
+    // Lock exact size so Hyprland's resize_on_border can never silently stretch Main's transparent
+    // box past EoxFace; temporarily unlock only while dragging the docked Playlist corner grip.
+    minimumSize: eoxWin.resizingDocked ? Qt.size(1, 1) : Qt.size(eoxWin.winW, eoxWin.winH)
+    maximumSize: eoxWin.resizingDocked ? Qt.size(4096, 4096) : Qt.size(eoxWin.winW, eoxWin.winH)
 
     onFactorChanged: {
         if (eoxWin.slot === EoxService.activeWindowSlot)
@@ -214,6 +217,8 @@ FloatingWindow {
                 onTearGhostDrop: (dx, dy) => {
                     EoxService.finishTearGhost(dx * eoxWin.factor, dy * eoxWin.factor)
                 }
+
+                onResizingDockedChanged: eoxWin.resizingDocked = dockedPl.resizingDocked
 
                 onDockedResizeApplied: (newW, newH) => {
                     EoxService.resizeDockedPlaylist(newW, newH, eoxWin.factor)

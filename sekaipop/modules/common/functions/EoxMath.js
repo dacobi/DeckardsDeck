@@ -407,8 +407,8 @@ function dockedPlaylistPos(main, pl, side) {
 function detectPlaylistSnap(main, pl, snapDist, alignDist) {
     if (!main || !pl)
         return null
-    var sd = Math.max(4, num(snapDist, 14))
-    var ad = Math.max(sd, num(alignDist, 20))
+    var sd = Math.max(4, num(snapDist, 20))
+    var ad = Math.max(sd, num(alignDist, 24))
     var mx = num(main.x, 0)
     var my = num(main.y, 0)
     var mw = Math.max(1, num(main.w, 0))
@@ -453,19 +453,19 @@ function detectPlaylistSnap(main, pl, snapDist, alignDist) {
 }
 
 // Clean fixed offset beside Main when tearing off a docked Playlist past the 16px threshold.
-// Guarantees separation well outside the 14px magnetic snap radius so it never immediately re-snaps.
+// Guarantees separation well outside the 20px magnetic snap radius so it never immediately re-snaps.
 function detachedPlaylistPos(plX, plY, prevSide, pullDx, pullDy, gap) {
-    var g = Math.max(22, num(gap, 28))
+    var g = Math.max(26, num(gap, 34))
     var dx = num(pullDx, 0)
     var dy = num(pullDy, 0)
     var mag = Math.sqrt(dx * dx + dy * dy)
     var ox = mag > 0.5 ? (dx / mag) * g : 0
     var oy = mag > 0.5 ? (dy / mag) * g : 0
-    if (prevSide === "bottom" && oy < 24)
-        oy = 24
-    else if (prevSide === "right" && ox < 24)
-        ox = 24
-    else if (prevSide === "left" && ox > -24)
-        ox = -24
+    if (prevSide === "bottom" && oy < 30)
+        oy = 30
+    else if (prevSide === "right" && ox < 30)
+        ox = 30
+    else if (prevSide === "left" && ox > -30)
+        ox = -30
     return { x: Math.round(num(plX, 0) + ox), y: Math.round(num(plY, 0) + oy) }
 }

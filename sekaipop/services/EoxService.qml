@@ -531,7 +531,117 @@ Singleton {
     property var _pinPlJob: null
     property var _pendingBatchAction: null
 
-    // Double-buffered EoxWindow slots (0 / 1) so size transitions spawn the spare slot
+    // Live Hyprland client snapshot directly from `hyprctl clients -j` so snapping,
+    // anchor capture, and Clip/Dock filtering are 100% immune to Hyprland.toplevels zombies.
+    property var liveMainClient: null
+    property var livePlClient: null
+    property var liveClientAddrs: ({})
+    property bool liveClientsSynced: false
+    property bool _clientsPollQueued: false
+
+    function isLiveWindow(t) {
+        if (!t || !root.shown)
+            return false
+        const addr = DockService.hexAddr(t.address)
+        if (addr === "")
+            return false
+        if (root.liveClientsSynced)
+            return root.liveClientAddrs[addr] === true
+        return t.lastIpcObject?.mapped !== false
+    }
+
+    function refreshLiveClients() {
+        if (clientsPollProc.running) {
+            root._clientsPollQueued = true
+            return
+        }
+        clientsPollProc.running = true
+    }
+
+    Process {
+        id: clientsPollProc
+        command: ["hyprctl", "clients", "-j"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let list = []
+                try {
+                    const parsed = JSON.parse(String(text || "[]"))
+                    if (Array.isArray(parsed))
+                        list = parsed
+                } catch (e) {}
+
+                const addrs = {}
+                let foundMain = null
+                let foundPl = null
+                const skipOld = root._swapJob ? root._swapJob.oldAddr : ""
+
+                for (let i = 0; i < list.length; i++) {
+                    const c = list[i]
+                    if (!c)
+                        continue
+                    const title = String(c.title || "")
+                    if (title !== "Echoes Of XMMS" && title !== "EOX Playlist")
+                        continue
+                    const addr = DockService.hexAddr(c.address)
+                    if (addr === "")
+                        continue
+                    const mapped = c.mapped !== false
+                    const hidden = c.hidden === true
+                    if (mapped)
+                        addrs[addr] = true
+                    if (!mapped || hidden)
+                        continue
+                    if (!c.at || !c.size || c.at.length < 2 || c.size.length < 2)
+                        continue
+                    const w = Math.round(Number(c.size[0]) || 0)
+                    const h = Math.round(Number(c.size[1]) || 0)
+                    if (w < 10 || h < 10)
+                        continue
+                    const rec = {
+                        x: Math.round(Number(c.at[0]) || 0),
+                        y: Math.round(Number(c.at[1]) || 0),
+                        w: w,
+                        h: h,
+                        ws: c.workspace ? Number(c.workspace.id || -1) : -1,
+                        addr: addr
+                    }
+                    if (title === "Echoes Of XMMS") {
+                        if (!foundMain || (skipOld !== "" && foundMain.addr === skipOld && addr !== skipOld))
+                            foundMain = rec
+                    } else if (title === "EOX Playlist") {
+                        if (!foundPl)
+                            foundPl = rec
+                    }
+                }
+
+                root.liveClientAddrs = addrs
+                root.liveMainClient = foundMain
+                root.livePlClient = foundPl
+                root.liveClientsSynced = true
+
+                if (root.loaded && root.shown && root.playlistOpen && root.dockSide === "free")
+                    root._checkFreeWindowSnap()
+            }
+        }
+        onExited: {
+            if (root._clientsPollQueued) {
+                root._clientsPollQueued = false
+                clientsPollProc.running = true
+            }
+        }
+    }
+
+    Timer {
+        id: refreshToplevelsTimer
+        interval: 120
+        repeat: false
+        onTriggered: {
+            Hyprland.refreshToplevels()
+            root.refreshLiveClients()
+        }
+    }
+
+    // Double-buffered EoxWindow slots (0 / 1) so size transitions map the spare slot
     // already at its exact final (winW × winH) from Frame 0 (zero colored-square flash!).
     property int activeWindowSlot: 0
     property bool swappingWindow: false
@@ -679,7 +789,8 @@ Singleton {
         root.swappingWindow = false
         if (root.dockSide === "free" && root.playlistOpen)
             root.notifyWindowActivity()
-        Hyprland.refreshToplevels()
+        root.refreshLiveClients()
+        refreshToplevelsTimer.restart()
     }
 
     Timer {
@@ -737,9 +848,9 @@ Singleton {
             x: a.anchorX,
             y: a.anchorY,
             w: Math.round(460 * f),
-            h: Math.round((root.shadeMode ? 28 : 196) * f)
+            h: Math.round((root.shadeMode ? 36 : 196) * f)
         }
-        const snap = EM.detectPlaylistSnap(mainRect, { x: rawX, y: rawY, w: plW, h: plH }, 14, 20)
+        const snap = EM.detectPlaylistSnap(mainRect, { x: rawX, y: rawY, w: plW, h: plH }, 20, 24)
         if (snap) {
             root.tearGhostX = snap.x
             root.tearGhostY = snap.y
@@ -796,13 +907,27 @@ Singleton {
     }
 
     function prepareWindowAnchor() {
-        Hyprland.refreshToplevels()
+        root.refreshLiveClients()
     }
 
     function _currentLayout() {
         const mainDesignW = 460
-        const mainDesignH = root.shadeMode ? 28 : 196
+        const mainDesignH = root.shadeMode ? 36 : 196
         return EM.compositeLayout(mainDesignW, mainDesignH, root.playlistW, root.playlistH, root.dockSide, root.playlistOpen)
+    }
+
+    function _visualMainRect(mainWin) {
+        if (!mainWin)
+            return null
+        const f = Math.max(0.25, root.lastUiFactor || 1.0)
+        return {
+            x: mainWin.x,
+            y: mainWin.y,
+            w: Math.round(460 * f),
+            h: Math.round((root.shadeMode ? 36 : 196) * f),
+            ws: mainWin.ws,
+            addr: mainWin.addr
+        }
     }
 
     function _captureMainAnchor() {
@@ -990,10 +1115,25 @@ Singleton {
         }
     }
 
-    // Instant placement of double-buffered spare EoxWindow slot and newly detached EOX Playlist
+    // Instant placement of double-buffered spare EoxWindow slot and newly detached EOX Playlist,
+    // plus immediate liveClientAddrs tracking on openwindow/closewindow for Clip & Dock.
     Connections {
         target: Hyprland
         function onRawEvent(event) {
+            if (event.name === "closewindow") {
+                const closedAddr = DockService.hexAddr(String(event.data ?? "").trim())
+                if (closedAddr !== "" && root.liveClientAddrs[closedAddr]) {
+                    const next = Object.assign({}, root.liveClientAddrs)
+                    delete next[closedAddr]
+                    root.liveClientAddrs = next
+                    if (root.liveMainClient && root.liveMainClient.addr === closedAddr)
+                        root.liveMainClient = null
+                    if (root.livePlClient && root.livePlClient.addr === closedAddr)
+                        root.livePlClient = null
+                    refreshToplevelsTimer.restart()
+                }
+                return
+            }
             if (event.name !== "openwindow")
                 return
             const raw = String(event.data ?? "")
@@ -1006,6 +1146,13 @@ Singleton {
             if (addr === "")
                 return
             const title = raw.slice(c3 + 1)
+
+            if (title === "Echoes Of XMMS" || title === "EOX Playlist") {
+                const next = Object.assign({}, root.liveClientAddrs)
+                next[addr] = true
+                root.liveClientAddrs = next
+                root.refreshLiveClients()
+            }
 
             if (title === "Echoes Of XMMS" && root._swapJob && addr !== root._swapJob.oldAddr && !root._swapJob.mainPlaced) {
                 root._swapJob.newMainAddr = addr
@@ -1053,16 +1200,24 @@ Singleton {
         id: postDragRefreshTimer
         interval: 350
         repeat: false
-        onTriggered: Hyprland.refreshToplevels()
+        onTriggered: root.refreshLiveClients()
     }
 
     function _findEoxWindow(winTitle) {
+        if (root.liveClientsSynced) {
+            if (winTitle === "Echoes Of XMMS")
+                return root.liveMainClient
+            if (winTitle === "EOX Playlist")
+                return root.livePlClient
+        }
         const tls = Hyprland.toplevels?.values ?? []
         for (let i = 0; i < tls.length; i++) {
             const t = tls[i]
             if (!t || String(t.title || "") !== winTitle)
                 continue
             const o = t.lastIpcObject || {}
+            if (o.mapped === false || o.hidden === true)
+                continue
             if (!o.at || !o.size || o.at.length < 2 || o.size.length < 2)
                 continue
             const w = Math.round(Number(o.size[0]) || 0)
@@ -1130,10 +1285,10 @@ Singleton {
         }
 
         const f = Math.max(0.25, anchor.factor || Number(factor) || root.lastUiFactor || 1.0)
-        const mainDesignH = root.shadeMode ? 28 : 196
+        const mainDesignH = root.shadeMode ? 36 : 196
         const targetW = Math.round(460 * f)
         const targetH = Math.round(mainDesignH * f)
-        const dropPos = EM.detachedPlaylistPos(anchor.plX, anchor.plY, anchor.prevSide, dxPx, dyPx, 28)
+        const dropPos = EM.detachedPlaylistPos(anchor.plX, anchor.plY, anchor.prevSide, dxPx, dyPx, 34)
 
         root._pendingFreePos = { x: dropPos.x, y: dropPos.y, ws: anchor.ws }
         root._pendingDetachMain = { addr: anchor.addr, w: targetW, h: targetH, x: anchor.anchorX, y: anchor.anchorY }
@@ -1189,10 +1344,11 @@ Singleton {
         const now = Date.now()
         snapPollTimer.interval = (now < root._fastPollUntil || root._plMoving || root._mainMoving) ? 75 : 220
 
-        const main = root._findEoxWindow("Echoes Of XMMS")
+        const rawMain = root._findEoxWindow("Echoes Of XMMS")
         const pl = root._findEoxWindow("EOX Playlist")
-        if (!main || !pl)
+        if (!rawMain || !pl)
             return
+        const main = root._visualMainRect(rawMain)
 
         // Fallback placement if openwindow event fired before _pendingFreePos was handled
         if (!root._plInitialized) {
@@ -1235,7 +1391,7 @@ Singleton {
             if (root._plStillTicks >= 2) {
                 root._plMoving = false
                 root._plStillTicks = 0
-                const snap = (pl.ws === main.ws) ? EM.detectPlaylistSnap(main, pl, 14, 20) : null
+                const snap = (pl.ws === main.ws) ? EM.detectPlaylistSnap(main, pl, 20, 24) : null
                 if (snap) {
                     root._mergeFreePlaylistIntoSide(snap.side, main, pl)
                     return
@@ -1260,7 +1416,7 @@ Singleton {
             if (root._mainStillTicks >= 2) {
                 root._mainMoving = false
                 root._mainStillTicks = 0
-                const snap = (pl.ws === main.ws) ? EM.detectPlaylistSnap(main, pl, 14, 20) : null
+                const snap = (pl.ws === main.ws) ? EM.detectPlaylistSnap(main, pl, 20, 24) : null
                 if (snap) {
                     root._mergeFreePlaylistIntoSide(snap.side, main, pl)
                     return
@@ -1280,10 +1436,7 @@ Singleton {
         interval: 90
         repeat: true
         running: root.loaded && root.shown && root.playlistOpen && root.dockSide === "free"
-        onTriggered: {
-            Hyprland.refreshToplevels()
-            root._checkFreeWindowSnap()
-        }
+        onTriggered: root.refreshLiveClients()
     }
 
     function toggleAlwaysOnTop() {
@@ -1526,6 +1679,7 @@ Singleton {
             root._swapJob = null
             root.tearGhostActive = false
             root._syncActiveSlotDirect()
+            refreshToplevelsTimer.restart()
             if (root.playlistOpen && root.dockSide === "free") {
                 root.freePlaylistReady = true
                 root.freePlaylistMapped = true
@@ -1544,8 +1698,13 @@ Singleton {
             root.tearGhostActive = false
             root.freePlaylistMapped = false
             root.freePlaylistReady = true
+            root.liveMainClient = null
+            root.livePlClient = null
+            root.liveClientAddrs = ({})
+            root.liveClientsSynced = true
             root._syncActiveSlotDirect()
             root._resetSnapTracking()
+            refreshToplevelsTimer.restart()
             if (root.playbackState === "stopped" && engineProc.running)
                 engineProc.write(JSON.stringify({ cmd: "quit" }) + "\n")
         }
@@ -1626,8 +1785,15 @@ Singleton {
         root.tearGhostActive = false
         root._syncActiveSlotDirect()
         root.loaded = true
-        if (root.shown)
+        if (root.shown) {
             root.ensureEngine()
+            refreshToplevelsTimer.restart()
+        } else {
+            root.liveMainClient = null
+            root.livePlClient = null
+            root.liveClientAddrs = ({})
+            root.liveClientsSynced = true
+        }
     }
 
     Process {

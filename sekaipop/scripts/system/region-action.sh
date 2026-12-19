@@ -214,7 +214,7 @@ case "$mode" in
         ovr="$cfgdir/sekaipop_overrides.lua"
         linked=no
         [ -f "$cfgdir/hyprland.lua" ] && grep -q 'sekaipop_overrides' "$cfgdir/hyprland.lua" && linked=yes
-        for spec in "region-no-anim:sekaipop-region" "region-preview-no-anim:sekaipop-region-preview" "wallpaper-fire-no-anim:sekaipop-wallpaper-fire"; do
+        for spec in "region-no-anim:sekaipop-region" "region-preview-no-anim:sekaipop-region-preview" "wallpaper-fire-no-anim:sekaipop-wallpaper-fire" "eox-tear-no-anim:sekaipop-eox-tear"; do
             key="${spec%%:*}"
             ns="${spec#*:}"
             lua="hl.layer_rule({ name = \"sekaipop-$key\", match = { namespace = \"^$ns\$\" }, no_anim = true })"
