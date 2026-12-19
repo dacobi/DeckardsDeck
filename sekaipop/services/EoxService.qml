@@ -10,11 +10,13 @@ import "../modules/common/functions/EoxMath.js" as EM
 //
 // Owns the native FFmpeg + PipeWire audio engine (`eox-engine`), playlist &
 // playback state, persistence (~/.local/state/sekaipop/eox.json), file/folder
-// & M3U pickers, and IPC (`qs -c sekaipop ipc call eox open|toggle|playPause|...`).
-// Implements the shell widget service contract (`loaded`, `shown`, `setShown`,
-// `snapshot`, `restore`, `persist`) for Edit Desktop & PresetWidgets.
+// & M3U pickers, XDG desktop/MIME registration (`scripts/audio/eox-mime.sh`),
+// and IPC (`qs -c sekaipop ipc call eox open|openUrls|toggle|playPause|...`).
 Singleton {
     id: root
+
+    readonly property bool enabled: SettingsService.flag("eox.enabled")
+    readonly property string openMode: String(SettingsService.get("eox.openMode") || "append_play")
 
     property bool loaded: false
     property bool shown: true
@@ -62,7 +64,131 @@ Singleton {
     readonly property string stateScript: Directories.script("state/eox-state.sh")
     readonly property string buildScript: Directories.script("audio/build-eox-engine.sh")
     readonly property string pickScript: Directories.script("audio/eox-pick.sh")
+    readonly property string mimeScript: Directories.script("audio/eox-mime.sh")
     readonly property bool usingLua: Hyprland.usingLua !== false
+
+    // XDG desktop entry & audio/playlist MIME registration state (Edit Desktop -> EOX)
+    property bool mimeDesktopInstalled: false
+    property bool mimeRegistered: false
+    property bool mimePartial: false
+    property bool mimeHasBackup: false
+    property int mimeCount: 0
+    property int mimeTotal: 32
+    property bool mimeBusy: false
+    property var _mimeQueue: []
+    property bool _mimeStartupSynced: false
+
+    function _applyMimeStatus(rawText) {
+        const s = String(rawText || "").trim()
+        if (s === "")
+            return
+        try {
+            const st = JSON.parse(s)
+            if (st && typeof st === "object") {
+                root.mimeDesktopInstalled = st.desktopInstalled === true
+                root.mimeRegistered = st.registered === true
+                root.mimePartial = st.partial === true
+                root.mimeHasBackup = st.hasBackup === true
+                if (typeof st.registeredCount === "number")
+                    root.mimeCount = Math.max(0, Math.round(st.registeredCount))
+                if (typeof st.totalCount === "number" && st.totalCount > 0)
+                    root.mimeTotal = Math.round(st.totalCount)
+            }
+        } catch (e) {}
+    }
+
+    function _runMimeCmd(cmd) {
+        const c = String(cmd || "").trim()
+        if (c === "")
+            return
+        if (mimeProc.running) {
+            root._mimeQueue = root._mimeQueue.concat([c])
+            return
+        }
+        root.mimeBusy = true
+        mimeProc.command = ["bash", root.mimeScript, c]
+        mimeProc.running = true
+    }
+
+    function refreshMimeStatus() {
+        root._runMimeCmd("status")
+    }
+
+    function registerMimeTypes() {
+        if (!root.enabled)
+            return
+        root._runMimeCmd("register")
+    }
+
+    function restoreMimeTypes() {
+        root._runMimeCmd("restore")
+    }
+
+    function setOpenMode(mode) {
+        const next = (mode === "replace_play" || mode === "enqueue") ? mode : "append_play"
+        SettingsService.set("eox.openMode", next)
+    }
+
+    function setEnabled(value) {
+        const next = value === true
+        SettingsService.set("eox.enabled", next)
+        if (!next) {
+            root.close()
+            if (root.mimeRegistered || root.mimePartial || root.mimeHasBackup)
+                root._runMimeCmd("restore")
+            root._runMimeCmd("remove-desktop")
+        } else {
+            root._runMimeCmd("install-desktop")
+        }
+    }
+
+    function _syncMimeOnStartup() {
+        if (!SettingsService.loaded || root._mimeStartupSynced)
+            return
+        root._mimeStartupSynced = true
+        if (root.enabled) {
+            root._runMimeCmd("install-desktop")
+        } else {
+            if (root.shown)
+                root.close()
+            root._runMimeCmd("status")
+        }
+    }
+
+    Component.onCompleted: root._syncMimeOnStartup()
+
+    Connections {
+        target: SettingsService
+        function onLoadedChanged() {
+            root._syncMimeOnStartup()
+        }
+    }
+
+    onEnabledChanged: {
+        if (!SettingsService.loaded || !root._mimeStartupSynced)
+            return
+        if (!root.enabled) {
+            if (root.shown)
+                root.close()
+        }
+    }
+
+    Process {
+        id: mimeProc
+        stdout: StdioCollector {
+            onStreamFinished: root._applyMimeStatus(text)
+        }
+        onExited: {
+            if (root._mimeQueue.length > 0) {
+                const next = root._mimeQueue[0]
+                root._mimeQueue = root._mimeQueue.slice(1)
+                mimeProc.command = ["bash", root.mimeScript, next]
+                mimeProc.running = true
+            } else {
+                root.mimeBusy = false
+            }
+        }
+    }
 
     readonly property string marqueeTitle: EM.displayTitle(root.currentTrack, root.currentIndex)
     readonly property string formattedClock: EM.formatTime(root.position, root.timeRemaining, root.duration)
@@ -75,6 +201,8 @@ Singleton {
 
     // ===== Engine lifecycle & JSON stdin/stdout bridge =====
     function ensureEngine() {
+        if (SettingsService.loaded && !root.enabled)
+            return
         if (engineProc.running)
             return
         if (root.engineBin !== "") {
@@ -1578,7 +1706,7 @@ Singleton {
     }
 
     // ===== Playlist manipulation =====
-    function addTracks(rawTracks, autoplayIfEmpty) {
+    function addTracks(rawTracks, autoplayIfEmpty, forcePlayFirst) {
         if (!Array.isArray(rawTracks) || rawTracks.length === 0)
             return
         const wasEmpty = root.playlist.length === 0
@@ -1603,13 +1731,13 @@ Singleton {
             root.ensureEngine()
             root.pumpProbeQueue()
         }
-        if (autoplayIfEmpty && (wasEmpty || root.playbackState === "stopped"))
+        if (forcePlayFirst === true || (autoplayIfEmpty && (wasEmpty || root.playbackState === "stopped")))
             root.playIndex(startIdx)
         root.pushMprisState()
         root.persist()
     }
 
-    function addPaths(paths, autoplayIfEmpty) {
+    function addPaths(paths, autoplayIfEmpty, forcePlayFirst) {
         if (!Array.isArray(paths) || paths.length === 0)
             return
         const audio = []
@@ -1627,9 +1755,47 @@ Singleton {
                 audio.push(p)
         }
         if (audio.length > 0)
-            root.addTracks(audio, autoplayIfEmpty)
+            root.addTracks(audio, autoplayIfEmpty, forcePlayFirst)
         for (let m = 0; m < m3us.length; m++)
-            root.loadM3uFile(m3us[m], autoplayIfEmpty && audio.length === 0 && m === 0)
+            root.loadM3uFile(m3us[m], autoplayIfEmpty && audio.length === 0 && m === 0, forcePlayFirst === true && audio.length === 0 && m === 0)
+    }
+
+    // Open one or more files/URIs launched from a file manager or xdg-open using `eox.openMode`.
+    function openExternalPaths(rawPaths) {
+        if (!root.enabled)
+            return
+        root.open()
+        if (!Array.isArray(rawPaths) || rawPaths.length === 0)
+            return
+        const cleaned = []
+        let hasUnknown = false
+        for (let i = 0; i < rawPaths.length; i++) {
+            let p = String(rawPaths[i] || "").trim()
+            if (p === "")
+                continue
+            if (p.indexOf("file://") === 0) {
+                try { p = decodeURIComponent(p.slice(7)) } catch (e) { p = p.slice(7) }
+            }
+            cleaned.push(p)
+            if (!EM.isAudioFile(p) && !EM.isPlaylistFile(p))
+                hasUnknown = true
+        }
+        if (cleaned.length === 0)
+            return
+
+        const mode = root.openMode
+        if (mode === "replace_play")
+            root.clearPlaylist()
+        const forcePlay = (mode === "append_play" || mode === "replace_play")
+        if (hasUnknown && !pickerProc.running) {
+            root._pickAutoplay = true
+            root._pickForcePlay = forcePlay
+            root._pickMode = "scan"
+            pickerProc.command = ["bash", root.pickScript, "scan"].concat(cleaned)
+            pickerProc.running = true
+            return
+        }
+        root.addPaths(cleaned, true, forcePlay)
     }
 
     function removeTrackAt(index) {
@@ -1684,12 +1850,14 @@ Singleton {
 
     // ===== File / folder / M3U dialogs =====
     property bool _pickAutoplay: false
+    property bool _pickForcePlay: false
     property string _pickMode: ""
 
     function pickFiles(autoplay) {
         if (pickerProc.running)
             return
         root._pickAutoplay = autoplay === true
+        root._pickForcePlay = false
         root._pickMode = "files"
         pickerProc.command = ["bash", root.pickScript, "files"]
         pickerProc.running = true
@@ -1699,6 +1867,7 @@ Singleton {
         if (pickerProc.running)
             return
         root._pickAutoplay = autoplay === true
+        root._pickForcePlay = false
         root._pickMode = "dir"
         pickerProc.command = ["bash", root.pickScript, "dir"]
         pickerProc.running = true
@@ -1708,15 +1877,17 @@ Singleton {
         if (pickerProc.running)
             return
         root._pickAutoplay = false
+        root._pickForcePlay = false
         root._pickMode = "load-m3u"
         pickerProc.command = ["bash", root.pickScript, "load-m3u"]
         pickerProc.running = true
     }
 
-    function loadM3uFile(path, autoplay) {
+    function loadM3uFile(path, autoplay, forcePlayFirst) {
         if (pickerProc.running)
             return
         root._pickAutoplay = autoplay === true
+        root._pickForcePlay = forcePlayFirst === true
         root._pickMode = "load-m3u"
         pickerProc.command = ["bash", root.pickScript, "read-m3u", String(path || "")]
         pickerProc.running = true
@@ -1745,6 +1916,7 @@ Singleton {
         if (paths.length === 0 || pickerProc.running)
             return
         root._pickAutoplay = root.playlist.length === 0
+        root._pickForcePlay = false
         root._pickMode = "scan"
         pickerProc.command = ["bash", root.pickScript, "scan"].concat(paths)
         pickerProc.running = true
@@ -1755,6 +1927,8 @@ Singleton {
         stdout: StdioCollector {
             onStreamFinished: {
                 const raw = String(text || "")
+                const forcePlay = root._pickForcePlay
+                root._pickForcePlay = false
                 if (raw.trim() === "")
                     return
                 if (root._pickMode === "load-m3u") {
@@ -1765,18 +1939,18 @@ Singleton {
                     const body = raw.slice(nl + 1)
                     const tracks = EM.parseM3u(body, EM.dirName(filePath))
                     if (tracks.length > 0)
-                        root.addTracks(tracks, root._pickAutoplay)
+                        root.addTracks(tracks, root._pickAutoplay, forcePlay)
                 } else if (root._pickMode === "files" || root._pickMode === "dir" || root._pickMode === "scan") {
                     const lines = raw.split(/\r?\n/).map(s => s.trim()).filter(s => s !== "")
-                    root.addPaths(lines, root._pickAutoplay)
+                    root.addPaths(lines, root._pickAutoplay, forcePlay)
                 }
             }
         }
     }
 
-    // ===== Visibility & Widget Service Contract (EditMode + PresetWidgets) =====
+    // ===== Visibility =====
     function setShown(value) {
-        const next = value === true
+        const next = value === true && (!SettingsService.loaded || root.enabled)
         if (root.shown === next)
             return
         root.shown = next
@@ -1975,19 +2149,52 @@ Singleton {
     IpcHandler {
         target: "eox"
 
-        function open(): void { root.open() }
+        function open(): void {
+            if (root.enabled)
+                root.open()
+        }
         function close(): void { root.close() }
-        function toggle(): void { root.toggle() }
-        function play(): void { root.open(); root.play() }
+        function toggle(): void {
+            if (root.enabled)
+                root.toggle()
+            else
+                root.close()
+        }
+        function play(): void {
+            if (!root.enabled)
+                return
+            root.open()
+            root.play()
+        }
         function pause(): void { root.pause() }
-        function playPause(): void { root.playPause() }
+        function playPause(): void {
+            if (root.enabled)
+                root.playPause()
+        }
         function stop(): void { root.stop() }
         function next(): void { root.next() }
         function prev(): void { root.prev() }
         function enqueue(path: string): void {
+            if (!root.enabled)
+                return
             root.open()
             if (path && path.trim() !== "")
                 root.addPaths([path.trim()], root.playlist.length === 0)
+        }
+        function openUrls(jsonPaths: string): void {
+            if (!root.enabled)
+                return
+            let list = []
+            try {
+                const parsed = JSON.parse(String(jsonPaths || "[]"))
+                if (Array.isArray(parsed))
+                    list = parsed
+            } catch (e) {
+                const s = String(jsonPaths || "").trim()
+                if (s !== "")
+                    list = [s]
+            }
+            root.openExternalPaths(list)
         }
     }
 }

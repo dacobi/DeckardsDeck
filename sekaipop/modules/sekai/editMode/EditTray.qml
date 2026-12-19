@@ -71,11 +71,11 @@ PanelWindow {
         onTriggered: win.focusSeed = false
     }
 
-    // Which tab the shelf shows: "widgets", "bar", "dock", "clip", "views", "theme" or "presets".
+    // Which tab the shelf shows: "widgets", "bar", "dock", "clip", "eox", "views", "theme" or "presets".
     property string tab: "widgets"
 
-    // The tabs made of little pick keys (DOCK, CLIP, VIEWS): a click changes it, and it applies at once.
-    readonly property bool pickTab: win.tab === "dock" || win.tab === "clip" || win.tab === "views"
+    // The tabs made of little pick keys (DOCK, CLIP, EOX, VIEWS): a click changes it, and it applies at once.
+    readonly property bool pickTab: win.tab === "dock" || win.tab === "clip" || win.tab === "eox" || win.tab === "views"
     // Two-tier stacked layout on narrow / portrait screens (< 1680 design px wide).
     readonly property bool stacked: EditMode.stackedTray
 
@@ -415,6 +415,8 @@ PanelWindow {
                             ? "Its look, where it sits, when it hides."
                             : win.tab === "clip"
                             ? "Per-monitor workspace Clip, corner & shrink."
+                            : win.tab === "eox"
+                            ? "Echoes Of XMMS player, MIME & file open."
                             : win.tab === "views"
                             ? "Widget style, the overview, and the bar's workspaces."
                             : (EditMode.editTarget !== ""
@@ -637,7 +639,7 @@ PanelWindow {
 
             // ===== the tabs =====
             // Wide: 4 x 2 grid beside the info column.
-            // Stacked (portrait/narrow): 7 x 1 single row centered in the top tier.
+            // Stacked (portrait/narrow): 8 x 1 single row centered in the top tier.
             Grid {
                 id: tabs
                 x: win.stacked
@@ -645,7 +647,7 @@ PanelWindow {
                                Math.round((info.x + info.width + actions.x - width) / 2))
                     : (dividerLeft.x + dividerLeft.width + 14)
                 y: win.stacked ? 10 : Math.round((parent.height - height) / 2)
-                columns: win.stacked ? 7 : 4
+                columns: win.stacked ? 8 : 4
                 spacing: 6
 
                 TabKey {
@@ -682,6 +684,16 @@ PanelWindow {
                     onActivated: {
                         EditMode.select("")
                         win.tab = "clip"
+                    }
+                }
+
+                TabKey {
+                    icon: "music_note"
+                    label: "EOX"
+                    on: win.tab === "eox"
+                    onActivated: {
+                        EditMode.select("")
+                        win.tab = "eox"
                     }
                 }
 
@@ -750,6 +762,14 @@ PanelWindow {
                 // ===== the clip tab =====
                 EditClipBoard {
                     visible: win.tab === "clip"
+                    anchors.fill: parent
+                    anchors.topMargin: win.stacked ? 6 : 14
+                    anchors.bottomMargin: win.stacked ? 8 : 14
+                }
+
+                // ===== the eox tab =====
+                EditEoxBoard {
+                    visible: win.tab === "eox"
                     anchors.fill: parent
                     anchors.topMargin: win.stacked ? 6 : 14
                     anchors.bottomMargin: win.stacked ? 8 : 14

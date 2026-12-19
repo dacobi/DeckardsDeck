@@ -8,4 +8,5 @@ Icon=eox
 Terminal=false
 Categories=AudioVideo;Audio;Player;
 Keywords=music;audio;player;xmms;eox;mp3;flac;
+MimeType=audio/mpeg;audio/mp3;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/opus;audio/x-opus+ogg;audio/wav;audio/x-wav;audio/mp4;audio/x-m4a;audio/aac;audio/x-ms-wma;audio/aiff;audio/x-aiff;audio/x-wavpack;audio/x-ape;audio/x-matroska;audio/webm;audio/x-speex+ogg;audio/ac3;audio/vnd.dts;audio/x-musepack;audio/x-mod;audio/x-xm;audio/x-it;audio/x-s3m;audio/x-mpegurl;audio/mpegurl;application/vnd.apple.mpegurl;application/x-mpegurl;
 StartupWMClass=eox

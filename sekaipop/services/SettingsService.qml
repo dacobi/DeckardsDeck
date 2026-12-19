@@ -272,6 +272,9 @@ Singleton {
         "clip.alwaysOnTop": true,        // keep Clips above normal windows
         "clip.autoShrink": false,        // collapse icons into the square Anchor after inactivity
         "clip.shrinkHoverOpen": true,    // hovering the collapsed square Anchor opens the app icons
+        // ===== Echoes Of XMMS (EOX) (modules/sekai/eox/, services/EoxService.qml) =====
+        "eox.enabled": true,             // built-in EOX audio player enabled (installs eox.desktop; off hides & restores MIME)
+        "eox.openMode": "append_play",   // file-manager open behavior: append_play | replace_play | enqueue
         "wallpaper.enabled": true,       // Show or hide the desktop wallpaper
       
         "wallpaper.perMonitor": false,  // each monitor keeps its own wallpaper (off = one wallpaper on all of them)

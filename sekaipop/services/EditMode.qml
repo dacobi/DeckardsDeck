@@ -201,8 +201,7 @@ Singleton {
         { id: "image", title: "Image", icon: "add_photo_alternate" },
         { id: "palettecard", title: "Palette", icon: "palette" },
         { id: "lyrics", title: "Lyrics", icon: "lyrics" },
-        { id: "launcherbar", title: "Launcher", icon: "apps", thumb: "edgebar" },
-        { id: "eox", title: "EOX", icon: "music_note", thumb: "eox" }
+        { id: "launcherbar", title: "Launcher", icon: "apps", thumb: "edgebar" }
     ]
 
     // What the shelf shows: the widgets above, then the desktop widget plugins that loaded
@@ -254,8 +253,6 @@ Singleton {
             return LyricsService
         if (id === "launcherbar")
             return LauncherBarService
-        if (id === "eox")
-            return EoxService
         if (PluginService.isPluginId(id))
             return PluginService.stateFor(id)
         return null
@@ -371,8 +368,6 @@ Singleton {
             return LyricsService.shown
         if (id === "launcherbar")
             return LauncherBarService.shown && LauncherBarService.count > 0
-        if (id === "eox")
-            return EoxService.shown
         if (id.indexOf("launcherbar:") === 0)
             return LauncherBarService.shown && LauncherBarService.rec(id.slice(12)) !== null
         if (id.indexOf("clip:") === 0)
@@ -416,8 +411,6 @@ Singleton {
         // The shelf's Launcher tile is a factory button like Image: clicking or dragging it adds another Launcher.
         if (id === "launcherbar")
             return false
-        if (id === "eox")
-            return EoxService.shown
         if (id.indexOf("launcherbar:") === 0) {
             const r = LauncherBarService.rec(id.slice(12))
             return r !== null && root.homeScreen(r.screen) === root.screenName
@@ -499,8 +492,6 @@ Singleton {
             LyricsService.setShown(true)
         } else if (id === "launcherbar") {
             LauncherBarService.addLauncher(here)
-        } else if (id === "eox") {
-            EoxService.setShown(true)
         } else if (id === "visualizer") {
             if (here !== "" && root.homeScreen(VisualizerService.screenName) !== here) {
                 VisualizerService.posX = -1
@@ -563,8 +554,6 @@ Singleton {
             LyricsService.setShown(false)
         else if (id === "launcherbar")
             LauncherBarService.setShown(false)
-        else if (id === "eox")
-            EoxService.close()
         else if (id.indexOf("launcherbar:") === 0)
             LauncherBarService.removeLauncher(id.slice(12))
         else if (id === "todo")
@@ -650,10 +639,6 @@ Singleton {
             }
             const edge = LBM.nearestEdge(cx, cy, roomW, roomH)
             LauncherBarService.addLauncher(here, edge.position, edge.edgeOffset, ui)
-            return
-        }
-        if (id === "eox") {
-            EoxService.setShown(true)
             return
         }
         const size = root.previewSizes[id] ?? ({ w: 0, h: 0 })

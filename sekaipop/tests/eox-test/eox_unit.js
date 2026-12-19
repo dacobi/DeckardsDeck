@@ -1,10 +1,12 @@
 // Unit & integration tests for Echoes Of XMMS (EOX) audio player:
 // EoxMath.js, EoxService.qml, EoxFace.qml, EoxWindow.qml, EoxPlaylistWindow.qml,
-// EoxThumb.qml, EditTraySlot.qml, EditDragGhost.qml, EditMode.qml, PresetWidgets.qml,
-// Dock.qml, WorkspaceClip.qml, shell.qml, eox.svg, eox.desktop, and hypr/hyprland/rules.lua.
+// EditEoxBoard.qml, EditTray.qml, EditMode.qml, SettingsService.qml,
+// Dock.qml, WorkspaceClip.qml, shell.qml, eox-mime.sh, eox-open.sh, eox.svg, eox.desktop, and rules.lua.
 "use strict";
 const assert = require("assert");
+const cp = require("child_process");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const vm = require("vm");
 
@@ -299,20 +301,28 @@ ok(plSrc.includes("EoxService.freePlaylistMapped"), "EoxPlaylistWindow visibilit
 ok(plSrc.includes("EoxService.freePlaylistReady ? 1.0 : 0.0"), "EoxPlaylistWindow stays invisible until placed at detach coordinates");
 
 const editModeSrc = read("services/EditMode.qml");
-ok(editModeSrc.includes('{ id: "eox", title: "EOX", icon: "music_note", thumb: "eox" }'), "EditMode.widgetList has EOX card");
+ok(!editModeSrc.includes('id: "eox"'), "EditMode.widgetList does NOT treat EOX as a desktop widget");
 ok(editModeSrc.includes('o.title === "Echoes Of XMMS" || o.title === "EOX Playlist"'), "EditMode.appsOn ignores EOX windows so Edit Desktop still opens");
+ok(!fs.existsSync(path.join(top, "modules/sekai/editMode/EoxThumb.qml")), "EoxThumb.qml removed with widget shelf entry");
 
-const traySlotSrc = read("modules/sekai/editMode/EditTraySlot.qml");
-ok(traySlotSrc.includes('root.thumb === "eox"'), "EditTraySlot renders static EoxThumb");
-const ghostSrc = read("modules/sekai/editMode/EditDragGhost.qml");
-ok(ghostSrc.includes('win.thumb === "eox"'), "EditDragGhost renders static EoxThumb");
-ok(fs.existsSync(path.join(top, "modules/sekai/editMode/EoxThumb.qml")), "EoxThumb.qml exists");
+const traySrc = read("modules/sekai/editMode/EditTray.qml");
+ok(traySrc.includes('label: "EOX"') && traySrc.includes("EditEoxBoard"), "EditTray adds dedicated EOX tab and board");
 
+const eoxBoardSrc = read("modules/sekai/editMode/EditEoxBoard.qml");
+ok(eoxBoardSrc.includes("EoxService.setEnabled(") && eoxBoardSrc.includes("EoxService.registerMimeTypes()") && eoxBoardSrc.includes("EoxService.restoreMimeTypes()"), "EditEoxBoard exposes enable/disable, MIME register, and MIME restore");
+ok(eoxBoardSrc.includes('"append_play"') && eoxBoardSrc.includes('"replace_play"') && eoxBoardSrc.includes('"enqueue"'), "EditEoxBoard exposes all 3 file-open modes");
+
+const settingsSrc = read("services/SettingsService.qml");
+ok(settingsSrc.includes('"eox.enabled": true') && settingsSrc.includes('"eox.openMode": "append_play"'), "SettingsService defines eox.enabled and eox.openMode defaults");
+
+const presetSvcSrc = read("services/DesktopPresetService.qml");
+ok(presetSvcSrc.includes('"eox."'), "DesktopPresetService keeps eox.* keys out of visual presets");
 const presetSrc = read("services/PresetWidgets.qml");
-ok(presetSrc.includes('id: "eox", service: EoxService'), "PresetWidgets registers eox");
+ok(!presetSrc.includes('id: "eox"'), "PresetWidgets does not treat EOX as a desktop widget");
 
 const shellSrc = read("shell.qml");
 ok(shellSrc.includes("import qs.modules.sekai.eox"), "shell.qml imports qs.modules.sekai.eox");
+ok(shellSrc.includes("EoxService.enabled && EoxService.shown"), "shell.qml gates EOX windows on EoxService.enabled");
 ok(shellSrc.includes("EoxWindow { slot: 0 }") && shellSrc.includes("EoxWindow { slot: 1 }"), "shell.qml instantiates double-buffered EoxWindow slots");
 ok(shellSrc.includes("EoxTearGhost {}"), "shell.qml instantiates EoxTearGhost");
 ok(shellSrc.includes("EoxPlaylistWindow {}"), "shell.qml instantiates EoxPlaylistWindow");
@@ -325,7 +335,85 @@ ok(clipSrc.includes('"Echoes Of XMMS"') && clipSrc.includes("EoxService.isLiveWi
 const svgSrc = read("assets/icons/eox.svg");
 ok(svgSrc.includes("<svg") && svgSrc.includes("viewBox"), "eox.svg is valid SVG");
 const desktopSrc = read("assets/eox.desktop");
-ok(desktopSrc.includes("Name=Echoes Of XMMS") && desktopSrc.includes("Icon=eox") && desktopSrc.includes("ipc call eox open"), "eox.desktop launches EOX with Icon=eox");
+ok(desktopSrc.includes("Name=Echoes Of XMMS") && desktopSrc.includes("Icon=eox") && desktopSrc.includes("MimeType=audio/mpeg;"), "eox.desktop has branding, Icon=eox, and audio MimeType list");
+
+const openShPath = path.join(top, "scripts/audio/eox-open.sh");
+const mimeShPath = path.join(top, "scripts/audio/eox-mime.sh");
+ok(fs.existsSync(openShPath) && fs.existsSync(mimeShPath), "eox-open.sh and eox-mime.sh exist");
+
+// ===== 8. End-to-end sandboxed eox-mime.sh register / backup / restore test =====
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "eox-mime-test-"));
+try {
+    const cfgDir = path.join(tmpRoot, "config");
+    const dataDir = path.join(tmpRoot, "data");
+    const stateDir = path.join(tmpRoot, "state");
+    fs.mkdirSync(cfgDir, { recursive: true });
+    const mimeapps = path.join(cfgDir, "mimeapps.list");
+    const initialMimeapps = [
+        "[Added Associations]",
+        "text/plain=org.gnome.gedit.desktop;",
+        "audio/mpeg=vlc.desktop;audacity.desktop;",
+        "audio/flac=org.gnome.Rhythmbox3.desktop;",
+        "",
+        "[Default Applications]",
+        "inode/directory=org.gnome.Nautilus.desktop",
+        "audio/mpeg=audacity.desktop",
+        "audio/flac=org.gnome.Rhythmbox3.desktop",
+        ""
+    ].join("\n");
+    fs.writeFileSync(mimeapps, initialMimeapps, "utf8");
+
+    const env = Object.assign({}, process.env, {
+        HOME: tmpRoot,
+        XDG_CONFIG_HOME: cfgDir,
+        XDG_DATA_HOME: dataDir,
+        XDG_STATE_HOME: stateDir
+    });
+    const runMime = cmd => JSON.parse(cp.execFileSync("bash", [mimeShPath, cmd], { env, encoding: "utf8" }).trim());
+
+    const st0 = runMime("status");
+    eq(st0.registered, false, "initial status not registered");
+    eq(st0.hasBackup, false, "initial status has no backup");
+    eq(st0.desktopInstalled, false, "initial status desktop not installed");
+    ok(st0.totalCount >= 30, "covers >= 30 audio/playlist MIME types (" + st0.totalCount + ")");
+
+    // Register -> installs desktop, writes backup, sets all MIMEs to eox.desktop
+    const st1 = runMime("register");
+    eq(st1.registered, true, "register marks all MIME types registered");
+    eq(st1.registeredCount, st1.totalCount, "registeredCount === totalCount");
+    eq(st1.hasBackup, true, "register creates backup file");
+    eq(st1.desktopInstalled, true, "register installs eox.desktop");
+    const installedDesktop = fs.readFileSync(path.join(dataDir, "applications", "eox.desktop"), "utf8");
+    ok(installedDesktop.includes("eox-open.sh %U") && installedDesktop.includes("audio/flac;"), "installed eox.desktop invokes eox-open.sh %U with MimeType list");
+    const regMimeapps = fs.readFileSync(mimeapps, "utf8");
+    ok(regMimeapps.includes("audio/mpeg=eox.desktop") && regMimeapps.includes("audio/flac=eox.desktop") && regMimeapps.includes("audio/x-mpegurl=eox.desktop"), "mimeapps.list defaults point to eox.desktop");
+    ok(regMimeapps.includes("inode/directory=org.gnome.Nautilus.desktop"), "unrelated mimeapps.list entries preserved");
+
+    // Re-registering does NOT clobber the original backup
+    const st2 = runMime("register");
+    eq(st2.registered, true, "second register stays registered");
+    const backup = JSON.parse(fs.readFileSync(path.join(stateDir, "sekaipop", "eox-mime-backup.json"), "utf8"));
+    eq(backup.defaults["audio/mpeg"], "audacity.desktop", "backup preserves original audio/mpeg handler");
+    eq(backup.defaults["audio/flac"], "org.gnome.Rhythmbox3.desktop", "backup preserves original audio/flac handler");
+    eq(backup.defaults["audio/opus"], null, "backup records originally absent audio/opus as null");
+
+    // Restore -> puts exact prior handlers back & deletes previously absent keys
+    const st3 = runMime("restore");
+    eq(st3.registered, false, "restore clears EOX registration");
+    eq(st3.registeredCount, 0, "restore leaves 0 EOX default entries");
+    eq(st3.hasBackup, false, "restore removes backup file");
+    const restoredMimeapps = fs.readFileSync(mimeapps, "utf8");
+    ok(restoredMimeapps.includes("audio/mpeg=audacity.desktop"), "restored audio/mpeg back to audacity.desktop");
+    ok(restoredMimeapps.includes("audio/flac=org.gnome.Rhythmbox3.desktop"), "restored audio/flac back to org.gnome.Rhythmbox3.desktop");
+    ok(!restoredMimeapps.includes("audio/opus="), "restored previously absent audio/opus removed cleanly");
+    ok(!restoredMimeapps.includes("eox.desktop"), "no eox.desktop entries remain in mimeapps.list after restore");
+
+    // Remove desktop entry
+    const st4 = runMime("remove-desktop");
+    eq(st4.desktopInstalled, false, "remove-desktop deletes eox.desktop");
+} finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+}
 
 const rulesSrc = fs.readFileSync(path.join(repoRoot, "hypr/hyprland/rules.lua"), "utf8");
 ok(rulesSrc.includes('title = "^(Echoes Of XMMS|EOX Playlist)$"'), "Hyprland rules.lua has EOX float/borderless rules");

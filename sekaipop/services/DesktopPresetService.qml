@@ -194,6 +194,7 @@ Singleton {
         "timer.",
         "region.",
         "overview.",
+        "eox.",
         "appTheme.",
         "systemTheme."
     ]

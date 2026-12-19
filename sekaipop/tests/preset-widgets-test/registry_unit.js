@@ -35,7 +35,6 @@ function world() {
         PaletteService: snap("palettecard", { x: 1, y: 1, shown: true, size: "full", colors: ["#fff"], scheme: "x" }),
         LyricsService: snap("lyrics", { x: 2, y: 3, shown: true, syncMs: 250, offsets: { "a|b|1": 300 } }),
         LauncherBarService: snap("launcherbar", { x: -1, y: -1, shown: true, apps: [{ id: "kitty", name: "Kitty", icon: "kitty", exec: "kitty" }] }),
-        EoxService: snap("eox", { shown: true, playlistOpen: false, shade: false, alwaysOnTop: false, doubleSize: false, playlist: ["/music/a.flac"], currentIndex: 0, volume: 0.8, balance: 0 }),
         TodoService: { posX: 1, posY: 2, posScale: 1, shown: true, size: "2x2",
             setShown(v) { log.push("todo.setShown(" + v + ")"); this.shown = v },
             setSize(v) { this.size = v }, setPosition(x, y, s) { this.posX = x; this.posY = y; this.posScale = s } },
@@ -52,7 +51,7 @@ const ctx = { name: "P", wearFrames: items => frames.push(items) }
 // ---------- 1. the registry file itself ----------
 let w = world()
 let list = reg.load(w)
-assert.deepStrictEqual(reg.ids, ["clock", "usercard", "weathercard", "visualizer", "todo", "calendarcard", "palettecard", "lyrics", "launcherbar", "eox", "notes", "images"])
+assert.deepStrictEqual(reg.ids, ["clock", "usercard", "weathercard", "visualizer", "todo", "calendarcard", "palettecard", "lyrics", "launcherbar", "notes", "images"])
 assert.deepStrictEqual(PP.problems(list), [], "the real list has no problems: " + JSON.stringify(PP.problems(list)))
 // problems() says what is wrong with a half-made entry
 assert.ok(PP.problems([{ id: "x" }]).some(m => m.includes("no service")))
@@ -72,8 +71,6 @@ assert.strictEqual("colors" in saved.palettecard, false, "the palette's colours 
 assert.strictEqual("syncMs" in saved.lyrics, false, "the lyrics' sync nudge is your player's, not the look's")
 assert.strictEqual("offsets" in saved.lyrics, false, "and so are the nudges of single songs")
 assert.strictEqual("perf" in saved.visualizer, false, "the visualizer's performance switch is the machine's")
-assert.strictEqual("playlist" in saved.eox, false, "EOX playlist is yours")
-assert.strictEqual("volume" in saved.eox, false, "EOX volume is yours")
 assert.deepStrictEqual(saved.todo, { x: 1, y: 2, scale: 1, shown: true, size: "2x2" })
 assert.deepStrictEqual(saved.notes, { shown: true })
 assert.strictEqual(saved.images.items.length, 1)
@@ -87,10 +84,10 @@ assert.deepStrictEqual(got.bad, {}); assert.ok("clock" in got)
 // ---------- 3. THE RULE: an old preset switches a newer widget off ----------
 // A preset saved before the calendar card, palette card, notes and images existed:
 const old = JSON.parse(JSON.stringify(saved))
-for (const id of ["calendarcard", "palettecard", "lyrics", "launcherbar", "eox", "notes", "images"]) delete old[id]
+for (const id of ["calendarcard", "palettecard", "lyrics", "launcherbar", "notes", "images"]) delete old[id]
 w = world(); list = reg.load(w); log.length = 0
 PP.wear(list, old, ctx)
-for (const id of ["calendarcard", "palettecard", "lyrics", "launcherbar", "eox", "notes", "images"])
+for (const id of ["calendarcard", "palettecard", "lyrics", "launcherbar", "notes", "images"])
     assert.ok(log.includes(id + ".setShown(false)"), id + " must be switched OFF by a preset that predates it")
 assert.deepStrictEqual(frames, [], "no frames are touched for a preset that holds none")
 for (const id of ["clock", "usercard", "weathercard", "visualizer", "todo"])

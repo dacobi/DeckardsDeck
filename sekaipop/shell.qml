@@ -754,24 +754,24 @@ ShellRoot {
     // mid-event (preventing Hyprland.toplevels zombie leaks) while still opening fresh
     // at exact locked (winW × winH) on every snap/detach.
     LazyLoader {
-        active: EoxService.loaded && EoxService.shown
+        active: EoxService.loaded && EoxService.enabled && EoxService.shown
         EoxWindow { slot: 0 }
     }
 
     LazyLoader {
-        active: EoxService.loaded && EoxService.shown
+        active: EoxService.loaded && EoxService.enabled && EoxService.shown
         EoxWindow { slot: 1 }
     }
 
     // Pre-warmed free Playlist window while EOX is open (visible gated by freePlaylistMapped)
     LazyLoader {
-        active: EoxService.loaded && EoxService.shown
+        active: EoxService.loaded && EoxService.enabled && EoxService.shown
         EoxPlaylistWindow {}
     }
 
     // 144 Hz click-through overlay ghost while tearing a docked Playlist off Main
     LazyLoader {
-        active: EoxService.tearGhostActive
+        active: EoxService.enabled && EoxService.tearGhostActive
         EoxTearGhost {}
     }
 
