@@ -210,6 +210,20 @@ eq(snapBottomWide.y, 696, "wider playlist snaps flush under main");
 // Verify 20px radius rejects 28px gap
 eq(EM.detectPlaylistSnap(mainRect, { x: 1000, y: 724, w: 460, h: 300 }), null, "28px gap outside 20px snap radius does NOT snap");
 
+// Opposite-axis alignment overlap (10%..90%, default 50%) prevents corner flicker:
+// Near top-right corner (only 20px vertical overlap = ~10% of 196px): rejected at 50%, accepted at 10%
+eq(EM.detectPlaylistSnap(mainRect, { x: 1465, y: 220, w: 460, h: 300 }, 20, 24, 50), null, "corner graze (~10% Y overlap) rejected at 50% alignment");
+const cornerLow = EM.detectPlaylistSnap(mainRect, { x: 1465, y: 220, w: 460, h: 300 }, 20, 24, 10);
+ok(cornerLow !== null && cornerLow.side === "right", "10% Y overlap accepted when alignment set to 10%");
+// Near bottom-right corner with 75% X overlap (345/460) passes at 50% and fails at 90%
+const midAlign = EM.detectPlaylistSnap(mainRect, { x: 1115, y: 700, w: 460, h: 300 }, 20, 24, 50);
+ok(midAlign !== null && midAlign.side === "bottom", "75% X overlap passes at 50% alignment");
+eq(EM.detectPlaylistSnap(mainRect, { x: 1115, y: 700, w: 460, h: 300 }, 20, 24, 90), null, "75% X overlap rejected at 90% alignment");
+// Custom snap distance (e.g. 40px) accepts 32px gap while default 20px rejects it
+eq(EM.detectPlaylistSnap(mainRect, { x: 1000, y: 728, w: 460, h: 300 }, 20, 24, 50), null, "32px gap rejected at 20px snap distance");
+const wideDist = EM.detectPlaylistSnap(mainRect, { x: 1000, y: 728, w: 460, h: 300 }, 40, 44, 50);
+ok(wideDist !== null && wideDist.side === "bottom", "32px gap accepted at 40px snap distance");
+
 // detectPlaylistSnap: side-by-side right with taller playlist -> aligns top edge
 const snapRightTall = EM.detectPlaylistSnap(mainRect, { x: 1476, y: 492, w: 460, h: 420 });
 ok(snapRightTall !== null, "detects right snap within 20px");
@@ -312,9 +326,11 @@ ok(traySrc.includes('label: "EOX"') && traySrc.includes("EditEoxBoard"), "EditTr
 const eoxBoardSrc = read("modules/sekai/editMode/EditEoxBoard.qml");
 ok(eoxBoardSrc.includes("EoxService.setEnabled(") && eoxBoardSrc.includes("EoxService.registerMimeTypes()") && eoxBoardSrc.includes("EoxService.restoreMimeTypes()"), "EditEoxBoard exposes enable/disable, MIME register, and MIME restore");
 ok(eoxBoardSrc.includes('"append_play"') && eoxBoardSrc.includes('"replace_play"') && eoxBoardSrc.includes('"enqueue"'), "EditEoxBoard exposes all 3 file-open modes");
+ok(eoxBoardSrc.includes("EoxService.setSnapDistance(") && eoxBoardSrc.includes("EoxService.setSnapAlignment(") && eoxBoardSrc.includes("minVal: 10") && eoxBoardSrc.includes("maxVal: 90"), "EditEoxBoard exposes +/- snap distance and 10%-90% alignment slider");
 
 const settingsSrc = read("services/SettingsService.qml");
 ok(settingsSrc.includes('"eox.enabled": true') && settingsSrc.includes('"eox.openMode": "append_play"'), "SettingsService defines eox.enabled and eox.openMode defaults");
+ok(settingsSrc.includes('"eox.snapDistance": 20') && settingsSrc.includes('"eox.snapAlignment": 50'), "SettingsService defines eox.snapDistance and eox.snapAlignment defaults");
 
 const presetSvcSrc = read("services/DesktopPresetService.qml");
 ok(presetSvcSrc.includes('"eox."'), "DesktopPresetService keeps eox.* keys out of visual presets");

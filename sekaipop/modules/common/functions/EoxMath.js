@@ -404,13 +404,17 @@ function dockedPlaylistPos(main, pl, side) {
 
 // Detect whether Playlist is within magnetic snap range of Main's bottom, right, or left edge.
 // Never snaps above Main ("top").
+//   - Snap axis: edge distance must be <= snapDist px.
+//   - Opposite axis: shared edge overlap must be >= minOverlapPct% of min(mainSpan, plSpan)
+//     (clamped 10..90%, default 50%) to prevent corner flicker.
 //   - Bottom: wider (or equal) Playlist aligns along Main's left edge.
 //   - Right / Left: taller (or equal) Playlist aligns along Main's top edge.
-function detectPlaylistSnap(main, pl, snapDist, alignDist) {
+function detectPlaylistSnap(main, pl, snapDist, alignDist, minOverlapPct) {
     if (!main || !pl)
         return null
     var sd = Math.max(4, num(snapDist, 20))
     var ad = Math.max(sd, num(alignDist, 24))
+    var minFrac = clamp(num(minOverlapPct, 50), 10, 90) / 100.0
     var mx = num(main.x, 0)
     var my = num(main.y, 0)
     var mw = Math.max(1, num(main.w, 0))
@@ -420,11 +424,16 @@ function detectPlaylistSnap(main, pl, snapDist, alignDist) {
     var pw = Math.max(1, num(pl.w, 0))
     var ph = Math.max(1, num(pl.h, 0))
 
+    var overlapX = Math.min(mx + mw, px + pw) - Math.max(mx, px)
+    var overlapY = Math.min(my + mh, py + ph) - Math.max(my, py)
+    var reqX = Math.min(mw, pw) * minFrac
+    var reqY = Math.min(mh, ph) * minFrac
+
     var best = null
 
     // 1. Bottom edge (Playlist under Main)
     var dyBottom = Math.abs(py - (my + mh))
-    if (dyBottom <= sd && px <= mx + mw + sd && (px + pw) >= mx - sd) {
+    if (dyBottom <= sd && overlapX >= reqX) {
         var bx = mx
         if (pw < mw && Math.abs((px + pw) - (mx + mw)) <= ad && Math.abs(px - mx) > ad)
             bx = mx + mw - pw
@@ -433,7 +442,7 @@ function detectPlaylistSnap(main, pl, snapDist, alignDist) {
 
     // 2. Right edge (Playlist beside Main on the right)
     var dxRight = Math.abs(px - (mx + mw))
-    if (dxRight <= sd && py <= my + mh + sd && (py + ph) >= my - sd) {
+    if (dxRight <= sd && overlapY >= reqY) {
         var ry = my
         if (ph < mh && Math.abs((py + ph) - (my + mh)) <= ad && Math.abs(py - my) > ad)
             ry = my + mh - ph
@@ -443,7 +452,7 @@ function detectPlaylistSnap(main, pl, snapDist, alignDist) {
 
     // 3. Left edge (Playlist beside Main on the left)
     var dxLeft = Math.abs((px + pw) - mx)
-    if (dxLeft <= sd && py <= my + mh + sd && (py + ph) >= my - sd) {
+    if (dxLeft <= sd && overlapY >= reqY) {
         var ly = my
         if (ph < mh && Math.abs((py + ph) - (my + mh)) <= ad && Math.abs(py - my) > ad)
             ly = my + mh - ph
@@ -455,19 +464,20 @@ function detectPlaylistSnap(main, pl, snapDist, alignDist) {
 }
 
 // Clean fixed offset beside Main when tearing off a docked Playlist past the 16px threshold.
-// Guarantees separation well outside the 20px magnetic snap radius so it never immediately re-snaps.
+// Guarantees separation well outside the configured magnetic snap radius so it never immediately re-snaps.
 function detachedPlaylistPos(plX, plY, prevSide, pullDx, pullDy, gap) {
     var g = Math.max(26, num(gap, 34))
+    var minAxis = Math.max(24, g - 4)
     var dx = num(pullDx, 0)
     var dy = num(pullDy, 0)
     var mag = Math.sqrt(dx * dx + dy * dy)
     var ox = mag > 0.5 ? (dx / mag) * g : 0
     var oy = mag > 0.5 ? (dy / mag) * g : 0
-    if (prevSide === "bottom" && oy < 30)
-        oy = 30
-    else if (prevSide === "right" && ox < 30)
-        ox = 30
-    else if (prevSide === "left" && ox > -30)
-        ox = -30
+    if (prevSide === "bottom" && oy < minAxis)
+        oy = minAxis
+    else if (prevSide === "right" && ox < minAxis)
+        ox = minAxis
+    else if (prevSide === "left" && ox > -minAxis)
+        ox = -minAxis
     return { x: Math.round(num(plX, 0) + ox), y: Math.round(num(plY, 0) + oy) }
 }

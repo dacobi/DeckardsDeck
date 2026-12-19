@@ -17,6 +17,8 @@ Singleton {
 
     readonly property bool enabled: SettingsService.flag("eox.enabled")
     readonly property string openMode: String(SettingsService.get("eox.openMode") || "append_play")
+    readonly property int snapDistance: Math.round(EM.clamp(Number(SettingsService.get("eox.snapDistance")) || 20, 6, 60))
+    readonly property int snapAlignment: Math.round(EM.clamp(Number(SettingsService.get("eox.snapAlignment")) || 50, 10, 90))
 
     property bool loaded: false
     property bool shown: true
@@ -127,6 +129,14 @@ Singleton {
     function setOpenMode(mode) {
         const next = (mode === "replace_play" || mode === "enqueue") ? mode : "append_play"
         SettingsService.set("eox.openMode", next)
+    }
+
+    function setSnapDistance(px) {
+        SettingsService.set("eox.snapDistance", Math.round(EM.clamp(px, 6, 60)))
+    }
+
+    function setSnapAlignment(pct) {
+        SettingsService.set("eox.snapAlignment", Math.round(EM.clamp(pct, 10, 90)))
     }
 
     function setEnabled(value) {
@@ -1082,7 +1092,7 @@ Singleton {
             w: Math.round(460 * f),
             h: Math.round((root.shadeMode ? 36 : 196) * f)
         }
-        const snap = EM.detectPlaylistSnap(mainRect, { x: rawX, y: rawY, w: plW, h: plH }, 20, 24)
+        const snap = EM.detectPlaylistSnap(mainRect, { x: rawX, y: rawY, w: plW, h: plH }, root.snapDistance, Math.max(root.snapDistance + 4, 24), root.snapAlignment)
         if (snap) {
             root.tearGhostX = snap.x
             root.tearGhostY = snap.y
@@ -1523,7 +1533,7 @@ Singleton {
         const mainDesignH = root.shadeMode ? 36 : 196
         const targetW = Math.round(460 * f)
         const targetH = Math.round(mainDesignH * f)
-        const dropPos = EM.detachedPlaylistPos(anchor.plX, anchor.plY, anchor.prevSide, dxPx, dyPx, 34)
+        const dropPos = EM.detachedPlaylistPos(anchor.plX, anchor.plY, anchor.prevSide, dxPx, dyPx, Math.max(34, root.snapDistance + 14))
 
         root._pendingFreePos = { x: dropPos.x, y: dropPos.y, ws: anchor.ws }
         root._pendingDetachMain = { addr: anchor.addr, w: targetW, h: targetH, x: anchor.anchorX, y: anchor.anchorY }
@@ -1626,7 +1636,9 @@ Singleton {
             if (root._plStillTicks >= 2) {
                 root._plMoving = false
                 root._plStillTicks = 0
-                const snap = (pl.ws === main.ws) ? EM.detectPlaylistSnap(main, pl, 20, 24) : null
+                const snap = (pl.ws === main.ws)
+                    ? EM.detectPlaylistSnap(main, pl, root.snapDistance, Math.max(root.snapDistance + 4, 24), root.snapAlignment)
+                    : null
                 if (snap) {
                     root._mergeFreePlaylistIntoSide(snap.side, main, pl)
                     return
@@ -1651,7 +1663,9 @@ Singleton {
             if (root._mainStillTicks >= 2) {
                 root._mainMoving = false
                 root._mainStillTicks = 0
-                const snap = (pl.ws === main.ws) ? EM.detectPlaylistSnap(main, pl, 20, 24) : null
+                const snap = (pl.ws === main.ws)
+                    ? EM.detectPlaylistSnap(main, pl, root.snapDistance, Math.max(root.snapDistance + 4, 24), root.snapAlignment)
+                    : null
                 if (snap) {
                     root._mergeFreePlaylistIntoSide(snap.side, main, pl)
                     return

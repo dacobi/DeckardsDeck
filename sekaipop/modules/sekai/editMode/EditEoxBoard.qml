@@ -7,10 +7,12 @@ import qs.modules.common.widgets
 // The EOX tab of Edit Desktop's shelf (EditTray.qml): Echoes Of XMMS audio
 // player settings in the same loose EditPickKey style as EditClipBoard.qml.
 //
-//   EOX           Enabled / Disabled                 SettingsService "eox.enabled"
-//   MIME TYPES    Register all / Restore previous    EoxService.registerMimeTypes() / restoreMimeTypes()
-//   ON FILE OPEN  Append & play / Replace & play /   SettingsService "eox.openMode"
-//                 Enqueue
+//   EOX             Enabled / Disabled                 SettingsService "eox.enabled"
+//   MIME TYPES      Register all / Restore previous    EoxService.registerMimeTypes() / restoreMimeTypes()
+//   ON FILE OPEN    Append & play / Replace & play /   SettingsService "eox.openMode"
+//                   Enqueue
+//   SNAP DISTANCE   Magnetic snap distance (6..60 px)  SettingsService "eox.snapDistance"
+//   SNAP ALIGNMENT  Opposite-axis overlap (10%..90%)   SettingsService "eox.snapAlignment"
 Item {
     id: root
 
@@ -25,6 +27,8 @@ Item {
     property bool enableHover: false
     property string mimeHover: ""
     property string openModeHover: ""
+    property bool snapDistHover: false
+    property bool snapAlignHover: false
 
     function labelFor(options, id) {
         for (const o of options) {
@@ -162,6 +166,124 @@ Item {
                             else if (root.openModeHover === modelData.id)
                                 root.openModeHover = ""
                         }
+                    }
+                }
+            }
+        }
+
+        // 4. Magnetic snap distance on snap axis (6..60 px, +/- 2 px)
+        Column {
+            visible: EoxService.enabled
+            spacing: 9
+
+            EditPickHead {
+                title: "SNAP DISTANCE"
+                value: EoxService.snapDistance + " px"
+            }
+
+            Row {
+                spacing: 8
+
+                EditPickKey {
+                    icon: "remove"
+                    onPicked: EoxService.setSnapDistance(EoxService.snapDistance - 2)
+                    onHoveredChanged: root.snapDistHover = hovered
+                }
+
+                EditPickKey {
+                    icon: "add"
+                    onPicked: EoxService.setSnapDistance(EoxService.snapDistance + 2)
+                    onHoveredChanged: root.snapDistHover = hovered
+                }
+            }
+        }
+
+        // 5. Opposite-axis alignment overlap required before snap triggers (10%..90%)
+        Column {
+            visible: EoxService.enabled
+            spacing: 9
+
+            EditPickHead {
+                title: "SNAP ALIGNMENT"
+                value: root.snapAlignHover
+                    ? (EoxService.snapAlignment + "% overlap (10\u201390%)")
+                    : (EoxService.snapAlignment + "%")
+            }
+
+            Item {
+                id: alignSlider
+                width: 176
+                height: 34
+
+                readonly property real minVal: 10
+                readonly property real maxVal: 90
+                readonly property real frac: Math.max(0, Math.min(1, (EoxService.snapAlignment - minVal) / (maxVal - minVal)))
+
+                function setFromX(mx) {
+                    const pad = 12
+                    const span = Math.max(1, alignSlider.width - pad * 2)
+                    const t = Math.max(0, Math.min(1, (mx - pad) / span))
+                    const raw = alignSlider.minVal + t * (alignSlider.maxVal - alignSlider.minVal)
+                    EoxService.setSnapAlignment(Math.round(raw))
+                }
+
+                Pill {
+                    anchors.fill: parent
+                    cornerRadius: 11
+                    ringWidth: 3
+                    shadowDy: 3
+                    fillColor: alignArea.containsMouse ? root.mt.pSurfaceHover : root.mt.pSurface
+
+                    // Recessed track
+                    Rectangle {
+                        id: track
+                        x: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - 24
+                        height: 8
+                        radius: root.mt.edgy ? 0 : 4
+                        color: root.mt.pSurfaceDivider
+
+                        // Mint -> Cyan active fill
+                        Rectangle {
+                            width: Math.max(6, Math.round(track.width * alignSlider.frac))
+                            height: parent.height
+                            radius: parent.radius
+                            gradient: Gradient {
+                                orientation: Gradient.Horizontal
+                                GradientStop { position: 0.0; color: root.mt.accentMint }
+                                GradientStop { position: 1.0; color: root.mt.accentCyan }
+                            }
+                        }
+                    }
+
+                    // Thumb handle
+                    Rectangle {
+                        x: Math.round(12 + (alignSlider.width - 24) * alignSlider.frac - width / 2)
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 12
+                        height: 18
+                        radius: root.mt.edgy ? 0 : 4
+                        color: root.mt.accentCyan
+                        border.width: 2
+                        border.color: root.mt.colBorder
+                    }
+                }
+
+                MouseArea {
+                    id: alignArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onHoveredChanged: root.snapAlignHover = containsMouse
+                    onPressed: mouse => alignSlider.setFromX(mouse.x)
+                    onPositionChanged: mouse => {
+                        if (pressed)
+                            alignSlider.setFromX(mouse.x)
+                    }
+                    onWheel: wheel => {
+                        const step = wheel.angleDelta.y > 0 ? 5 : -5
+                        EoxService.setSnapAlignment(EoxService.snapAlignment + step)
                     }
                 }
             }

@@ -275,6 +275,8 @@ Singleton {
         // ===== Echoes Of XMMS (EOX) (modules/sekai/eox/, services/EoxService.qml) =====
         "eox.enabled": true,             // built-in EOX audio player enabled (installs eox.desktop; off hides & restores MIME)
         "eox.openMode": "append_play",   // file-manager open behavior: append_play | replace_play | enqueue
+        "eox.snapDistance": 20,          // magnetic snap distance on snap axis in px (6..60)
+        "eox.snapAlignment": 50,         // minimum opposite-axis overlap % required before snapping (10..90)
         "wallpaper.enabled": true,       // Show or hide the desktop wallpaper
       
         "wallpaper.perMonitor": false,  // each monitor keeps its own wallpaper (off = one wallpaper on all of them)
