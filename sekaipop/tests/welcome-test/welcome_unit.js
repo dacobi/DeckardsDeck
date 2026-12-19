@@ -488,6 +488,18 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
     const qpRaw = read("modules/sekai/quickPanel/QuickPanel.qml")
     ok(/target: WelcomeService/.test(qpRaw) && /!WelcomeService\.active/.test(qpRaw) && /visible: root\.hotEdge && !WelcomeService\.active/.test(qpRaw) && /visible: \(shown \|\| keepAlive\) && !WelcomeService\.active/.test(qpRaw), "QuickPanel hard-closes and suppresses its Overlay window, hot edge, and focus grab whenever WelcomeService.active is true")
     ok(/id: wallpaperTriggerArea[\s\S]{0,280}acceptedButtons: Qt\.AllButtons[\s\S]{0,260}onPressed:[\s\S]{0,340}root\.openDefaultsPanel\(\)/.test(p2), "WelcomePageTwo interrupts fake-X-root or opens Defaults on mouse press after grace/arm")
+
+    // Demo mode wiring across WelcomeService, RegionService, region-action.sh, RecordingIndicator, and KeyBinds
+    ok(/function demo\(\)/.test(svc) && /function startDemo\(\)/.test(svc) && /function stopDemo\(\)/.test(svc) && /function toggleDemo\(\)/.test(svc), "WelcomeService exposes demo IPC and startDemo/stopDemo/toggleDemo")
+    ok(/RegionService\.startOutputRecording\(out, "system", true\)/.test(svc) && /_startDemoPlayback\(\)/.test(svc) && /_pauseDemoPlayback\(\)/.test(svc), "WelcomeService records focused monitor with forced system audio, suppresses REC pill on recorded screen, and starts/pauses playback")
+    const regSvc = read("services/RegionService.qml")
+    ok(/function startOutputRecording\(/.test(regSvc) && /property string suppressedIndicatorScreen: ""/.test(regSvc), "RegionService supports full-output recording and per-screen REC indicator suppression")
+    const regSh = read("scripts/system/region-action.sh")
+    ok(/record-output\)/.test(regSh) && /wf-recorder \$enc -o "\$out" --audio="\$sink\.monitor"/.test(regSh), "region-action.sh supports record-output with wf-recorder -o and system monitor audio")
+    const recInd = read("modules/sekai/onScreenDisplay/RecordingIndicator.qml")
+    ok(/RegionService\.suppressedIndicatorScreen/.test(recInd) && /WelcomeService\.demoActive/.test(recInd) && /WelcomeService\.stopDemo\(\)/.test(recInd), "RecordingIndicator hides on suppressed screen and stops Demo Mode on secondary-screen Stop click")
+    const kbSrc = read("modules/common/functions/KeyBinds.js")
+    ok(/id: "demomode", group: "Shell", name: "Demo mode", call: "welcome demo", bare: true/.test(kbSrc), "KeyBinds.js registers bare Shell action Demo mode -> welcome demo")
 }
 // ---- welcome-state.sh, the real script, in a throwaway state folder ----
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "welcome-test-"))

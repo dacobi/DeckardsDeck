@@ -191,6 +191,24 @@ case "$mode" in
             *)    exec wf-recorder $enc -g "$geom" -f "$file" ;;
         esac
         ;;
+    record-output)
+        out="$1"; sound="${2:-none}"; file="$3"
+        [ -n "$out" ] && [ -n "$file" ] || exit 2
+        have wf-recorder || { notify -i material:videocam "Recording" "wf-recorder is not installed"; exit 127; }
+        mkdir -p "$(dirname "$file")" || exit 1
+        enc=$(pick_encoder)
+        export PIPEWIRE_PROPS='{ sekaipop.internal = "recorder" application.id = "sekaipop.recorder" }'
+        export PULSE_PROP='sekaipop.internal=recorder application.id=sekaipop.recorder'
+        case "$sound" in
+            system)
+                sink=$(pactl get-default-sink 2>/dev/null)
+                if [ -n "$sink" ]; then exec wf-recorder $enc -o "$out" --audio="$sink.monitor" -f "$file"; fi
+                exec wf-recorder $enc -o "$out" --audio -f "$file"
+                ;;
+            mic)  exec wf-recorder $enc -o "$out" --audio -f "$file" ;;
+            *)    exec wf-recorder $enc -o "$out" -f "$file" ;;
+        esac
+        ;;
     encoder)
         pick_encoder
         ;;

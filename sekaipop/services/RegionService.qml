@@ -366,6 +366,7 @@ Singleton {
 
     // ===== recording =====
     property string recordFile: ""
+    property string suppressedIndicatorScreen: ""
     readonly property bool recording: recorder.running
 
     function startRecording(withSound, geometry) {
@@ -373,19 +374,36 @@ Singleton {
             return
         const dir = Quickshell.env("HOME") + "/Videos/Recordings"
         root.recordFile = dir + "/" + Qt.formatDateTime(new Date(), "yyyy-MM-dd_HH-mm-ss") + ".mp4"
+        root.suppressedIndicatorScreen = ""
         const sound = withSound ? SettingsService.get("region.audio") : "none"
         recorder.exec(["sh", root.script, "record", geometry, sound, root.recordFile])
+    }
+
+    function startOutputRecording(outputName, soundMode, suppressIndicator) {
+        if (recorder.running)
+            return false
+        const out = String(outputName || "").trim()
+        if (out === "")
+            return false
+        const dir = Quickshell.env("HOME") + "/Videos/Recordings"
+        root.recordFile = dir + "/" + Qt.formatDateTime(new Date(), "yyyy-MM-dd_HH-mm-ss") + ".mp4"
+        root.suppressedIndicatorScreen = suppressIndicator === true ? out : ""
+        const sound = String(soundMode || "none")
+        recorder.exec(["sh", root.script, "record-output", out, sound, root.recordFile])
+        return true
     }
 
     function stopRecording() {
         // SIGINT: wf-recorder needs it (not a kill) to finish the file.
         if (recorder.running)
             recorder.signal(2)
+        root.suppressedIndicatorScreen = ""
     }
 
     Process {
         id: recorder
         onExited: {
+            root.suppressedIndicatorScreen = ""
             if (root.recordFile !== "") {
                 Quickshell.execDetached(["sh", "-c",
                     "if [ -s \"$1\" ]; then notify-send -a \"Deckard's Deck\" -i material:videocam 'Recording saved' \"$1\"; "

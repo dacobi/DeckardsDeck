@@ -152,6 +152,7 @@ var ACTIONS = [
       // a restart is not an ipc call: recognise "pkill ... qs ... sekaipop"
       match: /pkill[^;|&]*\bqs\b[\s\S]*sekaipop/ },
     { id: "welcome", group: "Shell", name: "Welcome tour", call: "welcome show", more: true },
+    { id: "demomode", group: "Shell", name: "Demo mode", call: "welcome demo", bare: true },
     { id: "wallpaperrandom", group: "Shell", name: "Random wallpaper", call: "wallpaper random", more: true },
     { id: "clock", group: "Shell", name: "Next clock design", call: "clock nextDesign", bare: true },
     { id: "visualizer", group: "Shell", name: "Toggle visualizer", call: "visualizer toggle", bare: true },

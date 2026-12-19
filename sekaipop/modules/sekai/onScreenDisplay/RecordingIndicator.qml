@@ -63,6 +63,10 @@ Variants {
     }
 
     function stop() {
+        if (WelcomeService.demoActive) {
+            WelcomeService.stopDemo()
+            return
+        }
         if (RegionService.recording)
             RegionService.stopRecording()
         if (root.external)
@@ -78,7 +82,9 @@ Variants {
         screen: modelData
 
         readonly property var mt: Theme.of(win.screen)
-        property real revealed: root.recording ? 1 : 0
+        readonly property bool suppressed: RegionService.suppressedIndicatorScreen !== ""
+            && win.screen !== null && win.screen.name === RegionService.suppressedIndicatorScreen
+        property real revealed: (root.recording && !win.suppressed) ? 1 : 0
         Behavior on revealed {
             NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
         }

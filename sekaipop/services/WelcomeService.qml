@@ -2,6 +2,8 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
+import Quickshell.Services.Mpris
 import qs.modules.common
 
 // When the welcome screen (modules/sekai/welcome/) is on screen.
@@ -49,6 +51,11 @@ Singleton {
     property bool closing: false
     // This showing is the automatic one, so ending it writes the "seen" flag.
     property bool automatic: false
+    // Demo mode: records the focused monitor with system audio, starts playback,
+    // opens the Welcome Tour, and keeps recording until toggled off again.
+    property bool demoActive: false
+    property var _demoPlayer: null
+    property bool _demoUsedEox: false
 
     readonly property string script: Directories.script("state/welcome-state.sh")
     // The wallpaper and the settings have loaded, so the theme is the real one,
@@ -88,6 +95,135 @@ Singleton {
 
     function markSeen() {
         marker.running = true;
+    }
+
+    function _focusedOutputName() {
+        const f = Hyprland.focusedMonitor ? String(Hyprland.focusedMonitor.name || "") : "";
+        const screens = Quickshell.screens;
+        if (f !== "") {
+            for (let i = 0; i < screens.length; i++) {
+                if (screens[i] && screens[i].name === f)
+                    return f;
+            }
+        }
+        return (screens.length > 0 && screens[0]) ? String(screens[0].name || "") : "";
+    }
+
+    function _startDemoPlayback() {
+        root._demoPlayer = null;
+        root._demoUsedEox = false;
+        const list = Mpris.players.values;
+        for (let i = 0; i < list.length; i++) {
+            const p = list[i];
+            if (p && p.playbackState === MprisPlaybackState.Playing) {
+                root._demoPlayer = p;
+                return;
+            }
+        }
+        let candidate = null;
+        for (let i = 0; i < list.length; i++) {
+            const p = list[i];
+            if (!p || !p.canPlay)
+                continue;
+            if (p.trackTitle !== "") {
+                candidate = p;
+                break;
+            }
+            if (candidate === null)
+                candidate = p;
+        }
+        if (candidate !== null) {
+            root._demoPlayer = candidate;
+            candidate.play();
+            return;
+        }
+        if (EoxService.enabled && EoxService.playlist.length > 0) {
+            root._demoUsedEox = true;
+            EoxService.play();
+            return;
+        }
+        Quickshell.execDetached(["playerctl", "play"]);
+    }
+
+    function _pauseDemoPlayback() {
+        let pausedAny = false;
+        if (root._demoPlayer !== null) {
+            try {
+                if (root._demoPlayer.canPause) {
+                    root._demoPlayer.pause();
+                    pausedAny = true;
+                }
+            } catch (e) {}
+            root._demoPlayer = null;
+        }
+        if (root._demoUsedEox || EoxService.playbackState === "playing") {
+            EoxService.pause();
+            pausedAny = true;
+        }
+        root._demoUsedEox = false;
+        if (!pausedAny) {
+            const list = Mpris.players.values;
+            for (let i = 0; i < list.length; i++) {
+                const p = list[i];
+                if (p && p.playbackState === MprisPlaybackState.Playing && p.canPause) {
+                    p.pause();
+                    pausedAny = true;
+                }
+            }
+        }
+        if (!pausedAny)
+            Quickshell.execDetached(["playerctl", "pause"]);
+    }
+
+    function startDemo() {
+        if (root.demoActive || GameModeService.enabled)
+            return;
+        const out = root._focusedOutputName();
+        root.demoActive = true;
+        if (out !== "")
+            RegionService.startOutputRecording(out, "system", true);
+        demoLaunchTimer.restart();
+    }
+
+    function stopDemo() {
+        demoLaunchTimer.stop();
+        if (!root.demoActive && !RegionService.recording)
+            return;
+        root.demoActive = false;
+        root._pauseDemoPlayback();
+        if (RegionService.recording)
+            RegionService.stopRecording();
+        if (root.active)
+            root.beginClose();
+    }
+
+    function toggleDemo() {
+        if (root.demoActive)
+            root.stopDemo();
+        else
+            root.startDemo();
+    }
+
+    Timer {
+        id: demoLaunchTimer
+        interval: 350
+        repeat: false
+        onTriggered: {
+            if (!root.demoActive)
+                return;
+            root._startDemoPlayback();
+            root.open();
+        }
+    }
+
+    Connections {
+        target: RegionService
+        function onRecordingChanged() {
+            if (!RegionService.recording && root.demoActive && !demoLaunchTimer.running) {
+                root.demoActive = false;
+                root._pauseDemoPlayback();
+            }
+        }
     }
 
     function maybeCheck() {
@@ -137,8 +273,11 @@ Singleton {
         target: GameModeService
 
         function onEnabledChanged() {
-            if (GameModeService.enabled)
+            if (GameModeService.enabled) {
+                if (root.demoActive)
+                    root.stopDemo();
                 root.beginClose();
+            }
         }
     }
 
@@ -200,6 +339,18 @@ Singleton {
 
         function dismiss(): void {
             root.markSeen();
+        }
+
+        function demo(): void {
+            root.toggleDemo();
+        }
+
+        function demoStart(): void {
+            root.startDemo();
+        }
+
+        function demoStop(): void {
+            root.stopDemo();
         }
 
         function status(): string {
