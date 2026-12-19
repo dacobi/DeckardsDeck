@@ -194,7 +194,7 @@ FloatingWindow {
             EoxPlaylistFace {
                 id: dockedPl
                 visible: eoxWin.layout.docked
-                opacity: (EoxService.tearGhostActive && eoxWin.slot === EoxService.activeWindowSlot) ? 0.0 : 1.0
+                opacity: (EoxService.tearGhostActive && eoxWin.slot === EoxService.tearGhostSlot) ? 0.0 : 1.0
                 docked: true
                 x: eoxWin.layout.plX
                 y: eoxWin.layout.plY

@@ -460,6 +460,7 @@ Singleton {
             root.freePlaylistMapped = false
             root.freePlaylistReady = true
             root.tearGhostActive = false
+            root.tearGhostSlot = -1
             // Restore pixel-perfect Main width (460) while keeping resized height
             root.playlistW = 460
             root._resetSnapTracking()
@@ -646,6 +647,8 @@ Singleton {
     property int activeWindowSlot: 0
     property bool swappingWindow: false
     property var _swapJob: null
+    property var _cleanupJob: null
+    property int tearGhostSlot: -1
     property var slot0: ({
         mapped: true,
         ready: true,
@@ -703,9 +706,33 @@ Singleton {
         root._setSlot(other, root._makeSlotCfg(false, false))
     }
 
+    function _finishSwapCleanup() {
+        swapCleanupTimer.stop()
+        const c = root._cleanupJob
+        if (!c)
+            return
+        root._cleanupJob = null
+        if (c.oldSlot >= 0)
+            root._setSlot(c.oldSlot, root._makeSlotCfg(false, false))
+        if (c.hideFreePlAfter)
+            root.freePlaylistMapped = false
+        if (c.hideGhostAfter) {
+            root.tearGhostActive = false
+            root.tearGhostSlot = -1
+        }
+        root.swappingWindow = false
+        if (root.dockSide === "free" && root.playlistOpen)
+            root.notifyWindowActivity()
+        root.refreshLiveClients()
+        refreshToplevelsTimer.restart()
+    }
+
     function _beginDoubleBufferSwap(anchor, newDockSide, newPlaylistOpen, newShade, newDouble, opts) {
+        if (root._cleanupJob)
+            root._finishSwapCleanup()
         swapCommitTimer.stop()
         swapFallbackTimer.stop()
+        swapCleanupTimer.stop()
         hideFreePlTimer.stop()
 
         root.dockSide = newDockSide
@@ -722,8 +749,10 @@ Singleton {
             } else if (opts && opts.hideFreePlAfter) {
                 root.freePlaylistMapped = false
             }
-            if (opts && opts.hideGhostAfter)
+            if (opts && opts.hideGhostAfter) {
                 root.tearGhostActive = false
+                root.tearGhostSlot = -1
+            }
             root._syncActiveSlotDirect()
             return
         }
@@ -755,7 +784,7 @@ Singleton {
             hideGhostAfter: !!(opts && opts.hideGhostAfter)
         }
 
-        // Spawn spare slot invisibly ALREADY at exact final (winW × winH) while oldSlot stays visible!
+        // Map spare slot invisibly ALREADY at exact final (winW × winH) while oldSlot stays visible!
         root._setSlot(newSlot, root._makeSlotCfg(true, false))
 
         if (wantFreePl) {
@@ -767,6 +796,10 @@ Singleton {
         swapFallbackTimer.restart()
     }
 
+    // 2-phase overlap handoff:
+    // Phase 1: Reveal new slot (+ free Playlist if detaching) FIRST while outgoing surfaces stay visible.
+    // Phase 2 (24 ms later via swapCleanupTimer): Unmap old slot / old free Playlist / tear ghost once
+    // Qt's render thread has committed the new opaque Wayland buffer — zero blank frames!
     function _commitWindowSwap() {
         swapCommitTimer.stop()
         swapFallbackTimer.stop()
@@ -775,22 +808,17 @@ Singleton {
             return
         root._swapJob = null
 
-        // Reveal new slot (+ free Playlist if detaching) and hide old slot (+ old free Playlist / ghost) in ONE tick!
         root._setSlot(job.newSlot, root._makeSlotCfg(true, true))
         if (job.wantFreePl)
             root.freePlaylistReady = true
-        root._setSlot(job.oldSlot, root._makeSlotCfg(false, false))
-        if (job.hideFreePlAfter)
-            root.freePlaylistMapped = false
-        if (job.hideGhostAfter)
-            root.tearGhostActive = false
-
         root.activeWindowSlot = job.newSlot
-        root.swappingWindow = false
-        if (root.dockSide === "free" && root.playlistOpen)
-            root.notifyWindowActivity()
-        root.refreshLiveClients()
-        refreshToplevelsTimer.restart()
+
+        root._cleanupJob = {
+            oldSlot: job.oldSlot,
+            hideFreePlAfter: job.hideFreePlAfter,
+            hideGhostAfter: job.hideGhostAfter
+        }
+        swapCleanupTimer.restart()
     }
 
     Timer {
@@ -798,6 +826,13 @@ Singleton {
         interval: 16
         repeat: false
         onTriggered: root._commitWindowSwap()
+    }
+
+    Timer {
+        id: swapCleanupTimer
+        interval: 24
+        repeat: false
+        onTriggered: root._finishSwapCleanup()
     }
 
     Timer {
@@ -824,6 +859,8 @@ Singleton {
     }
 
     function beginTearGhost(dxPx, dyPx, factor, screenName) {
+        if (root._cleanupJob)
+            root._finishSwapCleanup()
         const anchor = root._captureMainAnchor()
         if (!anchor)
             return
@@ -831,6 +868,7 @@ Singleton {
         root._tearLastSnap = null
         root.tearGhostFactor = Math.max(0.25, Number(factor) || anchor.factor || root.lastUiFactor || 1.0)
         root.tearGhostScreenName = screenName || ""
+        root.tearGhostSlot = root.activeWindowSlot
         root.updateTearGhost(dxPx, dyPx)
         root.tearGhostActive = true
     }
@@ -867,6 +905,7 @@ Singleton {
         const a = root._tearAnchor
         if (!a) {
             root.tearGhostActive = false
+            root.tearGhostSlot = -1
             return
         }
         if (dxPx !== 0 || dyPx !== 0)
@@ -877,9 +916,11 @@ Singleton {
         root._tearAnchor = null
         root._tearLastSnap = null
 
-        // Dropped back onto the same docked edge: cancel smoothly with zero window swap
+        // Dropped back onto the same docked edge: reveal dockedPl first, then hide ghost 24ms later (0 blank frames)
         if (snap && snap.side === a.prevSide) {
-            root.tearGhostActive = false
+            root.tearGhostSlot = -1
+            root._cleanupJob = { oldSlot: -1, hideFreePlAfter: false, hideGhostAfter: true }
+            swapCleanupTimer.restart()
             return
         }
 
@@ -1675,9 +1716,12 @@ Singleton {
         root.shown = next
         if (next) {
             root.ensureEngine()
+            swapCleanupTimer.stop()
+            root._cleanupJob = null
             root.swappingWindow = false
             root._swapJob = null
             root.tearGhostActive = false
+            root.tearGhostSlot = -1
             root._syncActiveSlotDirect()
             refreshToplevelsTimer.restart()
             if (root.playlistOpen && root.dockSide === "free") {
@@ -1690,12 +1734,15 @@ Singleton {
             revealFreePlTimer.stop()
             revealFreePlFallback.stop()
             swapCommitTimer.stop()
+            swapCleanupTimer.stop()
             swapFallbackTimer.stop()
             root._pendingDetachMain = null
             root._pendingFreePos = null
             root._swapJob = null
+            root._cleanupJob = null
             root.swappingWindow = false
             root.tearGhostActive = false
+            root.tearGhostSlot = -1
             root.freePlaylistMapped = false
             root.freePlaylistReady = true
             root.liveMainClient = null
@@ -1780,9 +1827,12 @@ Singleton {
             root.sampleRate = root.currentTrack.sampleRate
             root.channels = root.currentTrack.channels || 2
         }
+        swapCleanupTimer.stop()
+        root._cleanupJob = null
         root.swappingWindow = false
         root._swapJob = null
         root.tearGhostActive = false
+        root.tearGhostSlot = -1
         root._syncActiveSlotDirect()
         root.loaded = true
         if (root.shown) {
