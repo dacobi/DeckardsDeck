@@ -265,6 +265,7 @@ ok(svcSrc.includes("EM.snapPlaylistWidth(") && svcSrc.includes("root.playlistW =
 ok(svcSrc.includes("_beginDoubleBufferSwap(") && svcSrc.includes("_commitWindowSwap(") && svcSrc.includes("_finishSwapCleanup(") && svcSrc.includes("pointerResyncTimer"), "EoxService uses 2-phase overlap zero-resize double-buffered EoxWindow swap with pointer re-sync");
 ok(svcSrc.includes("_visualMainRect("), "EoxService uses visual EoxFace bounds for free-window snap detection");
 ok(svcSrc.includes('"hyprctl", "clients", "-j"') && svcSrc.includes("isLiveWindow("), "EoxService polls live hyprctl clients directly to avoid Hyprland.toplevels zombies");
+ok(svcSrc.includes("function _isList(") && svcSrc.includes("root._isList(rawPaths)") && svcSrc.includes("root._isList(paths)") && svcSrc.includes("root._isList(rawTracks)"), "EoxService accepts Qt6 QVariantList across QObject/IPC boundaries");
 ok(svcSrc.includes("beginTearGhost(") && svcSrc.includes("updateTearGhost(") && svcSrc.includes("finishTearGhost("), "EoxService drives 144 Hz EoxTearGhost drag");
 ok(svcSrc.includes('event.name !== "openwindow"') && svcSrc.includes("freePlaylistReady"), "EoxService places detached Playlist on openwindow before revealing");
 
@@ -340,6 +341,8 @@ ok(desktopSrc.includes("Name=Echoes Of XMMS") && desktopSrc.includes("Icon=eox")
 const openShPath = path.join(top, "scripts/audio/eox-open.sh");
 const mimeShPath = path.join(top, "scripts/audio/eox-mime.sh");
 ok(fs.existsSync(openShPath) && fs.existsSync(mimeShPath), "eox-open.sh and eox-mime.sh exist");
+const openShSrc = fs.readFileSync(openShPath, "utf8");
+ok(openShSrc.includes("printf '%s\\n'") && openShSrc.includes("ipc call eox openUrls"), "eox-open.sh forwards newline-delimited paths to EOX openUrls IPC");
 
 // ===== 8. End-to-end sandboxed eox-mime.sh register / backup / restore test =====
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "eox-mime-test-"));

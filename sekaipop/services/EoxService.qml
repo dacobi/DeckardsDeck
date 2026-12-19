@@ -1706,8 +1706,13 @@ Singleton {
     }
 
     // ===== Playlist manipulation =====
+    // Accepts both native JS Arrays and Qt 6 QVariantList marshalled across QObject calls (e.g. IpcHandler).
+    function _isList(v) {
+        return !!v && typeof v === "object" && typeof v.length === "number"
+    }
+
     function addTracks(rawTracks, autoplayIfEmpty, forcePlayFirst) {
-        if (!Array.isArray(rawTracks) || rawTracks.length === 0)
+        if (!root._isList(rawTracks) || rawTracks.length === 0)
             return
         const wasEmpty = root.playlist.length === 0
         const startIdx = root.playlist.length
@@ -1738,7 +1743,7 @@ Singleton {
     }
 
     function addPaths(paths, autoplayIfEmpty, forcePlayFirst) {
-        if (!Array.isArray(paths) || paths.length === 0)
+        if (!root._isList(paths) || paths.length === 0)
             return
         const audio = []
         const m3us = []
@@ -1765,7 +1770,7 @@ Singleton {
         if (!root.enabled)
             return
         root.open()
-        if (!Array.isArray(rawPaths) || rawPaths.length === 0)
+        if (!root._isList(rawPaths) || rawPaths.length === 0)
             return
         const cleaned = []
         let hasUnknown = false
@@ -2181,18 +2186,34 @@ Singleton {
             if (path && path.trim() !== "")
                 root.addPaths([path.trim()], root.playlist.length === 0)
         }
-        function openUrls(jsonPaths: string): void {
+        function openUrls(rawPaths: string): void {
             if (!root.enabled)
                 return
+            const s = String(rawPaths || "").trim()
+            if (s === "") {
+                root.open()
+                return
+            }
             let list = []
-            try {
-                const parsed = JSON.parse(String(jsonPaths || "[]"))
-                if (Array.isArray(parsed))
-                    list = parsed
-            } catch (e) {
-                const s = String(jsonPaths || "").trim()
-                if (s !== "")
-                    list = [s]
+            if (s.charAt(0) === "[") {
+                try {
+                    const parsed = JSON.parse(s)
+                    if (root._isList(parsed)) {
+                        for (let i = 0; i < parsed.length; i++) {
+                            const item = String(parsed[i] || "").trim()
+                            if (item !== "")
+                                list.push(item)
+                        }
+                    }
+                } catch (e) {}
+            }
+            if (list.length === 0) {
+                const lines = s.split(/\r?\n/)
+                for (let i = 0; i < lines.length; i++) {
+                    const item = lines[i].trim()
+                    if (item !== "")
+                        list.push(item)
+                }
             }
             root.openExternalPaths(list)
         }
