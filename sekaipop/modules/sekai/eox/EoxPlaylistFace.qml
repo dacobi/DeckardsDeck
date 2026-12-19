@@ -15,8 +15,9 @@ Item {
     readonly property url hudDotTile: Directories.asset("images/hud-dot-tile.png")
 
     property bool docked: false
+    property bool shaded: false
     property int selectedIndex: -1
-    readonly property bool resizingDocked: face.docked && resizeArea.pressed
+    readonly property bool resizingDocked: face.docked && !face.shaded && resizeArea.pressed
 
     signal dragRequested()
     signal resizeRequested()
@@ -105,9 +106,11 @@ Item {
         }
     }
 
-    // Titlebar: free drag when undocked, immediate tear-off (>16px) when docked
+    // Titlebar (normal mode): free drag (>=4px) when undocked, tear-off (>=16px) when docked,
+    // double-click to toggle Playlist shade mode.
     Item {
         id: plHeader
+        visible: !face.shaded
         x: 8
         y: 4
         width: parent.width - 16
@@ -122,6 +125,7 @@ Item {
             property real pressX: 0
             property real pressY: 0
             property bool ghosting: false
+            property bool dragStarted: false
 
             onEntered: {
                 if (face.docked)
@@ -129,21 +133,26 @@ Item {
             }
 
             onPressed: mouse => {
-                if (!face.docked) {
-                    face.dragRequested()
-                    return
-                }
                 pressX = mouse.x
                 pressY = mouse.y
                 ghosting = false
-                EoxService.prepareWindowAnchor()
+                dragStarted = false
+                if (face.docked)
+                    EoxService.prepareWindowAnchor()
             }
 
             onPositionChanged: mouse => {
-                if (!face.docked || !pressed)
+                if (!pressed)
                     return
                 const dx = mouse.x - pressX
                 const dy = mouse.y - pressY
+                if (!face.docked) {
+                    if (!dragStarted && Math.hypot(dx, dy) >= 4) {
+                        dragStarted = true
+                        face.dragRequested()
+                    }
+                    return
+                }
                 if (!ghosting) {
                     if (Math.hypot(dx, dy) >= 16) {
                         ghosting = true
@@ -169,6 +178,8 @@ Item {
                     face.tearGhostDrop(0, 0)
                 }
             }
+
+            onDoubleClicked: EoxService.togglePlaylistShade()
         }
 
         Rectangle {
@@ -214,29 +225,191 @@ Item {
         CyberStripe {
             x: plTitle.x + plTitle.width + 8
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.max(8, plCloseBtn.x - x - 8)
+            width: Math.max(8, plControls.x - x - 8)
             height: 6
             barWidth: 2
             gap: 3
             color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.34)
         }
 
-        PlBtn {
-            id: plCloseBtn
+        Row {
+            id: plControls
             anchors.right: parent.right
             anchors.rightMargin: 6
             anchors.verticalCenter: parent.verticalCenter
-            width: 18
-            height: 16
-            icon: "close"
-            accent: true
-            onClicked: EoxService.setPlaylistOpen(false)
+            spacing: 4
+
+            PlBtn {
+                width: 18
+                height: 16
+                icon: "keyboard_arrow_up"
+                onClicked: EoxService.togglePlaylistShade()
+            }
+
+            PlBtn {
+                id: plCloseBtn
+                width: 18
+                height: 16
+                icon: "close"
+                accent: true
+                onClicked: EoxService.setPlaylistOpen(false)
+            }
+        }
+    }
+
+    // ===== SHADE MODE MINI BAR (36px, matching EoxFace shade strip) =====
+    Item {
+        id: plShadeBar
+        visible: face.shaded
+        anchors.fill: parent
+
+        // Drag (>=4px free / >=16px docked tear-off) + double-click to expand Playlist
+        MouseArea {
+            id: shadeDragArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+
+            property real pressX: 0
+            property real pressY: 0
+            property bool ghosting: false
+            property bool dragStarted: false
+
+            onEntered: {
+                if (face.docked)
+                    EoxService.prepareWindowAnchor()
+            }
+
+            onPressed: mouse => {
+                pressX = mouse.x
+                pressY = mouse.y
+                ghosting = false
+                dragStarted = false
+                if (face.docked)
+                    EoxService.prepareWindowAnchor()
+            }
+
+            onPositionChanged: mouse => {
+                if (!pressed)
+                    return
+                const dx = mouse.x - pressX
+                const dy = mouse.y - pressY
+                if (!face.docked) {
+                    if (!dragStarted && Math.hypot(dx, dy) >= 4) {
+                        dragStarted = true
+                        face.dragRequested()
+                    }
+                    return
+                }
+                if (!ghosting) {
+                    if (Math.hypot(dx, dy) >= 16) {
+                        ghosting = true
+                        face.tearGhostBegin(dx, dy)
+                    }
+                    return
+                }
+                face.tearGhostMove(dx, dy)
+            }
+
+            onReleased: mouse => {
+                if (!face.docked)
+                    return
+                const wasGhosting = ghosting
+                ghosting = false
+                if (wasGhosting)
+                    face.tearGhostDrop(mouse.x - pressX, mouse.y - pressY)
+            }
+
+            onCanceled: {
+                if (ghosting) {
+                    ghosting = false
+                    face.tearGhostDrop(0, 0)
+                }
+            }
+
+            onDoubleClicked: EoxService.togglePlaylistShade()
+        }
+
+        Rectangle {
+            id: shadeBadge
+            x: 10
+            anchors.verticalCenter: parent.verticalCenter
+            width: 28
+            height: 18
+            radius: 2
+            color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.18)
+            border.width: 1
+            border.color: mt.accentCyan
+            Text {
+                anchors.centerIn: parent
+                text: "PL"
+                color: mt.accentCyan
+                font.family: mt.monoFontFamily
+                font.pixelSize: 9
+                font.weight: Font.Black
+            }
+        }
+
+        Text {
+            anchors.left: shadeBadge.right
+            anchors.leftMargin: 8
+            anchors.right: shadeCountText.left
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            elide: Text.ElideRight
+            text: EoxService.currentTrack
+                ? EM.displayTitle(EoxService.currentTrack, EoxService.currentIndex)
+                : (EoxService.playlist.length > 0
+                    ? ("PLAYLIST READY — " + EoxService.playlist.length + " TRACKS")
+                    : "PLAYLIST EMPTY — DROP FILES")
+            color: mt.accentCyan
+            font.family: mt.monoFontFamily
+            font.pixelSize: 10
+            font.weight: Font.Bold
+        }
+
+        Text {
+            id: shadeCountText
+            anchors.right: shadeControls.left
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            text: EoxService.playlist.length > 0
+                ? ((EoxService.currentIndex >= 0 ? (EoxService.currentIndex + 1) : 0) + "/" + EoxService.playlist.length)
+                : "0/0"
+            color: mt.accentMint
+            font.family: mt.monoFontFamily
+            font.pixelSize: 10
+            font.weight: Font.Black
+        }
+
+        Row {
+            id: shadeControls
+            anchors.right: parent.right
+            anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 3
+
+            PlBtn {
+                width: 18
+                height: 20
+                icon: "keyboard_arrow_down"
+                onClicked: EoxService.togglePlaylistShade()
+            }
+
+            PlBtn {
+                width: 18
+                height: 20
+                icon: "close"
+                accent: true
+                onClicked: EoxService.setPlaylistOpen(false)
+            }
         }
     }
 
     // Smoked-glass LCD track list viewport
     CyberBox {
         id: listWell
+        visible: !face.shaded
         x: 10
         y: 32
         width: parent.width - 20
@@ -352,6 +525,7 @@ Item {
 
     // Bottom XMMS Playlist toolbar
     Row {
+        visible: !face.shaded
         x: 10
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 10
@@ -378,6 +552,7 @@ Item {
 
     // Total duration + bottom-right resize grip
     Text {
+        visible: !face.shaded
         anchors.right: resizeGrip.left
         anchors.rightMargin: 8
         anchors.bottom: parent.bottom
@@ -393,6 +568,7 @@ Item {
 
     Item {
         id: resizeGrip
+        visible: !face.shaded
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: 4

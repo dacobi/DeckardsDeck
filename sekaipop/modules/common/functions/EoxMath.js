@@ -246,6 +246,7 @@ function defaultState() {
         playlistW: 460,
         playlistH: 300,
         shadeMode: false,
+        playlistShadeMode: false,
         doubleSize: false,
         alwaysOnTop: false,
         vizMode: "bars",
@@ -284,6 +285,7 @@ function normalizeState(raw) {
         playlistW: Math.round(clamp(num(raw.playlistW, d.playlistW), 380, 1400)),
         playlistH: Math.round(clamp(num(raw.playlistH, d.playlistH), 210, 1200)),
         shadeMode: raw.shadeMode === true,
+        playlistShadeMode: raw.playlistShadeMode === true,
         doubleSize: raw.doubleSize === true,
         alwaysOnTop: raw.alwaysOnTop === true,
         vizMode: pick(VIZ_MODES, raw.vizMode, d.vizMode),
@@ -314,7 +316,7 @@ function compositeLayout(mainW, mainH, plW, plH, dockSide, playlistOpen) {
     var mw = Math.max(1, Math.round(num(mainW, 460)))
     var mh = Math.max(1, Math.round(num(mainH, 196)))
     var pw = Math.max(380, Math.round(num(plW, 460)))
-    var ph = Math.max(210, Math.round(num(plH, 300)))
+    var ph = Math.max(36, Math.round(num(plH, 300)))
     var docked = playlistOpen === true && (dockSide === "bottom" || dockSide === "right" || dockSide === "left")
     if (!docked) {
         return {

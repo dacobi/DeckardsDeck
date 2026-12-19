@@ -123,11 +123,34 @@ Item {
         }
     }
 
-    // Background drag surface (below interactive widgets)
+    // Background drag surface (below interactive widgets).
+    // Defers startSystemMove() by 4px so Qt receives double-clicks cleanly (e.g. expanding shade bar).
     MouseArea {
+        id: bgDragArea
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton
-        onPressed: face.dragRequested()
+        hoverEnabled: true
+        property real pressX: 0
+        property real pressY: 0
+        property bool dragStarted: false
+
+        onPressed: mouse => {
+            pressX = mouse.x
+            pressY = mouse.y
+            dragStarted = false
+        }
+        onPositionChanged: mouse => {
+            if (!pressed || dragStarted)
+                return
+            if (Math.hypot(mouse.x - pressX, mouse.y - pressY) >= 4) {
+                dragStarted = true
+                face.dragRequested()
+            }
+        }
+        onDoubleClicked: {
+            if (face.shade)
+                EoxService.toggleShade()
+        }
     }
 
     // ===== TOP TITLEBAR (normal mode) =====
@@ -138,6 +161,31 @@ Item {
         y: 3
         width: face.width - 12
         height: 20
+
+        // Classic XMMS titlebar: drag (>=4px) to move, double-click to toggle shade mode
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton
+            hoverEnabled: true
+            property real pressX: 0
+            property real pressY: 0
+            property bool dragStarted: false
+
+            onPressed: mouse => {
+                pressX = mouse.x
+                pressY = mouse.y
+                dragStarted = false
+            }
+            onPositionChanged: mouse => {
+                if (!pressed || dragStarted)
+                    return
+                if (Math.hypot(mouse.x - pressX, mouse.y - pressY) >= 4) {
+                    dragStarted = true
+                    face.dragRequested()
+                }
+            }
+            onDoubleClicked: EoxService.toggleShade()
+        }
 
         // Mini EOX emblem on far left
         Rectangle {
@@ -192,7 +240,7 @@ Item {
             color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.34)
         }
 
-        // Right window controls: Minimize, Shade, Close
+        // Right window controls: Shade toggle (▲ -> ▼ in shade bar) + Close
         Row {
             id: winControls
             anchors.right: parent.right
@@ -200,7 +248,6 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 4
 
-            DeckKey { width: 16; height: 15; icon: "keyboard_arrow_down"; iconSize: 13; onClicked: face.minimizeRequested() }
             DeckKey { width: 16; height: 15; icon: "keyboard_arrow_up"; iconSize: 13; onClicked: EoxService.toggleShade() }
             DeckKey { width: 16; height: 15; icon: "close"; iconSize: 12; accent: true; onClicked: face.closeRequested() }
         }

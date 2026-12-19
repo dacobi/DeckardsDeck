@@ -169,6 +169,16 @@ eq(layFree.docked, false, "free layout is not docked");
 eq(layFree.winW, 460, "free composite shrinks to mainW");
 eq(layFree.winH, 196, "free composite shrinks to mainH");
 
+// Shaded dual-strip mini-dock (36px Main + 36px Playlist)
+const layMiniRight = EM.compositeLayout(460, 36, 460, 36, "right", true);
+eq(layMiniRight.winW, 920, "shaded side-by-side mini-dock width = 920");
+eq(layMiniRight.winH, 36, "shaded side-by-side mini-dock height = 36");
+eq(layMiniRight.plH, 36, "shaded docked playlist keeps exact 36px height");
+const layMiniBottom = EM.compositeLayout(460, 36, 460, 36, "bottom", true);
+eq(layMiniBottom.winW, 460, "shaded stacked mini-dock width = 460");
+eq(layMiniBottom.winH, 72, "shaded stacked mini-dock height = 72");
+eq(layMiniBottom.plY, 36, "shaded stacked playlist flush at y=36");
+
 // ===== 6b. XMMS magnetic window snapping (bottom, right, left — never top) =====
 const mainRect = { x: 1000, y: 500, w: 460, h: 196 };
 
@@ -250,7 +260,7 @@ ok(svcSrc.includes('target: "eox"'), "EoxService exposes IPC target eox");
 ok(svcSrc.includes("EM.detectPlaylistSnap(") && svcSrc.includes("EM.compositeLayout("), "EoxService runs composite snap controller");
 ok(svcSrc.includes("detachDockedPlaylist(") && svcSrc.includes("_batchResizeMoveCmd("), "EoxService uses atomic hyprctl --batch resize+move on detach/merge");
 ok(svcSrc.includes("EM.snapPlaylistWidth(") && svcSrc.includes("root.playlistW = 460"), "EoxService snaps width to 460 and resets width on Playlist close");
-ok(svcSrc.includes("_beginDoubleBufferSwap(") && svcSrc.includes("_commitWindowSwap(") && svcSrc.includes("_finishSwapCleanup("), "EoxService uses 2-phase overlap zero-resize double-buffered EoxWindow swap");
+ok(svcSrc.includes("_beginDoubleBufferSwap(") && svcSrc.includes("_commitWindowSwap(") && svcSrc.includes("_finishSwapCleanup(") && svcSrc.includes("pointerResyncTimer"), "EoxService uses 2-phase overlap zero-resize double-buffered EoxWindow swap with pointer re-sync");
 ok(svcSrc.includes("_visualMainRect("), "EoxService uses visual EoxFace bounds for free-window snap detection");
 ok(svcSrc.includes('"hyprctl", "clients", "-j"') && svcSrc.includes("isLiveWindow("), "EoxService polls live hyprctl clients directly to avoid Hyprland.toplevels zombies");
 ok(svcSrc.includes("beginTearGhost(") && svcSrc.includes("updateTearGhost(") && svcSrc.includes("finishTearGhost("), "EoxService drives 144 Hz EoxTearGhost drag");
@@ -264,6 +274,7 @@ ok(faceSrc.includes("EqualizerService") || faceSrc.includes("EoxService.openEqua
 ok(faceSrc.includes("EoxService.togglePlaylist()"), "EoxFace PL button toggles Playlist");
 ok(faceSrc.includes('text: "ECHOES OF XMMS"') && faceSrc.includes('text: "EOX"'), "EoxFace titlebar shows EOX / ECHOES OF XMMS branding");
 ok(faceSrc.includes("CyberBox"), "EoxFace uses cyberpunk CyberBox geometry");
+ok(faceSrc.includes("onDoubleClicked: EoxService.toggleShade()") && !faceSrc.includes("face.minimizeRequested()"), "EoxFace has single shade arrow toggle and double-click titlebar shade");
 
 const winSrc = read("modules/sekai/eox/EoxWindow.qml");
 ok(winSrc.includes("FloatingWindow"), "EoxWindow uses Quickshell FloatingWindow");
@@ -275,6 +286,7 @@ ok(winSrc.includes("Qt.size(eoxWin.winW, eoxWin.winH)") && winSrc.includes("resi
 
 const plFaceSrc = read("modules/sekai/eox/EoxPlaylistFace.qml");
 ok(plFaceSrc.includes("tearGhostBegin") && plFaceSrc.includes("Math.hypot(dx, dy) >= 16"), "EoxPlaylistFace drives 144 Hz EoxTearGhost past 16px");
+ok(plFaceSrc.includes("EoxService.togglePlaylistShade()") && plFaceSrc.includes("keyboard_arrow_up") && plFaceSrc.includes("keyboard_arrow_down"), "EoxPlaylistFace supports independent shade mode toggle & double-click");
 const ghostFileSrc = read("modules/sekai/eox/EoxTearGhost.qml");
 ok(ghostFileSrc.includes("WlrLayer.Overlay") && ghostFileSrc.includes("sekaipop-eox-tear"), "EoxTearGhost is a click-through Overlay PanelWindow");
 

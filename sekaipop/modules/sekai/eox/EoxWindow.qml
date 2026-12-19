@@ -26,11 +26,12 @@ FloatingWindow {
     readonly property real factor: eoxWin.uiScale * eoxWin.zoom
 
     readonly property real mainDesignH: eoxWin.slotCfg.shadeMode ? 36 : 196
+    readonly property real plDesignH: eoxWin.slotCfg.playlistShadeMode ? 36 : eoxWin.slotCfg.playlistH
     readonly property var layout: EM.compositeLayout(
         460,
         eoxWin.mainDesignH,
         eoxWin.slotCfg.playlistW,
-        eoxWin.slotCfg.playlistH,
+        eoxWin.plDesignH,
         eoxWin.slotCfg.dockSide,
         eoxWin.slotCfg.playlistOpen
     )
@@ -196,6 +197,7 @@ FloatingWindow {
                 visible: eoxWin.layout.docked
                 opacity: (EoxService.tearGhostActive && eoxWin.slot === EoxService.tearGhostSlot) ? 0.0 : 1.0
                 docked: true
+                shaded: eoxWin.slotCfg.playlistShadeMode === true
                 x: eoxWin.layout.plX
                 y: eoxWin.layout.plY
                 width: eoxWin.layout.plW

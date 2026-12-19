@@ -47,7 +47,7 @@ PanelWindow {
 
     readonly property real factor: Math.max(0.25, EoxService.tearGhostFactor || EoxService.lastUiFactor || 1.0)
     readonly property int ghostW: Math.round(EoxService.playlistW * ghostWin.factor)
-    readonly property int ghostH: Math.round(EoxService.playlistH * ghostWin.factor)
+    readonly property int ghostH: Math.round(EoxService.effectivePlaylistH * ghostWin.factor)
 
     Item {
         x: Math.round(EoxService.tearGhostX - ghostWin.monX)
@@ -62,6 +62,7 @@ PanelWindow {
             EoxPlaylistFace {
                 anchors.fill: parent
                 docked: false
+                shaded: EoxService.playlistShadeMode
                 enabled: false
             }
         }

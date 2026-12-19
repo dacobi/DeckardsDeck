@@ -20,8 +20,9 @@ FloatingWindow {
     color: "transparent"
 
     implicitWidth: Math.round(EoxService.playlistW * plWin.factor)
-    implicitHeight: Math.round(EoxService.playlistH * plWin.factor)
-    minimumSize: Qt.size(Math.round(380 * plWin.factor), Math.round(210 * plWin.factor))
+    implicitHeight: Math.round(EoxService.effectivePlaylistH * plWin.factor)
+    minimumSize: Qt.size(Math.round(380 * plWin.factor), Math.round((EoxService.playlistShadeMode ? 36 : 210) * plWin.factor))
+    maximumSize: Qt.size(Math.round(1400 * plWin.factor), Math.round((EoxService.playlistShadeMode ? 36 : 1200) * plWin.factor))
 
     onVisibleChanged: {
         if (visible && EoxService.alwaysOnTop)
@@ -38,7 +39,7 @@ FloatingWindow {
     }
 
     onHeightChanged: {
-        if (visible && height >= 100) {
+        if (visible && !EoxService.playlistShadeMode && height >= 100) {
             EoxService.setPlaylistSize(EoxService.playlistW, Math.round(height / Math.max(0.1, plWin.factor)), true)
             EoxService.notifyWindowActivity()
         }
@@ -84,6 +85,7 @@ FloatingWindow {
                 id: plFace
                 anchors.fill: parent
                 docked: false
+                shaded: EoxService.playlistShadeMode
                 onDragRequested: {
                     EoxService.notifyWindowActivity()
                     plWin.startSystemMove()

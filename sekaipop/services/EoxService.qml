@@ -24,6 +24,8 @@ Singleton {
     property int playlistH: 300
     property real lastUiFactor: 1.0
     property bool shadeMode: false
+    property bool playlistShadeMode: false
+    readonly property int effectivePlaylistH: root.playlistShadeMode ? 36 : root.playlistH
     property bool doubleSize: false
     property bool alwaysOnTop: false
     property string vizMode: "bars"          // "bars" | "wave" | "off"
@@ -428,6 +430,30 @@ Singleton {
         root.persist()
     }
 
+    function togglePlaylistShade() {
+        const nextShade = !root.playlistShadeMode
+        if (root.dockSide !== "free" && root.playlistOpen) {
+            const anchor = root._captureMainAnchor()
+            root._beginDoubleBufferSwap(anchor, root.dockSide, root.playlistOpen, root.shadeMode, root.doubleSize, {
+                playlistShadeMode: nextShade
+            })
+        } else {
+            root.playlistShadeMode = nextShade
+            root._syncActiveSlotDirect()
+            if (root.playlistOpen && root.dockSide === "free") {
+                const pl = root._findEoxWindow("EOX Playlist")
+                if (pl && pl.addr) {
+                    const f = Math.max(0.25, root.lastUiFactor || 1.0)
+                    const rw = Math.round(root.playlistW * f)
+                    const rh = Math.round((nextShade ? 36 : root.playlistH) * f)
+                    Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(pl.addr, rw, rh, pl.x, pl.y)])
+                    root._pinPlAt(pl.addr, pl.x, pl.y, -1)
+                }
+            }
+        }
+        root.persist()
+    }
+
     function toggleDoubleSize() {
         const anchor = root._captureMainAnchor()
         root._beginDoubleBufferSwap(anchor, root.dockSide, root.playlistOpen, root.shadeMode, !root.doubleSize, null)
@@ -657,6 +683,7 @@ Singleton {
         playlistW: 460,
         playlistH: 300,
         shadeMode: false,
+        playlistShadeMode: false,
         doubleSize: false
     })
     property var slot1: ({
@@ -667,6 +694,7 @@ Singleton {
         playlistW: 460,
         playlistH: 300,
         shadeMode: false,
+        playlistShadeMode: false,
         doubleSize: false
     })
 
@@ -688,6 +716,7 @@ Singleton {
             playlistW: root.playlistW,
             playlistH: root.playlistH,
             shadeMode: root.shadeMode,
+            playlistShadeMode: root.playlistShadeMode,
             doubleSize: root.doubleSize
         }
     }
@@ -725,6 +754,41 @@ Singleton {
             root.notifyWindowActivity()
         root.refreshLiveClients()
         refreshToplevelsTimer.restart()
+        if (c.oldSlot >= 0)
+            pointerResyncTimer.restart()
+    }
+
+    // Re-trigger Hyprland wl_pointer.enter on the newly revealed EoxWindow slot when the user
+    // hasn't moved the cursor 1px (atomic +1/-1 batch nudge at the exact same pixel).
+    Timer {
+        id: pointerResyncTimer
+        interval: 18
+        repeat: false
+        onTriggered: {
+            if (!root.shown || root.swappingWindow || cursorPosProc.running)
+                return
+            cursorPosProc.running = true
+        }
+    }
+
+    Process {
+        id: cursorPosProc
+        command: ["hyprctl", "-j", "cursorpos"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let p = null
+                try { p = JSON.parse(String(text || "")) } catch (e) {}
+                if (!p || typeof p.x !== "number" || typeof p.y !== "number")
+                    return
+                const x = Math.round(p.x)
+                const y = Math.round(p.y)
+                const nx = x + 1
+                const batch = root.usingLua
+                    ? ("dispatch hl.dsp.cursor.move({ x = " + nx + ", y = " + y + " }) ; dispatch hl.dsp.cursor.move({ x = " + x + ", y = " + y + " })")
+                    : ("dispatch movecursor " + nx + " " + y + " ; dispatch movecursor " + x + " " + y)
+                Quickshell.execDetached(["hyprctl", "--batch", batch])
+            }
+        }
     }
 
     function _beginDoubleBufferSwap(anchor, newDockSide, newPlaylistOpen, newShade, newDouble, opts) {
@@ -738,6 +802,8 @@ Singleton {
         root.dockSide = newDockSide
         root.playlistOpen = newPlaylistOpen
         root.shadeMode = newShade
+        if (opts && opts.playlistShadeMode !== undefined)
+            root.playlistShadeMode = opts.playlistShadeMode === true
         root.doubleSize = newDouble
 
         if (!anchor || !anchor.addr) {
@@ -879,7 +945,7 @@ Singleton {
             return
         const f = root.tearGhostFactor
         const plW = Math.round(root.playlistW * f)
-        const plH = Math.round(root.playlistH * f)
+        const plH = Math.round(root.effectivePlaylistH * f)
         const rawX = Math.round(a.plX + dxPx)
         const rawY = Math.round(a.plY + dyPx)
         const mainRect = {
@@ -954,7 +1020,7 @@ Singleton {
     function _currentLayout() {
         const mainDesignW = 460
         const mainDesignH = root.shadeMode ? 36 : 196
-        return EM.compositeLayout(mainDesignW, mainDesignH, root.playlistW, root.playlistH, root.dockSide, root.playlistOpen)
+        return EM.compositeLayout(mainDesignW, mainDesignH, root.playlistW, root.effectivePlaylistH, root.dockSide, root.playlistOpen)
     }
 
     function _visualMainRect(mainWin) {
@@ -1093,7 +1159,7 @@ Singleton {
             return
         const f = Math.max(0.25, root.lastUiFactor || 1.0)
         const rw = Math.round(root.playlistW * f)
-        const rh = Math.round(root.playlistH * f)
+        const rh = Math.round(root.effectivePlaylistH * f)
         const rx = Math.round(targetX)
         const ry = Math.round(targetY)
         root._pinPlJob = { addr: addr, x: rx, y: ry, ws: ws, tries: 2 }
@@ -1350,7 +1416,7 @@ Singleton {
         revealFreePlFallback.stop()
         root._pendingDetachMain = null
         const f = Math.max(0.25, root.lastUiFactor || 1.0)
-        root.setPlaylistSize(Math.round(pl.w / f), Math.round(pl.h / f), false)
+        root.setPlaylistSize(Math.round(pl.w / f), root.playlistShadeMode ? root.playlistH : Math.round(pl.h / f), false)
 
         const anchor = main ? {
             addr: main.addr,
@@ -1736,6 +1802,7 @@ Singleton {
             swapCommitTimer.stop()
             swapCleanupTimer.stop()
             swapFallbackTimer.stop()
+            pointerResyncTimer.stop()
             root._pendingDetachMain = null
             root._pendingFreePos = null
             root._swapJob = null
@@ -1783,6 +1850,7 @@ Singleton {
             playlistW: root.playlistW,
             playlistH: root.playlistH,
             shadeMode: root.shadeMode,
+            playlistShadeMode: root.playlistShadeMode,
             doubleSize: root.doubleSize,
             alwaysOnTop: root.alwaysOnTop,
             vizMode: root.vizMode,
@@ -1811,6 +1879,7 @@ Singleton {
         root.freePlaylistReady = true
         root.freePlaylistMapped = st.shown && st.playlistOpen && st.dockSide === "free"
         root.shadeMode = st.shadeMode
+        root.playlistShadeMode = st.playlistShadeMode
         root.doubleSize = st.doubleSize
         root.alwaysOnTop = st.alwaysOnTop
         root.vizMode = st.vizMode
