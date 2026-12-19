@@ -278,6 +278,7 @@ Singleton {
         "eox.snapDistance": 20,          // magnetic snap distance on snap axis in px (6..60)
         "eox.snapAlignment": 50,         // minimum opposite-axis overlap % required before snapping (10..90)
         "eox.ytdlpEnabled": false,       // opt-in yt-dlp remote audio/playlist streaming (+ADD -> +URL)
+        "eox.ytdlpRetries": 5,           // max automatic stream retries on yt-dlp/FFmpeg open failure (0..15)
         "wallpaper.enabled": true,       // Show or hide the desktop wallpaper
       
         "wallpaper.perMonitor": false,  // each monitor keeps its own wallpaper (off = one wallpaper on all of them)

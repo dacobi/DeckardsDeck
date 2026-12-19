@@ -480,6 +480,7 @@ Item {
                 readonly property bool isCurrent: index === EoxService.currentIndex
                 readonly property bool isSelected: index === face.selectedIndex
                 readonly property bool isStream: rowItem.modelData?.isStream === true || EM.isStreamUrl(rowItem.modelData?.path || "")
+                readonly property bool isCachedStream: rowItem.isStream && EoxService.isStreamCached(rowItem.modelData?.path || "", EoxService.streamCacheVersion)
 
                 width: trackList.width
                 height: 24
@@ -527,13 +528,17 @@ Item {
                     width: 24
                     height: 13
                     radius: 2
-                    color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.14)
+                    color: rowItem.isCachedStream
+                        ? Qt.rgba(mt.accentMint.r, mt.accentMint.g, mt.accentMint.b, 0.24)
+                        : Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.08)
                     border.width: 1
-                    border.color: Qt.alpha(mt.accentCyan, 0.78)
+                    border.color: rowItem.isCachedStream
+                        ? mt.accentMint
+                        : Qt.alpha(mt.accentCyan, 0.45)
                     Text {
                         anchors.centerIn: parent
                         text: "NET"
-                        color: mt.accentCyan
+                        color: rowItem.isCachedStream ? mt.accentMint : Qt.alpha(mt.accentCyan, 0.65)
                         font.family: mt.monoFontFamily
                         font.pixelSize: 7
                         font.weight: Font.Black

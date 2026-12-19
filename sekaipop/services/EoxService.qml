@@ -17,6 +17,11 @@ Singleton {
 
     readonly property bool enabled: SettingsService.flag("eox.enabled")
     readonly property bool ytdlpEnabled: SettingsService.flag("eox.ytdlpEnabled")
+    readonly property int ytdlpRetries: {
+        const raw = SettingsService.get("eox.ytdlpRetries")
+        const v = Number(raw)
+        return Math.round(EM.clamp(isFinite(v) ? v : 5, 0, 15))
+    }
     readonly property string openMode: String(SettingsService.get("eox.openMode") || "append_play")
     readonly property int snapDistance: Math.round(EM.clamp(Number(SettingsService.get("eox.snapDistance")) || 20, 6, 60))
     readonly property int snapAlignment: Math.round(EM.clamp(Number(SettingsService.get("eox.snapAlignment")) || 50, 10, 90))
@@ -80,11 +85,18 @@ Singleton {
     property string ytdlpStatus: ""
     property int urlBarFocusSeq: 0
     property var _streamCache: ({})
+    property int streamCacheVersion: 0
+    property var _prefetchFailed: ({})
+    property var _activeStreamLoad: null
+    property int _autoSkipStreak: 0
     property int _resolveSerial: 0
     property int _resolveActiveSerial: 0
     property string _resolveActiveUrl: ""
     property var _resolveActiveTrack: null
+    property bool _resolveGotOutput: false
     property var _resolveQueuedJob: null
+    property string _prefetchActiveUrl: ""
+    property var _prefetchActiveTrack: null
     property bool _inspectAutoplay: false
     property var _inspectQueue: []
 
@@ -158,6 +170,78 @@ Singleton {
         SettingsService.set("eox.snapAlignment", Math.round(EM.clamp(pct, 10, 90)))
     }
 
+    function setYtdlpRetries(count) {
+        SettingsService.set("eox.ytdlpRetries", Math.round(EM.clamp(count, 0, 15)))
+    }
+
+    function isStreamCached(url, _ver) {
+        const u = String(url || "").trim()
+        if (u === "")
+            return false
+        const c = root._streamCache[u]
+        return !!(c && c.streamUrl && c.expiresAt > Date.now())
+    }
+
+    function _cacheStreamEntry(srcUrl, entry) {
+        const nextCache = Object.assign({}, root._streamCache)
+        nextCache[srcUrl] = entry
+        root._streamCache = nextCache
+        if (root._prefetchFailed[srcUrl]) {
+            const nextFail = Object.assign({}, root._prefetchFailed)
+            delete nextFail[srcUrl]
+            root._prefetchFailed = nextFail
+        }
+        root.streamCacheVersion += 1
+    }
+
+    function _evictStreamEntry(srcUrl) {
+        if (!srcUrl || !root._streamCache[srcUrl])
+            return
+        const nextCache = Object.assign({}, root._streamCache)
+        delete nextCache[srcUrl]
+        root._streamCache = nextCache
+        root.streamCacheVersion += 1
+    }
+
+    function _findNextPrefetchCandidate() {
+        const list = root.playlist
+        const n = list.length
+        if (n === 0)
+            return null
+        const base = root.currentIndex >= 0 ? root.currentIndex : -1
+        for (let offset = 1; offset <= n; offset++) {
+            const idx = (base + offset) % n
+            const t = list[idx]
+            if (!t || !EM.isStreamUrl(t.path))
+                continue
+            if (root.isStreamCached(t.path, root.streamCacheVersion))
+                continue
+            if (root._prefetchFailed[t.path])
+                continue
+            return { index: idx, url: t.path, track: t }
+        }
+        return null
+    }
+
+    function _scheduleNextPrefetch(delayMs) {
+        if (!root.enabled || !root.ytdlpEnabled || !root.shown || root.playlist.length === 0)
+            return
+        if (ytdlpPrefetchProc.running || ytdlpResolveProc.running || ytdlpInspectProc.running || streamRetryTimer.running)
+            return
+        if (!root._findNextPrefetchCandidate())
+            return
+        prefetchTimer.interval = Math.max(250, Number(delayMs) || 1500)
+        prefetchTimer.restart()
+    }
+
+    function _stopPrefetch() {
+        prefetchTimer.stop()
+        root._prefetchActiveUrl = ""
+        root._prefetchActiveTrack = null
+        if (ytdlpPrefetchProc.running)
+            ytdlpPrefetchProc.running = false
+    }
+
     function checkYtdlp() {
         if (ytdlpCheckProc.running)
             return
@@ -175,6 +259,9 @@ Singleton {
                 ytdlpInstallProc.running = true
             }
         } else {
+            streamRetryTimer.stop()
+            root._stopPrefetch()
+            root._activeStreamLoad = null
             root.ytdlpInstalling = false
             root.ytdlpBusy = false
             root.ytdlpStatus = ""
@@ -219,9 +306,10 @@ Singleton {
         return true
     }
 
-    function _startStreamResolve(serial, url, tr) {
+    function _startStreamResolve(serial, url, tr, statusLabel) {
+        root._stopPrefetch()
         if (ytdlpResolveProc.running) {
-            root._resolveQueuedJob = { serial: serial, url: url, track: tr }
+            root._resolveQueuedJob = { serial: serial, url: url, track: tr, statusLabel: statusLabel || "" }
             ytdlpResolveProc.running = false
             return
         }
@@ -229,10 +317,41 @@ Singleton {
         root._resolveActiveSerial = serial
         root._resolveActiveUrl = url
         root._resolveActiveTrack = tr
+        root._resolveGotOutput = false
         root.ytdlpBusy = true
-        root.ytdlpStatus = "RESOLVING STREAM..."
+        root.ytdlpStatus = (statusLabel && statusLabel !== "") ? statusLabel : "RESOLVING STREAM..."
         ytdlpResolveProc.command = ["bash", root.ytdlpScript, "resolve", url]
         ytdlpResolveProc.running = true
+    }
+
+    function _handleStreamLoadFailure(serial, errMsg) {
+        const job = root._activeStreamLoad
+        if (!job || job.serial !== serial)
+            return false
+        root._evictStreamEntry(job.url)
+        if (job.attempt < job.maxRetries) {
+            job.attempt += 1
+            root.lastError = ""
+            root.ytdlpBusy = true
+            root.ytdlpStatus = "RETRY " + job.attempt + "/" + job.maxRetries + "..."
+            streamRetryTimer.interval = Math.min(2500, 500 + job.attempt * 350)
+            streamRetryTimer.restart()
+            return true
+        }
+        root._activeStreamLoad = null
+        if (!ytdlpInspectProc.running) {
+            root.ytdlpBusy = false
+            root.ytdlpStatus = ""
+        }
+        const suffix = job.maxRetries > 0 ? (" (after " + job.maxRetries + " retries)") : ""
+        root.lastError = String(errMsg || "Could not play audio stream") + suffix
+        if (job.autoAdvance && root.playlist.length > 1 && root._autoSkipStreak + 1 < root.playlist.length) {
+            root._autoSkipStreak += 1
+            const nextIdx = EM.nextTrackIndex(job.index, root.playlist.length, root.shuffle, root.repeatMode, false)
+            if (nextIdx >= 0 && nextIdx !== job.index)
+                root.playIndex(nextIdx, true)
+        }
+        return true
     }
 
     function setEnabled(value) {
@@ -359,10 +478,87 @@ Singleton {
                 root._inspectAutoplay = next.autoplay === true
                 ytdlpInspectProc.command = ["bash", root.ytdlpScript, "inspect", next.url]
                 ytdlpInspectProc.running = true
-            } else if (!ytdlpResolveProc.running) {
+            } else if (!ytdlpResolveProc.running && !streamRetryTimer.running) {
                 root.ytdlpBusy = false
                 root.ytdlpStatus = ""
+                if (root.playbackState === "playing")
+                    root._scheduleNextPrefetch(1500)
             }
+        }
+    }
+
+    Timer {
+        id: streamRetryTimer
+        interval: 800
+        repeat: false
+        onTriggered: {
+            const job = root._activeStreamLoad
+            if (!job || job.serial !== root._resolveSerial)
+                return
+            root._startStreamResolve(job.serial, job.url, job.track, "RETRY " + job.attempt + "/" + job.maxRetries + "...")
+        }
+    }
+
+    Timer {
+        id: prefetchTimer
+        interval: 1500
+        repeat: false
+        onTriggered: {
+            if (!root.enabled || !root.ytdlpEnabled || !root.shown)
+                return
+            if (ytdlpPrefetchProc.running || ytdlpResolveProc.running || ytdlpInspectProc.running || streamRetryTimer.running)
+                return
+            const cand = root._findNextPrefetchCandidate()
+            if (!cand)
+                return
+            root._prefetchActiveUrl = cand.url
+            root._prefetchActiveTrack = cand.track
+            ytdlpPrefetchProc.command = ["bash", root.ytdlpScript, "resolve", cand.url]
+            ytdlpPrefetchProc.running = true
+        }
+    }
+
+    Process {
+        id: ytdlpPrefetchProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const srcUrl = root._prefetchActiveUrl
+                if (srcUrl === "")
+                    return
+                let res = null
+                try { res = JSON.parse(String(text || "").trim()) } catch (e) {}
+                if (!res || res.ok !== true || !res.streamUrl) {
+                    const nextFail = Object.assign({}, root._prefetchFailed)
+                    nextFail[srcUrl] = true
+                    root._prefetchFailed = nextFail
+                    return
+                }
+                const tr = root._prefetchActiveTrack || ({})
+                const entry = {
+                    streamUrl: String(res.streamUrl || ""),
+                    headers: String(res.headers || ""),
+                    title: String(res.title || tr.title || ""),
+                    artist: String(res.artist || tr.artist || ""),
+                    album: String(res.album || tr.album || ""),
+                    duration: Number(res.duration) > 0 ? Number(res.duration) : Number(tr.duration || 0),
+                    artUrl: String(res.artUrl || ""),
+                    expiresAt: Date.now() + 7200 * 1000
+                }
+                root._cacheStreamEntry(srcUrl, entry)
+                root.patchTrackMeta({
+                    path: srcUrl,
+                    title: entry.title,
+                    artist: entry.artist,
+                    album: entry.album,
+                    duration: entry.duration,
+                    artUrl: entry.artUrl
+                })
+            }
+        }
+        onExited: {
+            root._prefetchActiveUrl = ""
+            root._prefetchActiveTrack = null
+            root._scheduleNextPrefetch(1500)
         }
     }
 
@@ -370,12 +566,15 @@ Singleton {
         id: ytdlpResolveProc
         stdout: StdioCollector {
             onStreamFinished: {
+                root._resolveGotOutput = true
                 if (root._resolveActiveSerial !== root._resolveSerial)
                     return
                 let res = null
                 try { res = JSON.parse(String(text || "").trim()) } catch (e) {}
                 if (!res || res.ok !== true || !res.streamUrl) {
-                    root.lastError = (res && res.error) ? String(res.error) : "Could not resolve audio stream"
+                    const err = (res && res.error) ? String(res.error) : "Could not resolve audio stream"
+                    if (!root._handleStreamLoadFailure(root._resolveActiveSerial, err))
+                        root.lastError = err
                     return
                 }
                 const srcUrl = root._resolveActiveUrl
@@ -390,9 +589,7 @@ Singleton {
                     artUrl: String(res.artUrl || ""),
                     expiresAt: Date.now() + 7200 * 1000
                 }
-                const nextCache = Object.assign({}, root._streamCache)
-                nextCache[srcUrl] = entry
-                root._streamCache = nextCache
+                root._cacheStreamEntry(srcUrl, entry)
 
                 root.patchTrackMeta({
                     path: srcUrl,
@@ -405,6 +602,7 @@ Singleton {
                 root.lastError = ""
                 if (entry.artUrl !== "")
                     root.artUrl = entry.artUrl
+                root.ytdlpStatus = "OPENING STREAM..."
                 root.sendCmd({
                     cmd: "load",
                     path: entry.streamUrl,
@@ -423,11 +621,15 @@ Singleton {
                 const q = root._resolveQueuedJob
                 root._resolveQueuedJob = null
                 if (q.serial === root._resolveSerial) {
-                    root._startStreamResolve(q.serial, q.url, q.track)
+                    root._startStreamResolve(q.serial, q.url, q.track, q.statusLabel)
                     return
                 }
             }
-            if (!ytdlpInspectProc.running) {
+            if (!root._resolveGotOutput && root._resolveActiveSerial === root._resolveSerial && root._activeStreamLoad) {
+                root._handleStreamLoadFailure(root._resolveActiveSerial, "yt-dlp failed to resolve stream")
+                return
+            }
+            if (!ytdlpInspectProc.running && !streamRetryTimer.running && !root._activeStreamLoad) {
                 root.ytdlpBusy = false
                 root.ytdlpStatus = ""
             }
@@ -578,24 +780,37 @@ Singleton {
                 root.wave = msg.wave
         } else if (msg.type === "track") {
             root.lastError = ""
+            root._autoSkipStreak = 0
             root.duration = Math.max(0, Number(msg.duration) || 0)
             root.bitrate = Math.max(0, Math.round(Number(msg.bitrate) || 0))
             root.sampleRate = Math.max(0, Math.round(Number(msg.sampleRate) || 0))
             root.channels = Math.max(0, Math.round(Number(msg.channels) || 0))
             root.artUrl = typeof msg.artUrl === "string" ? msg.artUrl : ""
+            const trackPath = String(msg.path || "")
+            if (root._activeStreamLoad && trackPath === root._activeStreamLoad.url) {
+                root._activeStreamLoad = null
+                if (!ytdlpInspectProc.running && !ytdlpResolveProc.running && !streamRetryTimer.running) {
+                    root.ytdlpBusy = false
+                    root.ytdlpStatus = ""
+                }
+            }
             root.patchTrackMeta(msg)
+            if (EM.isStreamUrl(trackPath))
+                root._scheduleNextPrefetch(1500)
         } else if (msg.type === "probe_result") {
             root.patchTrackMeta(msg)
         } else if (msg.type === "eof") {
             const nextIdx = EM.nextTrackIndex(root.currentIndex, root.playlist.length, root.shuffle, root.repeatMode, false)
             if (nextIdx >= 0)
-                root.playIndex(nextIdx)
+                root.playIndex(nextIdx, true)
             else
                 root.position = 0
         } else if (msg.type === "mpris_cmd") {
             root.handleMprisCmd(msg)
         } else if (msg.type === "error") {
-            root.lastError = String(msg.message || "Playback error")
+            const errText = String(msg.message || "Playback error")
+            if (!root._activeStreamLoad || !root._handleStreamLoadFailure(root._activeStreamLoad.serial, errText))
+                root.lastError = errText
         }
     }
 
@@ -662,13 +877,16 @@ Singleton {
     }
 
     // ===== Playback controls =====
-    function playIndex(index) {
+    function playIndex(index, isAutoAdvance) {
         const idx = Math.round(Number(index))
         if (idx < 0 || idx >= root.playlist.length)
             return
         const tr = root.playlist[idx]
         if (!tr || !tr.path)
             return
+        if (isAutoAdvance !== true)
+            root._autoSkipStreak = 0
+        streamRetryTimer.stop()
         root._resolveSerial += 1
         const serial = root._resolveSerial
         root.currentIndex = idx
@@ -681,8 +899,23 @@ Singleton {
 
         if (EM.isStreamUrl(tr.path)) {
             if (!root.ytdlpEnabled) {
+                root._activeStreamLoad = null
                 root.lastError = "Enable yt-dlp in Edit Desktop -> EOX"
                 return
+            }
+            if (root._prefetchFailed[tr.path]) {
+                const nextFail = Object.assign({}, root._prefetchFailed)
+                delete nextFail[tr.path]
+                root._prefetchFailed = nextFail
+            }
+            root._activeStreamLoad = {
+                serial: serial,
+                index: idx,
+                url: tr.path,
+                track: tr,
+                attempt: 0,
+                maxRetries: root.ytdlpRetries,
+                autoAdvance: isAutoAdvance === true
             }
             const cached = root._streamCache[tr.path]
             if (cached && cached.streamUrl && cached.expiresAt > Date.now()) {
@@ -705,14 +938,19 @@ Singleton {
             if (root.playbackState !== "stopped")
                 root.sendCmd({ cmd: "stop" })
             root.artUrl = ""
-            root._startStreamResolve(serial, tr.path, tr)
+            root._startStreamResolve(serial, tr.path, tr, "RESOLVING STREAM...")
             root.persist()
             return
         }
 
+        root._activeStreamLoad = null
         if (ytdlpResolveProc.running) {
             root._resolveQueuedJob = null
             ytdlpResolveProc.running = false
+        }
+        if (!ytdlpInspectProc.running) {
+            root.ytdlpBusy = false
+            root.ytdlpStatus = ""
         }
         root.sendCmd({ cmd: "load", path: tr.path, autoplay: true })
         root.persist()
@@ -748,6 +986,9 @@ Singleton {
     }
 
     function stop() {
+        streamRetryTimer.stop()
+        root._activeStreamLoad = null
+        root._autoSkipStreak = 0
         root._resolveSerial += 1
         root._resolveQueuedJob = null
         if (ytdlpResolveProc.running)
@@ -2034,6 +2275,8 @@ Singleton {
         }
         if (forcePlayFirst === true || (autoplayIfEmpty && (wasEmpty || root.playbackState === "stopped")))
             root.playIndex(startIdx)
+        else if (root.playbackState === "playing")
+            root._scheduleNextPrefetch(1500)
         root.pushMprisState()
         root.persist()
     }
@@ -2123,6 +2366,10 @@ Singleton {
     }
 
     function clearPlaylist() {
+        streamRetryTimer.stop()
+        root._stopPrefetch()
+        root._activeStreamLoad = null
+        root._prefetchFailed = ({})
         root.sendCmd({ cmd: "clear" })
         root.playlist = []
         root.currentIndex = -1
@@ -2280,6 +2527,9 @@ Singleton {
                 root.notifyWindowActivity()
             }
         } else {
+            streamRetryTimer.stop()
+            root._stopPrefetch()
+            root._activeStreamLoad = null
             hideFreePlTimer.stop()
             revealFreePlTimer.stop()
             revealFreePlFallback.stop()

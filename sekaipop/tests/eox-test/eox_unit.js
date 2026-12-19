@@ -554,7 +554,10 @@ try {
 // Wiring assertions across settings, installer, update checker, service & UI
 {
     const sSrc = read("services/SettingsService.qml");
-    ok(sSrc.includes('"eox.ytdlpEnabled": false'), "SettingsService defaults eox.ytdlpEnabled to false");
+    ok(sSrc.includes('"eox.ytdlpEnabled": false') && sSrc.includes('"eox.ytdlpRetries": 5'), "SettingsService defaults eox.ytdlpEnabled=false and eox.ytdlpRetries=5");
+
+    const ytHelperSrc = read("scripts/audio/eox-ytdlp.sh");
+    ok(ytHelperSrc.includes("protocol!=m3u8_native") && ytHelperSrc.includes("--retries"), "eox-ytdlp.sh prefers direct progressive HTTPS audio streams with retries");
 
     const installShSrc = fs.readFileSync(path.join(repoRoot, "install.sh"), "utf8");
     ok(installShSrc.includes("--ytdlp") && installShSrc.includes("install-ytdlp.sh") && installShSrc.includes("eox.ytdlpEnabled"),
@@ -576,15 +579,18 @@ try {
     ok(settingsFaceSrc.includes("UpdateService.ytdlpNeedsUpdate"), "SettingsFace badges About tab when opted-in yt-dlp has an update");
 
     const ebSrc = read("modules/sekai/editMode/EditEoxBoard.qml");
-    ok(ebSrc.includes('title: "YT-DLP"') && ebSrc.includes("EoxService.setYtdlpEnabled"), "EditEoxBoard has opt-in YT-DLP toggle");
+    ok(ebSrc.includes('title: "YT-DLP"') && ebSrc.includes("EoxService.setYtdlpEnabled") && ebSrc.includes('title: "YT-DLP RETRIES"') && ebSrc.includes("EoxService.setYtdlpRetries"),
+        "EditEoxBoard has opt-in YT-DLP toggle and YT-DLP RETRIES stepper");
 
     const esSrc = read("services/EoxService.qml");
-    ok(esSrc.includes("setYtdlpEnabled") && esSrc.includes("addStreamUrl") && esSrc.includes("install-ytdlp.sh") && esSrc.includes("function openUrl("),
-        "EoxService wires setYtdlpEnabled, install-ytdlp.sh, addStreamUrl, and openUrl IPC");
+    ok(esSrc.includes("setYtdlpEnabled") && esSrc.includes("setYtdlpRetries") && esSrc.includes("addStreamUrl") && esSrc.includes("install-ytdlp.sh") && esSrc.includes("function openUrl("),
+        "EoxService wires setYtdlpEnabled, setYtdlpRetries, install-ytdlp.sh, addStreamUrl, and openUrl IPC");
+    ok(esSrc.includes("_handleStreamLoadFailure") && esSrc.includes("streamRetryTimer") && esSrc.includes("ytdlpPrefetchProc") && esSrc.includes("_scheduleNextPrefetch") && esSrc.includes("isStreamCached"),
+        "EoxService retries failed streams and pre-resolves remaining playlist streams in the background");
 
     const pfSrc = read("modules/sekai/eox/EoxPlaylistFace.qml");
-    ok(pfSrc.includes("+ADD") && pfSrc.includes("+ URL") && pfSrc.includes("urlBar") && pfSrc.includes("NET"),
-        "EoxPlaylistFace renders +ADD menu, inline URL bar, and NET stream badge when opted in");
+    ok(pfSrc.includes("+ADD") && pfSrc.includes("+ URL") && pfSrc.includes("urlBar") && pfSrc.includes("NET") && pfSrc.includes("isCachedStream"),
+        "EoxPlaylistFace renders +ADD menu, inline URL bar, and cached mint NET stream badge");
 
     const ewSrc = read("modules/sekai/eox/EoxWindow.qml");
     const pwSrc = read("modules/sekai/eox/EoxPlaylistWindow.qml");

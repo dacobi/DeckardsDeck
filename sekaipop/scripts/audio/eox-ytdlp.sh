@@ -275,8 +275,10 @@ try:
     proc = subprocess.run(
         [
             ytdlp,
-            "-f", "bestaudio[acodec!=none]/bestaudio/best",
+            "-f", "bestaudio[protocol^=http][protocol!=m3u8_native][protocol!=m3u8][acodec!=none]/bestaudio[acodec!=none]/bestaudio/best",
             "--no-playlist",
+            "--retries", "2",
+            "--socket-timeout", "15",
             "--dump-single-json",
             "--no-warnings",
             "--",

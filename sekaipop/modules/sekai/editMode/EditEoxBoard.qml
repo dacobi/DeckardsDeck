@@ -14,6 +14,7 @@ import qs.modules.common.widgets
 //   SNAP DISTANCE   Magnetic snap distance (6..60 px)  SettingsService "eox.snapDistance"
 //   SNAP ALIGNMENT  Opposite-axis overlap (10%..90%)   SettingsService "eox.snapAlignment"
 //   YT-DLP          Opt-in URL streaming via yt-dlp    SettingsService "eox.ytdlpEnabled"
+//   YT-DLP RETRIES  Max stream open retries (0..15)    SettingsService "eox.ytdlpRetries"
 Item {
     id: root
 
@@ -31,6 +32,7 @@ Item {
     property bool snapDistHover: false
     property bool snapAlignHover: false
     property bool ytdlpHover: false
+    property bool ytdlpRetriesHover: false
 
     function labelFor(options, id) {
         for (const o of options) {
@@ -327,6 +329,35 @@ Item {
                             EoxService.setYtdlpEnabled(!EoxService.ytdlpEnabled)
                     }
                     onHoveredChanged: root.ytdlpHover = hovered
+                }
+            }
+        }
+
+        // 7. Max yt-dlp stream retries (0..15, default 5; visible when YT-DLP is enabled)
+        Column {
+            visible: EoxService.enabled && EoxService.ytdlpEnabled
+            spacing: 9
+
+            EditPickHead {
+                title: "YT-DLP RETRIES"
+                value: root.ytdlpRetriesHover
+                    ? (EoxService.ytdlpRetries === 0 ? "No automatic retries" : ("Retry up to " + EoxService.ytdlpRetries + " times"))
+                    : String(EoxService.ytdlpRetries)
+            }
+
+            Row {
+                spacing: 8
+
+                EditPickKey {
+                    icon: "remove"
+                    onPicked: EoxService.setYtdlpRetries(EoxService.ytdlpRetries - 1)
+                    onHoveredChanged: root.ytdlpRetriesHover = hovered
+                }
+
+                EditPickKey {
+                    icon: "add"
+                    onPicked: EoxService.setYtdlpRetries(EoxService.ytdlpRetries + 1)
+                    onHoveredChanged: root.ytdlpRetriesHover = hovered
                 }
             }
         }
