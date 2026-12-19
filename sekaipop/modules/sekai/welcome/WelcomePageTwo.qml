@@ -538,7 +538,7 @@ Item {
                     root.xRootStartY = mouse.y;
                     return;
                 }
-                if (Math.hypot(mouse.x - root.xRootStartX, mouse.y - root.xRootStartY) > 4)
+                if (Math.hypot(mouse.x - root.xRootStartX, mouse.y - root.xRootStartY) > WT.PAGE2_XROOT_MOUSE_DEADZONE_PX)
                     root.interruptFakeXRoot();
                 return;
             }
