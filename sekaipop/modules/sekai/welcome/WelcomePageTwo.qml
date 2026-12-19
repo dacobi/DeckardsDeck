@@ -45,10 +45,11 @@ Item {
     property real xRootStartX: -1
     property real xRootStartY: -1
     readonly property bool inFakeXRoot: root.phase === 2 && bootPlayer.position >= WT.PAGE2_XROOT_START_MS
+    readonly property bool fakeXRootArmed: root.phase === 2 && bootPlayer.position >= (WT.PAGE2_XROOT_START_MS + WT.PAGE2_XROOT_ARM_MS)
     readonly property bool interactiveActive: root.phase >= 3
 
-    onInFakeXRootChanged: {
-        if (inFakeXRoot) {
+    onFakeXRootArmedChanged: {
+        if (fakeXRootArmed) {
             root.xRootStartX = -1;
             root.xRootStartY = -1;
         }
@@ -135,6 +136,8 @@ Item {
         if (root.inFakeXRoot) {
             if (event.key === Qt.Key_Escape)
                 return false;
+            if (!root.fakeXRootArmed)
+                return true;
             root.interruptFakeXRoot();
             return true;
         }
@@ -516,7 +519,8 @@ Item {
         onPressed: mouse => {
             mouse.accepted = true;
             if (root.inFakeXRoot) {
-                root.interruptFakeXRoot();
+                if (root.fakeXRootArmed)
+                    root.interruptFakeXRoot();
                 return;
             }
             if (root.triggerArmed)
@@ -525,7 +529,8 @@ Item {
         onWheel: wheel => {
             wheel.accepted = true;
             if (root.inFakeXRoot) {
-                root.interruptFakeXRoot();
+                if (root.fakeXRootArmed)
+                    root.interruptFakeXRoot();
                 return;
             }
             if (root.triggerArmed)
@@ -533,6 +538,8 @@ Item {
         }
         onPositionChanged: mouse => {
             if (root.inFakeXRoot) {
+                if (!root.fakeXRootArmed)
+                    return;
                 if (root.xRootStartX < 0) {
                     root.xRootStartX = mouse.x;
                     root.xRootStartY = mouse.y;
