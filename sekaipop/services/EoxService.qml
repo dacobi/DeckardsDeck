@@ -16,6 +16,7 @@ Singleton {
     id: root
 
     readonly property bool enabled: SettingsService.flag("eox.enabled")
+    readonly property bool ytdlpEnabled: SettingsService.flag("eox.ytdlpEnabled")
     readonly property string openMode: String(SettingsService.get("eox.openMode") || "append_play")
     readonly property int snapDistance: Math.round(EM.clamp(Number(SettingsService.get("eox.snapDistance")) || 20, 6, 60))
     readonly property int snapAlignment: Math.round(EM.clamp(Number(SettingsService.get("eox.snapAlignment")) || 50, 10, 90))
@@ -67,7 +68,25 @@ Singleton {
     readonly property string buildScript: Directories.script("audio/build-eox-engine.sh")
     readonly property string pickScript: Directories.script("audio/eox-pick.sh")
     readonly property string mimeScript: Directories.script("audio/eox-mime.sh")
+    readonly property string ytdlpScript: Directories.script("audio/eox-ytdlp.sh")
+    readonly property string ytdlpInstallScript: Directories.script("system/install-ytdlp.sh")
     readonly property bool usingLua: Hyprland.usingLua !== false
+
+    // Opt-in yt-dlp streaming state
+    property bool ytdlpAvailable: false
+    property string ytdlpVersion: ""
+    property bool ytdlpInstalling: false
+    property bool ytdlpBusy: false
+    property string ytdlpStatus: ""
+    property int urlBarFocusSeq: 0
+    property var _streamCache: ({})
+    property int _resolveSerial: 0
+    property int _resolveActiveSerial: 0
+    property string _resolveActiveUrl: ""
+    property var _resolveActiveTrack: null
+    property var _resolveQueuedJob: null
+    property bool _inspectAutoplay: false
+    property var _inspectQueue: []
 
     // XDG desktop entry & audio/playlist MIME registration state (Edit Desktop -> EOX)
     property bool mimeDesktopInstalled: false
@@ -139,6 +158,83 @@ Singleton {
         SettingsService.set("eox.snapAlignment", Math.round(EM.clamp(pct, 10, 90)))
     }
 
+    function checkYtdlp() {
+        if (ytdlpCheckProc.running)
+            return
+        ytdlpCheckProc.running = true
+    }
+
+    function setYtdlpEnabled(value) {
+        const next = value === true
+        SettingsService.set("eox.ytdlpEnabled", next)
+        if (next) {
+            root.lastError = ""
+            if (!ytdlpInstallProc.running) {
+                root.ytdlpInstalling = true
+                root.ytdlpStatus = "INSTALLING YT-DLP..."
+                ytdlpInstallProc.running = true
+            }
+        } else {
+            root.ytdlpInstalling = false
+            root.ytdlpBusy = false
+            root.ytdlpStatus = ""
+            UpdateService.checkYtdlp(false)
+        }
+    }
+
+    function requestUrlBar() {
+        if (!root.enabled || !root.ytdlpEnabled)
+            return
+        if (!root.shown)
+            root.open()
+        if (!root.playlistOpen)
+            root.setPlaylistOpen(true)
+        if (root.playlistShadeMode)
+            root.togglePlaylistShade()
+        root.urlBarFocusSeq += 1
+    }
+
+    function addStreamUrl(rawUrl, autoplay) {
+        if (!root.enabled)
+            return false
+        if (!root.ytdlpEnabled) {
+            root.lastError = "Enable yt-dlp in Edit Desktop -> EOX"
+            return false
+        }
+        const url = String(rawUrl || "").trim()
+        if (!EM.isStreamUrl(url)) {
+            root.lastError = "Enter a valid http(s):// URL"
+            return false
+        }
+        root.lastError = ""
+        if (ytdlpInspectProc.running) {
+            root._inspectQueue = root._inspectQueue.concat([{ url: url, autoplay: autoplay === true }])
+            return true
+        }
+        root._inspectAutoplay = autoplay === true
+        root.ytdlpBusy = true
+        root.ytdlpStatus = "FETCHING URL METADATA..."
+        ytdlpInspectProc.command = ["bash", root.ytdlpScript, "inspect", url]
+        ytdlpInspectProc.running = true
+        return true
+    }
+
+    function _startStreamResolve(serial, url, tr) {
+        if (ytdlpResolveProc.running) {
+            root._resolveQueuedJob = { serial: serial, url: url, track: tr }
+            ytdlpResolveProc.running = false
+            return
+        }
+        root._resolveQueuedJob = null
+        root._resolveActiveSerial = serial
+        root._resolveActiveUrl = url
+        root._resolveActiveTrack = tr
+        root.ytdlpBusy = true
+        root.ytdlpStatus = "RESOLVING STREAM..."
+        ytdlpResolveProc.command = ["bash", root.ytdlpScript, "resolve", url]
+        ytdlpResolveProc.running = true
+    }
+
     function setEnabled(value) {
         const next = value === true
         SettingsService.set("eox.enabled", next)
@@ -156,6 +252,7 @@ Singleton {
         if (!SettingsService.loaded || root._mimeStartupSynced)
             return
         root._mimeStartupSynced = true
+        root.checkYtdlp()
         if (root.enabled) {
             root._runMimeCmd("install-desktop")
         } else {
@@ -196,6 +293,143 @@ Singleton {
                 mimeProc.running = true
             } else {
                 root.mimeBusy = false
+            }
+        }
+    }
+
+    Process {
+        id: ytdlpCheckProc
+        command: ["bash", root.ytdlpScript, "check"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const s = String(text || "").trim()
+                if (s === "")
+                    return
+                try {
+                    const st = JSON.parse(s)
+                    if (st && typeof st === "object") {
+                        root.ytdlpAvailable = st.available === true
+                        root.ytdlpVersion = String(st.version || "")
+                    }
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: ytdlpInstallProc
+        command: ["env", "NO_COLOR=1", "bash", root.ytdlpInstallScript]
+        property string lastErr: ""
+        stderr: StdioCollector {
+            onStreamFinished: {
+                const lines = String(text || "").trim().split("\n").map(s => s.trim()).filter(s => s !== "")
+                ytdlpInstallProc.lastErr = lines.length > 0 ? lines[lines.length - 1].replace(/^[•✔!✘]\s*/, "") : ""
+            }
+        }
+        onExited: code => {
+            root.ytdlpInstalling = false
+            if (!ytdlpInspectProc.running && !ytdlpResolveProc.running)
+                root.ytdlpStatus = ""
+            if (code !== 0)
+                root.lastError = ytdlpInstallProc.lastErr || "Could not install yt-dlp from GitHub"
+            root.checkYtdlp()
+            if (root.ytdlpEnabled)
+                UpdateService.checkYtdlp(true)
+        }
+    }
+
+    Process {
+        id: ytdlpInspectProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let res = null
+                try { res = JSON.parse(String(text || "").trim()) } catch (e) {}
+                if (!res || res.ok !== true || !root._isList(res.tracks) || res.tracks.length === 0) {
+                    root.lastError = (res && res.error) ? String(res.error) : "Could not load URL via yt-dlp"
+                } else {
+                    root.lastError = ""
+                    root.addTracks(res.tracks, root._inspectAutoplay || root.playlist.length === 0, false)
+                }
+            }
+        }
+        onExited: {
+            if (root._inspectQueue.length > 0) {
+                const next = root._inspectQueue[0]
+                root._inspectQueue = root._inspectQueue.slice(1)
+                root._inspectAutoplay = next.autoplay === true
+                ytdlpInspectProc.command = ["bash", root.ytdlpScript, "inspect", next.url]
+                ytdlpInspectProc.running = true
+            } else if (!ytdlpResolveProc.running) {
+                root.ytdlpBusy = false
+                root.ytdlpStatus = ""
+            }
+        }
+    }
+
+    Process {
+        id: ytdlpResolveProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (root._resolveActiveSerial !== root._resolveSerial)
+                    return
+                let res = null
+                try { res = JSON.parse(String(text || "").trim()) } catch (e) {}
+                if (!res || res.ok !== true || !res.streamUrl) {
+                    root.lastError = (res && res.error) ? String(res.error) : "Could not resolve audio stream"
+                    return
+                }
+                const srcUrl = root._resolveActiveUrl
+                const tr = root._resolveActiveTrack || ({})
+                const entry = {
+                    streamUrl: String(res.streamUrl || ""),
+                    headers: String(res.headers || ""),
+                    title: String(res.title || tr.title || ""),
+                    artist: String(res.artist || tr.artist || ""),
+                    album: String(res.album || tr.album || ""),
+                    duration: Number(res.duration) > 0 ? Number(res.duration) : Number(tr.duration || 0),
+                    artUrl: String(res.artUrl || ""),
+                    expiresAt: Date.now() + 7200 * 1000
+                }
+                const nextCache = Object.assign({}, root._streamCache)
+                nextCache[srcUrl] = entry
+                root._streamCache = nextCache
+
+                root.patchTrackMeta({
+                    path: srcUrl,
+                    title: entry.title,
+                    artist: entry.artist,
+                    album: entry.album,
+                    duration: entry.duration,
+                    artUrl: entry.artUrl
+                })
+                root.lastError = ""
+                if (entry.artUrl !== "")
+                    root.artUrl = entry.artUrl
+                root.sendCmd({
+                    cmd: "load",
+                    path: entry.streamUrl,
+                    sourcePath: srcUrl,
+                    headers: entry.headers,
+                    title: entry.title,
+                    artist: entry.artist,
+                    album: entry.album,
+                    artUrl: entry.artUrl,
+                    autoplay: true
+                })
+            }
+        }
+        onExited: {
+            if (root._resolveQueuedJob) {
+                const q = root._resolveQueuedJob
+                root._resolveQueuedJob = null
+                if (q.serial === root._resolveSerial) {
+                    root._startStreamResolve(q.serial, q.url, q.track)
+                    return
+                }
+            }
+            if (!ytdlpInspectProc.running) {
+                root.ytdlpBusy = false
+                root.ytdlpStatus = ""
             }
         }
     }
@@ -413,6 +647,8 @@ Singleton {
                 title: msg.title ? String(msg.title) : t.title,
                 artist: msg.artist ? String(msg.artist) : t.artist,
                 album: msg.album ? String(msg.album) : t.album,
+                artUrl: msg.artUrl ? String(msg.artUrl) : (t.artUrl || ""),
+                isStream: t.isStream === true || EM.isStreamUrl(t.path),
                 duration: Number(msg.duration) > 0 ? Number(msg.duration) : t.duration,
                 bitrate: Number(msg.bitrate) > 0 ? Math.round(Number(msg.bitrate)) : t.bitrate,
                 sampleRate: Number(msg.sampleRate) > 0 ? Math.round(Number(msg.sampleRate)) : t.sampleRate,
@@ -433,6 +669,8 @@ Singleton {
         const tr = root.playlist[idx]
         if (!tr || !tr.path)
             return
+        root._resolveSerial += 1
+        const serial = root._resolveSerial
         root.currentIndex = idx
         root.position = 0
         root.duration = Number(tr.duration) || 0
@@ -440,6 +678,42 @@ Singleton {
         root.sampleRate = Number(tr.sampleRate) || 0
         root.channels = Number(tr.channels) || 2
         root.lastError = ""
+
+        if (EM.isStreamUrl(tr.path)) {
+            if (!root.ytdlpEnabled) {
+                root.lastError = "Enable yt-dlp in Edit Desktop -> EOX"
+                return
+            }
+            const cached = root._streamCache[tr.path]
+            if (cached && cached.streamUrl && cached.expiresAt > Date.now()) {
+                if (cached.artUrl)
+                    root.artUrl = cached.artUrl
+                root.sendCmd({
+                    cmd: "load",
+                    path: cached.streamUrl,
+                    sourcePath: tr.path,
+                    headers: cached.headers || "",
+                    title: cached.title || tr.title || "",
+                    artist: cached.artist || tr.artist || "",
+                    album: cached.album || tr.album || "",
+                    artUrl: cached.artUrl || "",
+                    autoplay: true
+                })
+                root.persist()
+                return
+            }
+            if (root.playbackState !== "stopped")
+                root.sendCmd({ cmd: "stop" })
+            root.artUrl = ""
+            root._startStreamResolve(serial, tr.path, tr)
+            root.persist()
+            return
+        }
+
+        if (ytdlpResolveProc.running) {
+            root._resolveQueuedJob = null
+            ytdlpResolveProc.running = false
+        }
         root.sendCmd({ cmd: "load", path: tr.path, autoplay: true })
         root.persist()
     }
@@ -474,6 +748,14 @@ Singleton {
     }
 
     function stop() {
+        root._resolveSerial += 1
+        root._resolveQueuedJob = null
+        if (ytdlpResolveProc.running)
+            ytdlpResolveProc.running = false
+        if (!ytdlpInspectProc.running) {
+            root.ytdlpBusy = false
+            root.ytdlpStatus = ""
+        }
         root.sendCmd({ cmd: "stop" })
         root.position = 0
     }
@@ -1737,7 +2019,7 @@ Singleton {
             if (!t)
                 continue
             added.push(t)
-            if (t.duration <= 0 || t.title === "")
+            if (!EM.isStreamUrl(t.path) && (t.duration <= 0 || t.title === ""))
                 toProbe.push(t.path)
         }
         if (added.length === 0)
@@ -1924,13 +2206,22 @@ Singleton {
         if (!urls || urls.length === 0)
             return
         const paths = []
+        const streamUrls = []
         for (let i = 0; i < urls.length; i++) {
             let p = String(urls[i] || "").trim()
             if (p.indexOf("file://") === 0) {
                 try { p = decodeURIComponent(p.slice(7)) } catch (e) { p = p.slice(7) }
             }
-            if (p !== "")
+            if (p === "")
+                continue
+            if (EM.isStreamUrl(p))
+                streamUrls.push(p)
+            else
                 paths.push(p)
+        }
+        if (streamUrls.length > 0 && root.ytdlpEnabled) {
+            for (let s = 0; s < streamUrls.length; s++)
+                root.addStreamUrl(streamUrls[s], root.playlist.length === 0 && paths.length === 0 && s === 0)
         }
         if (paths.length === 0 || pickerProc.running)
             return
@@ -2199,6 +2490,15 @@ Singleton {
             root.open()
             if (path && path.trim() !== "")
                 root.addPaths([path.trim()], root.playlist.length === 0)
+        }
+        function openUrl(url: string): void {
+            if (!root.enabled || !root.ytdlpEnabled)
+                return
+            const u = String(url || "").trim()
+            if (u === "")
+                return
+            root.open()
+            root.addStreamUrl(u, true)
         }
         function openUrls(rawPaths: string): void {
             if (!root.enabled)

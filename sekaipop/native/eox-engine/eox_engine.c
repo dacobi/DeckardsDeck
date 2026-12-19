@@ -46,10 +46,11 @@
 #define OUT_RATE       48000
 #define OUT_CHANNELS   2
 #define CHUNK_FRAMES   960      // 20 ms at 48 kHz -> ultra-responsive pause/seek
-#define FFT_N          256
-#define NUM_BARS       16
-#define WAVE_POINTS    32
-#define PATH_MAX_LEN   4096
+#define FFT_N           256
+#define NUM_BARS        16
+#define WAVE_POINTS     32
+#define PATH_MAX_LEN    4096
+#define HEADERS_MAX_LEN 2048
 
 typedef enum {
     STATE_STOPPED = 0,
@@ -67,6 +68,12 @@ typedef struct {
 
     bool load_pending;
     char pending_path[PATH_MAX_LEN];
+    char pending_source_path[PATH_MAX_LEN];
+    char pending_title[512];
+    char pending_artist[512];
+    char pending_album[512];
+    char pending_art_url[PATH_MAX_LEN + 64];
+    char pending_headers[HEADERS_MAX_LEN];
     bool pending_autoplay;
 
     bool seek_pending;
@@ -223,6 +230,10 @@ static void emit_mpris_cmd_str(const char *action, const char *val) {
 }
 
 // ── File URI encoding + embedded/folder cover art extraction ───────────────
+
+static bool is_http_url(const char *s) {
+    return s && (strncmp(s, "http://", 7) == 0 || strncmp(s, "https://", 8) == 0);
+}
 
 static void file_uri_encode(const char *path, char *out, size_t out_sz) {
     if (!path || !path[0] || out_sz < 10) {
@@ -436,13 +447,16 @@ static void emit_meta_event(
     AVFormatContext *fmt,
     AVStream *st,
     AVCodecParameters *par,
-    const char *art_url
+    const char *art_url,
+    const char *title_override,
+    const char *artist_override,
+    const char *album_override
 ) {
-    const char *title = dict_get_ci(fmt->metadata, "title");
+    const char *title = (title_override && title_override[0]) ? title_override : dict_get_ci(fmt->metadata, "title");
     if (!title && st) title = dict_get_ci(st->metadata, "title");
-    const char *artist = dict_get_ci(fmt->metadata, "artist");
+    const char *artist = (artist_override && artist_override[0]) ? artist_override : dict_get_ci(fmt->metadata, "artist");
     if (!artist && st) artist = dict_get_ci(st->metadata, "artist");
-    const char *album = dict_get_ci(fmt->metadata, "album");
+    const char *album = (album_override && album_override[0]) ? album_override : dict_get_ci(fmt->metadata, "album");
     if (!album && st) album = dict_get_ci(st->metadata, "album");
 
     double dur = 0.0;
@@ -486,7 +500,7 @@ static void emit_meta_event(
 }
 
 static void probe_file(const char *path) {
-    if (!path || !path[0])
+    if (!path || !path[0] || is_http_url(path))
         return;
     AVFormatContext *fmt = NULL;
     if (avformat_open_input(&fmt, path, NULL, NULL) < 0)
@@ -498,7 +512,7 @@ static void probe_file(const char *path) {
     int idx = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
     AVStream *st = (idx >= 0) ? fmt->streams[idx] : NULL;
     AVCodecParameters *par = st ? st->codecpar : NULL;
-    emit_meta_event("probe_result", path, fmt, st, par, NULL);
+    emit_meta_event("probe_result", path, fmt, st, par, NULL, NULL, NULL, NULL);
     avformat_close_input(&fmt);
 }
 
@@ -672,10 +686,38 @@ static void decoder_close(Decoder *d) {
     d->stream_idx = -1;
 }
 
-static bool decoder_open(Decoder *d, const char *path) {
+typedef struct {
+    char path[PATH_MAX_LEN];
+    char source_path[PATH_MAX_LEN];
+    char title[512];
+    char artist[512];
+    char album[512];
+    char art_url[PATH_MAX_LEN + 64];
+    char headers[HEADERS_MAX_LEN];
+} LoadSpec;
+
+static bool decoder_open(Decoder *d, const LoadSpec *spec) {
     decoder_close(d);
-    if (avformat_open_input(&d->fmt, path, NULL, NULL) < 0) {
-        emit_error("Could not open audio file");
+    const char *path = spec->path;
+    const char *canonical = spec->source_path[0] ? spec->source_path : spec->path;
+    bool is_http = is_http_url(path);
+
+    int open_rc = -1;
+    if (is_http) {
+        AVDictionary *opts = NULL;
+        av_dict_set(&opts, "reconnect", "1", 0);
+        av_dict_set(&opts, "reconnect_streamed", "1", 0);
+        av_dict_set(&opts, "reconnect_delay_max", "5", 0);
+        av_dict_set(&opts, "rw_timeout", "15000000", 0);
+        if (spec->headers[0])
+            av_dict_set(&opts, "headers", spec->headers, 0);
+        open_rc = avformat_open_input(&d->fmt, path, NULL, &opts);
+        av_dict_free(&opts);
+    } else {
+        open_rc = avformat_open_input(&d->fmt, path, NULL, NULL);
+    }
+    if (open_rc < 0) {
+        emit_error(is_http ? "Could not open audio stream" : "Could not open audio file");
         return false;
     }
     if (avformat_find_stream_info(d->fmt, NULL) < 0) {
@@ -737,18 +779,22 @@ static bool decoder_open(Decoder *d, const char *path) {
         d->duration = 0.0;
     d->pts_sec = 0.0;
 
-    const char *title = dict_get_ci(d->fmt->metadata, "title");
+    const char *title = spec->title[0] ? spec->title : dict_get_ci(d->fmt->metadata, "title");
     if (!title) title = dict_get_ci(st->metadata, "title");
-    const char *artist = dict_get_ci(d->fmt->metadata, "artist");
+    const char *artist = spec->artist[0] ? spec->artist : dict_get_ci(d->fmt->metadata, "artist");
     if (!artist) artist = dict_get_ci(st->metadata, "artist");
-    const char *album = dict_get_ci(d->fmt->metadata, "album");
+    const char *album = spec->album[0] ? spec->album : dict_get_ci(d->fmt->metadata, "album");
     if (!album) album = dict_get_ci(st->metadata, "album");
 
     char art_url[PATH_MAX_LEN + 64];
-    extract_cover_art(d->fmt, path, art_url, sizeof(art_url));
+    art_url[0] = '\0';
+    if (!is_http)
+        extract_cover_art(d->fmt, path, art_url, sizeof(art_url));
+    if (!art_url[0] && spec->art_url[0])
+        snprintf(art_url, sizeof(art_url), "%s", spec->art_url);
 
     pthread_mutex_lock(&g_eng.mu);
-    snprintf(g_eng.current_path, sizeof(g_eng.current_path), "%s", path);
+    snprintf(g_eng.current_path, sizeof(g_eng.current_path), "%s", canonical);
     snprintf(g_eng.meta_title, sizeof(g_eng.meta_title), "%s", title ? title : "");
     snprintf(g_eng.meta_artist, sizeof(g_eng.meta_artist), "%s", artist ? artist : "");
     snprintf(g_eng.meta_album, sizeof(g_eng.meta_album), "%s", album ? album : "");
@@ -759,7 +805,8 @@ static bool decoder_open(Decoder *d, const char *path) {
     mpris_mark_locked(false, true, false, false, false, 0.0);
     pthread_mutex_unlock(&g_eng.mu);
 
-    emit_meta_event("track", path, d->fmt, st, st->codecpar, art_url);
+    emit_meta_event("track", canonical, d->fmt, st, st->codecpar, art_url,
+                    spec->title, spec->artist, spec->album);
     return true;
 }
 
@@ -833,8 +880,15 @@ static void *playback_thread(void *arg) {
         }
 
         if (g_eng.load_pending) {
-            char path[PATH_MAX_LEN];
-            snprintf(path, sizeof(path), "%s", g_eng.pending_path);
+            LoadSpec spec;
+            memset(&spec, 0, sizeof(spec));
+            snprintf(spec.path, sizeof(spec.path), "%s", g_eng.pending_path);
+            snprintf(spec.source_path, sizeof(spec.source_path), "%s", g_eng.pending_source_path);
+            snprintf(spec.title, sizeof(spec.title), "%s", g_eng.pending_title);
+            snprintf(spec.artist, sizeof(spec.artist), "%s", g_eng.pending_artist);
+            snprintf(spec.album, sizeof(spec.album), "%s", g_eng.pending_album);
+            snprintf(spec.art_url, sizeof(spec.art_url), "%s", g_eng.pending_art_url);
+            snprintf(spec.headers, sizeof(spec.headers), "%s", g_eng.pending_headers);
             bool autoplay = g_eng.pending_autoplay;
             g_eng.load_pending = false;
             g_eng.seek_pending = false;
@@ -847,7 +901,7 @@ static void *playback_thread(void *arg) {
             }
             viz_init(&viz);
 
-            if (decoder_open(&dec, path)) {
+            if (decoder_open(&dec, &spec)) {
                 pthread_mutex_lock(&g_eng.mu);
                 g_eng.desired_state = autoplay ? STATE_PLAYING : STATE_STOPPED;
                 g_eng.state = autoplay ? STATE_PLAYING : STATE_STOPPED;
@@ -1169,7 +1223,7 @@ static int mpris_prop_desktop_entry(sd_bus *b, const char *p, const char *i, con
 static int mpris_prop_uri_schemes(sd_bus *b, const char *p, const char *i, const char *pr,
                                   sd_bus_message *reply, void *u, sd_bus_error *err) {
     (void)b; (void)p; (void)i; (void)pr; (void)u; (void)err;
-    return sd_bus_message_append(reply, "as", 1, "file");
+    return sd_bus_message_append(reply, "as", 3, "file", "http", "https");
 }
 
 static int mpris_prop_mime_types(sd_bus *b, const char *p, const char *i, const char *pr,
@@ -1449,11 +1503,16 @@ static int mpris_prop_metadata(sd_bus *b, const char *p, const char *i, const ch
             if (r < 0) return r;
         }
 
-        char file_url[PATH_MAX_LEN + 64];
-        file_uri_encode(path, file_url, sizeof(file_url));
-        if (file_url[0]) {
-            r = sd_bus_message_append(reply, "{sv}", "xesam:url", "s", file_url);
+        if (is_http_url(path)) {
+            r = sd_bus_message_append(reply, "{sv}", "xesam:url", "s", path);
             if (r < 0) return r;
+        } else {
+            char file_url[PATH_MAX_LEN + 64];
+            file_uri_encode(path, file_url, sizeof(file_url));
+            if (file_url[0]) {
+                r = sd_bus_message_append(reply, "{sv}", "xesam:url", "s", file_url);
+                if (r < 0) return r;
+            }
         }
 
         if (art_url[0]) {
@@ -1618,6 +1677,7 @@ static void *mpris_thread(void *arg) {
 
 int main(void) {
     av_log_set_level(AV_LOG_QUIET);
+    avformat_network_init();
 
     memset(&g_eng, 0, sizeof(g_eng));
     pthread_mutex_init(&g_eng.mu, NULL);
@@ -1651,7 +1711,7 @@ int main(void) {
     fflush(stdout);
     pthread_mutex_unlock(&g_stdout_mu);
 
-    char line[PATH_MAX_LEN + 512];
+    char line[16384];
     while (fgets(line, sizeof(line), stdin)) {
         char cmd[64];
         if (!json_get_string(line, "cmd", cmd, sizeof(cmd)))
@@ -1660,9 +1720,27 @@ int main(void) {
         if (strcmp(cmd, "load") == 0) {
             char path[PATH_MAX_LEN];
             if (json_get_string(line, "path", path, sizeof(path))) {
+                char source_path[PATH_MAX_LEN] = "";
+                char title[512] = "";
+                char artist[512] = "";
+                char album[512] = "";
+                char art_url[PATH_MAX_LEN + 64] = "";
+                char headers[HEADERS_MAX_LEN] = "";
+                json_get_string(line, "sourcePath", source_path, sizeof(source_path));
+                json_get_string(line, "title", title, sizeof(title));
+                json_get_string(line, "artist", artist, sizeof(artist));
+                json_get_string(line, "album", album, sizeof(album));
+                json_get_string(line, "artUrl", art_url, sizeof(art_url));
+                json_get_string(line, "headers", headers, sizeof(headers));
                 bool autoplay = json_get_bool(line, "autoplay", true);
                 pthread_mutex_lock(&g_eng.mu);
                 snprintf(g_eng.pending_path, sizeof(g_eng.pending_path), "%s", path);
+                snprintf(g_eng.pending_source_path, sizeof(g_eng.pending_source_path), "%s", source_path);
+                snprintf(g_eng.pending_title, sizeof(g_eng.pending_title), "%s", title);
+                snprintf(g_eng.pending_artist, sizeof(g_eng.pending_artist), "%s", artist);
+                snprintf(g_eng.pending_album, sizeof(g_eng.pending_album), "%s", album);
+                snprintf(g_eng.pending_art_url, sizeof(g_eng.pending_art_url), "%s", art_url);
+                snprintf(g_eng.pending_headers, sizeof(g_eng.pending_headers), "%s", headers);
                 g_eng.pending_autoplay = autoplay;
                 g_eng.load_pending = true;
                 g_eng.seek_pending = false;
@@ -1763,5 +1841,6 @@ int main(void) {
 #endif
     pthread_cond_destroy(&g_eng.cv);
     pthread_mutex_destroy(&g_eng.mu);
+    avformat_network_deinit();
     return 0;
 }

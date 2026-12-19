@@ -111,6 +111,46 @@ SettingsPage {
         }
     }
 
+    readonly property string ytdlpStatusTitle: {
+        switch (UpdateService.ytdlpStatus) {
+        case "checking": return "Checking…"
+        case "current": return "You're up to date"
+        case "behind": return "An update is available"
+        case "missing": return "Not installed"
+        case "error": return "Couldn't check"
+        default: return "Not checked yet"
+        }
+    }
+
+    readonly property string ytdlpStatusDetail: {
+        if (UpdateService.ytdlpUpdateError !== "")
+            return "The update didn't apply: " + UpdateService.ytdlpUpdateError + "."
+        switch (UpdateService.ytdlpStatus) {
+        case "checking": return "Checking " + UpdateService.ytdlpRepo + " releases…"
+        case "current":
+            return "Release " + (UpdateService.ytdlpTag || UpdateService.ytdlpLatest || "—")
+                + (UpdateService.ytdlpVersion !== "" ? " (yt-dlp " + UpdateService.ytdlpVersion + ")" : "")
+        case "behind":
+            return "Release " + UpdateService.ytdlpLatest + " is out on " + UpdateService.ytdlpRepo
+                + (UpdateService.ytdlpTag !== "" ? " (installed " + UpdateService.ytdlpTag + ")" : "") + "."
+        case "missing":
+            return "Install " + (UpdateService.ytdlpLatest !== "" ? UpdateService.ytdlpLatest : "the latest release")
+                + " from " + UpdateService.ytdlpRepo + " for EOX URL audio streaming."
+        case "error": return UpdateService.ytdlpReason
+        default: return ""
+        }
+    }
+
+    readonly property string ytdlpStatusIcon: {
+        switch (UpdateService.ytdlpStatus) {
+        case "current": return "check_circle"
+        case "behind": return "new_releases"
+        case "missing": return "download"
+        case "error": return "error"
+        default: return "update"
+        }
+    }
+
     SectionCard {
         id: heroCard
         title: "This shell"
@@ -334,14 +374,82 @@ SettingsPage {
             }
         }
 
+        // yt-dlp (yt-dlp/yt-dlp) status row — shown only when opted in for EOX
+        Row {
+            visible: UpdateService.ytdlpOptedIn
+            width: page.fullWidth
+            spacing: 18
+
+            MaterialIcon {
+                anchors.verticalCenter: parent.verticalCenter
+                size: 38
+                name: page.ytdlpStatusIcon
+                weight: mt.settingsIconWeight
+                color: UpdateService.ytdlpNeedsUpdate ? ScrapbookTheme.accentPink : mt.pInk
+            }
+
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - 38 - 18
+                spacing: 4
+
+                Text {
+                    width: parent.width
+                    elide: Text.ElideRight
+                    text: "yt-dlp · " + page.ytdlpStatusTitle
+                    color: mt.pInk
+                    font.family: mt.fontFamily
+                    font.pixelSize: 20
+                    font.weight: Font.ExtraBold
+                    font.styleName: mt.fontStyleBold
+                }
+
+                Text {
+                    width: parent.width
+                    visible: text !== ""
+                    wrapMode: Text.WordWrap
+                    text: page.ytdlpStatusDetail
+                    color: mt.pInkSub
+                    font.family: mt.fontFamily
+                    font.pixelSize: 15
+                }
+
+                Row {
+                    spacing: 8
+                    topPadding: 2
+
+                    SettingChip {
+                        label: UpdateService.ytdlpRepo
+                        icon: "deployed_code"
+                        enabled: false
+                    }
+
+                    SettingChip {
+                        visible: UpdateService.ytdlpVersion !== ""
+                        label: UpdateService.ytdlpVersion
+                        icon: "sell"
+                        selected: UpdateService.ytdlpStatus === "current"
+                        enabled: false
+                    }
+
+                    SettingChip {
+                        visible: UpdateService.ytdlpTag !== "" && UpdateService.ytdlpTag !== UpdateService.ytdlpVersion
+                        label: UpdateService.ytdlpTag
+                        icon: "bookmark"
+                        enabled: false
+                    }
+                }
+            }
+        }
+
         SettingAction {
             icon: "update"
             label: "Check for updates"
-            detail: (UpdateService.status === "checking" || UpdateService.hyprflowStatus === "checking") ? "Checking…"
-                : (Math.max(UpdateService.checkedAt, UpdateService.hyprflowCheckedAt) > 0
-                    ? "Checked " + Qt.formatTime(new Date(Math.max(UpdateService.checkedAt, UpdateService.hyprflowCheckedAt)), "hh:mm")
+            detail: (UpdateService.status === "checking" || UpdateService.hyprflowStatus === "checking" || (UpdateService.ytdlpOptedIn && UpdateService.ytdlpStatus === "checking")) ? "Checking…"
+                : (Math.max(UpdateService.checkedAt, UpdateService.hyprflowCheckedAt, UpdateService.ytdlpOptedIn ? UpdateService.ytdlpCheckedAt : 0) > 0
+                    ? "Checked " + Qt.formatTime(new Date(Math.max(UpdateService.checkedAt, UpdateService.hyprflowCheckedAt, UpdateService.ytdlpOptedIn ? UpdateService.ytdlpCheckedAt : 0)), "hh:mm")
                     : "")
-            busy: UpdateService.status === "checking" || UpdateService.hyprflowStatus === "checking"
+            busy: UpdateService.status === "checking" || UpdateService.hyprflowStatus === "checking" || (UpdateService.ytdlpOptedIn && UpdateService.ytdlpStatus === "checking")
             onActivated: UpdateService.check(true)
         }
 
@@ -369,10 +477,24 @@ SettingsPage {
             onActivated: UpdateService.updateHyprflow()
         }
 
+        SettingAction {
+            visible: UpdateService.ytdlpNeedsUpdate
+            icon: "download"
+            label: UpdateService.ytdlpStatus === "missing" ? "Install yt-dlp" : "Update yt-dlp"
+            detail: UpdateService.ytdlpUpdating ? "Downloading & verifying…"
+                : (UpdateService.ytdlpUpdateError !== "" ? "Didn't apply, try again"
+                : UpdateService.ytdlpUpdateMessage !== "" ? UpdateService.ytdlpUpdateMessage
+                    : ("Download " + (UpdateService.ytdlpLatest !== "" ? UpdateService.ytdlpLatest : "latest") + " from GitHub"))
+            busy: UpdateService.ytdlpUpdating
+            onActivated: UpdateService.updateYtdlp()
+        }
+
         Text {
             width: page.fullWidth
             wrapMode: Text.WordWrap
-            text: "Checks both Deckard's Deck and dacobi/hyprflow. Your plugins have their own card just below, with the same check, commits and Update; the two settings here are theirs too."
+            text: UpdateService.ytdlpOptedIn
+                ? "Checks Deckard's Deck, dacobi/hyprflow, and yt-dlp. Your plugins have their own card just below, with the same check, commits and Update; the two settings here are theirs too."
+                : "Checks both Deckard's Deck and dacobi/hyprflow. Your plugins have their own card just below, with the same check, commits and Update; the two settings here are theirs too."
             color: mt.pInkSub
             font.family: mt.fontFamily
             font.pixelSize: 15

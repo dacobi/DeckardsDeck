@@ -85,10 +85,29 @@ Singleton {
     property string hyprflowUpdateError: ""
 
     readonly property bool hyprflowNeedsUpdate: root.hyprflowStatus === "behind" || root.hyprflowStatus === "missing"
-    readonly property bool anyUpdateAvailable: (root.status === "behind" && !root.unknown) || root.hyprflowNeedsUpdate
+
+    // ===== Opt-in yt-dlp (yt-dlp/yt-dlp) release status for EOX =====
+    readonly property bool ytdlpOptedIn: SettingsService.flag("eox.ytdlpEnabled")
+    property string ytdlpRepo: "yt-dlp/yt-dlp"
+    property string ytdlpStatus: "idle"      // idle | checking | current | behind | missing | error
+    property string ytdlpVersion: ""
+    property string ytdlpTag: ""
+    property string ytdlpLatest: ""
+    property string ytdlpReason: ""
+    property bool ytdlpInstalled: false
+    property double ytdlpCheckedAt: 0
+    property string ytdlpSeen: ""
+    property bool ytdlpByUser: false
+    property bool ytdlpUpdating: false
+    property string ytdlpUpdateMessage: ""
+    property string ytdlpUpdateError: ""
+
+    readonly property bool ytdlpNeedsUpdate: root.ytdlpOptedIn && (root.ytdlpStatus === "behind" || root.ytdlpStatus === "missing")
+    readonly property bool anyUpdateAvailable: (root.status === "behind" && !root.unknown) || root.hyprflowNeedsUpdate || root.ytdlpNeedsUpdate
 
     readonly property string script: Directories.script("system/update-check.sh")
     readonly property string hyprflowScript: Directories.script("system/install-hyprflow.sh")
+    readonly property string ytdlpScript: Directories.script("system/install-ytdlp.sh")
 
     function parseKv(text) {
         const out = {}
@@ -103,6 +122,8 @@ Singleton {
     // `byUser` is true for a look somebody asked for (the page, the button).
     function check(byUser) {
         root.checkHyprflow(byUser)
+        if (root.ytdlpOptedIn)
+            root.checkYtdlp(byUser)
         if (checker.running) {
             if (byUser === true)
                 root.byUser = true
@@ -154,6 +175,50 @@ Singleton {
         root.hyprflowUpdateMessage = ""
         root.hyprflowUpdateError = ""
         hyprflowUpdater.running = true
+    }
+
+    function checkYtdlp(byUser) {
+        if (!root.ytdlpOptedIn) {
+            root.ytdlpStatus = "idle"
+            root.ytdlpReason = ""
+            return
+        }
+        if (ytdlpChecker.running) {
+            if (byUser === true)
+                root.ytdlpByUser = true
+            return
+        }
+        root.ytdlpByUser = byUser === true
+        if (byUser === true || root.ytdlpStatus === "idle" || root.ytdlpStatus === "error")
+            root.ytdlpStatus = "checking"
+        root.ytdlpReason = ""
+        ytdlpChecker.running = true
+    }
+
+    function announceYtdlp() {
+        if (!root.ytdlpNeedsUpdate || root.ytdlpLatest === "" || root.ytdlpLatest === root.ytdlpSeen)
+            return
+        if (!root.ytdlpByUser && root.watching && GameModeService.enabled)
+            return
+        root.ytdlpSeen = root.ytdlpLatest
+        ytdlpSeenWriter.exec(["sh", root.script, "seen-ytdlp", root.ytdlpLatest])
+        if (!root.watching || root.ytdlpByUser)
+            return
+        const what = root.ytdlpStatus === "missing"
+            ? "yt-dlp " + root.ytdlpLatest + " is ready to install."
+            : "yt-dlp " + root.ytdlpLatest + " is available on " + root.ytdlpRepo + "."
+        const title = root.edgy ? "SYSTEM // YT-DLP UPDATE" : "yt-dlp update available"
+        Quickshell.execDetached(["notify-send", "-a", "Deckard's Deck", "-i", "material:system_update",
+            title, what + " Open Settings \u2192 About / Update to install it."])
+    }
+
+    function updateYtdlp() {
+        if (ytdlpUpdater.running)
+            return
+        root.ytdlpUpdating = true
+        root.ytdlpUpdateMessage = ""
+        root.ytdlpUpdateError = ""
+        ytdlpUpdater.running = true
     }
 
     // One notification per newer version (whether found by timer or manual check).
@@ -304,6 +369,71 @@ Singleton {
                 root.checkHyprflow(true)
             } else {
                 root.hyprflowUpdateError = hyprflowUpdater.lastErr || root.hyprflowUpdateMessage || "couldn't update hyprflow"
+            }
+        }
+    }
+
+    Process {
+        running: true
+        command: ["sh", root.script, "seen-ytdlp"]
+        stdout: StdioCollector {
+            onStreamFinished: root.ytdlpSeen = text.trim()
+        }
+    }
+
+    Process {
+        id: ytdlpSeenWriter
+    }
+
+    Process {
+        id: ytdlpChecker
+        command: ["bash", root.ytdlpScript, "--check"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const kv = root.parseKv(text)
+                if (kv.repo)
+                    root.ytdlpRepo = kv.repo
+                root.ytdlpInstalled = kv.installed === "yes"
+                root.ytdlpVersion = kv.version || ""
+                root.ytdlpTag = kv.tag || ""
+                root.ytdlpLatest = kv.latest || ""
+                root.ytdlpReason = kv.reason || ""
+                root.ytdlpStatus = kv.status || "error"
+                root.ytdlpCheckedAt = Date.now()
+                root.announceYtdlp()
+            }
+        }
+        onExited: code => {
+            if (code !== 0 && root.ytdlpStatus === "checking") {
+                root.ytdlpStatus = "error"
+                root.ytdlpReason = "couldn't check yt-dlp release"
+            }
+        }
+    }
+
+    Process {
+        id: ytdlpUpdater
+        command: ["env", "NO_COLOR=1", "bash", root.ytdlpScript, "--force"]
+        property string lastErr: ""
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = text.trim().split("\n").map(s => s.trim()).filter(s => s !== "")
+                root.ytdlpUpdateMessage = lines.length > 0 ? lines[lines.length - 1].replace(/^[•✔!✘]\s*/, "") : ""
+            }
+        }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                const lines = text.trim().split("\n").map(s => s.trim()).filter(s => s !== "")
+                ytdlpUpdater.lastErr = lines.length > 0 ? lines[lines.length - 1].replace(/^[•✔!✘]\s*/, "") : ""
+            }
+        }
+        onExited: code => {
+            root.ytdlpUpdating = false
+            if (code === 0) {
+                root.ytdlpUpdateError = ""
+                root.checkYtdlp(true)
+            } else {
+                root.ytdlpUpdateError = ytdlpUpdater.lastErr || root.ytdlpUpdateMessage || "couldn't update yt-dlp"
             }
         }
     }

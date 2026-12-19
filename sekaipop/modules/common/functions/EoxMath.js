@@ -50,6 +50,10 @@ function isPlaylistFile(path) {
     return ext === "m3u" || ext === "m3u8"
 }
 
+function isStreamUrl(path) {
+    return /^https?:\/\/\S+/i.test(String(path || "").trim())
+}
+
 function baseNameNoExt(path) {
     var s = String(path || "")
     var slash = Math.max(s.lastIndexOf("/"), s.lastIndexOf("\\"))
@@ -85,6 +89,8 @@ function trackLabel(track) {
         return artist + " - " + title
     if (title !== "")
         return title
+    if (isStreamUrl(track.path))
+        return String(track.path || "").trim().replace(/^https?:\/\//i, "")
     return baseNameNoExt(track.path || "")
 }
 
@@ -108,6 +114,8 @@ function normalizeTrack(raw) {
             title: "",
             artist: "",
             album: "",
+            artUrl: "",
+            isStream: isStreamUrl(p),
             duration: 0,
             bitrate: 0,
             sampleRate: 0,
@@ -124,6 +132,8 @@ function normalizeTrack(raw) {
         title: String(raw.title || "").trim(),
         artist: String(raw.artist || "").trim(),
         album: String(raw.album || "").trim(),
+        artUrl: String(raw.artUrl || "").trim(),
+        isStream: raw.isStream === true || isStreamUrl(path),
         duration: Math.max(0, num(raw.duration, 0)),
         bitrate: Math.max(0, Math.round(num(raw.bitrate, 0))),
         sampleRate: Math.max(0, Math.round(num(raw.sampleRate, 0))),

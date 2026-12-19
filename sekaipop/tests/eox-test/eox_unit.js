@@ -5,6 +5,7 @@
 "use strict";
 const assert = require("assert");
 const cp = require("child_process");
+const crypto = require("crypto");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -444,5 +445,151 @@ const engineSrc = read("native/eox-engine/eox_engine.c");
 ok(engineSrc.includes("libavformat/avformat.h") && engineSrc.includes("pulse/simple.h"), "eox_engine.c uses FFmpeg + libpulse-simple");
 ok(engineSrc.includes("org.mpris.MediaPlayer2.eox") && engineSrc.includes("systemd/sd-bus.h"), "eox_engine.c exposes native MPRIS2 via sd-bus");
 ok(engineSrc.includes("AV_DISPOSITION_ATTACHED_PIC") && engineSrc.includes("mpris:artUrl"), "eox_engine.c extracts embedded/folder cover art for MPRIS");
+ok(engineSrc.includes("avformat_network_init()") && engineSrc.includes("avformat_network_deinit()"), "eox_engine.c initializes/deinitializes FFmpeg networking");
+ok(engineSrc.includes("reconnect_streamed") && engineSrc.includes("\"headers\"") && engineSrc.includes("\"sourcePath\""), "eox_engine.c supports HTTP reconnect, headers, and canonical sourcePath");
+
+// ===== 9. Opt-in yt-dlp streaming, GitHub installer & update-checker tests =====
+eq(EM.isStreamUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), true, "isStreamUrl detects https:// URLs");
+eq(EM.isStreamUrl("http://example.com/audio.mp3"), true, "isStreamUrl detects http:// URLs");
+eq(EM.isStreamUrl("/music/track.flac"), false, "isStreamUrl rejects local paths");
+
+const normStream = EM.normalizeTrack({
+    path: "https://soundcloud.com/artist/track",
+    title: "Neon Rain",
+    artist: "Vangelis",
+    artUrl: "file:///tmp/art.jpg",
+    duration: 215
+});
+eq(normStream.isStream, true, "normalizeTrack marks http(s) URL as isStream");
+eq(normStream.artUrl, "file:///tmp/art.jpg", "normalizeTrack preserves artUrl");
+eq(EM.trackLabel({ path: "https://youtu.be/abc123", title: "", artist: "" }), "youtu.be/abc123", "trackLabel strips scheme for untitled stream URL");
+
+const m3uStream = EM.serializeM3u([normStream, EM.normalizeTrack({ path: "/music/local.flac", title: "Local", artist: "A", duration: 90 })]);
+const parsedStream = EM.parseM3u(m3uStream, "/playlists");
+eq(parsedStream.length, 2, "M3U round-trip preserves stream + local tracks");
+eq(parsedStream[0].path, "https://soundcloud.com/artist/track", "M3U round-trip preserves https:// URL verbatim");
+eq(parsedStream[0].isStream, true, "M3U round-trip sets isStream=true on https:// entry");
+eq(parsedStream[1].isStream, false, "M3U round-trip keeps local track isStream=false");
+
+// Sandboxed install-ytdlp.sh offline release test (mirroring hyprflow_install_test.js)
+const ytdlpInstaller = path.join(top, "scripts/system/install-ytdlp.sh");
+const eoxYtdlpSh = path.join(top, "scripts/audio/eox-ytdlp.sh");
+ok(fs.existsSync(ytdlpInstaller) && fs.existsSync(eoxYtdlpSh), "install-ytdlp.sh and eox-ytdlp.sh exist");
+
+const ytArch = os.arch() === "arm64" ? "yt-dlp_linux_aarch64" : "yt-dlp_linux";
+const ytTmp = fs.mkdtempSync(path.join(os.tmpdir(), "eox-ytdlp-test-"));
+try {
+    const makeMockYtdlpRelease = (dir, ver, corruptSum) => {
+        fs.mkdirSync(dir, { recursive: true });
+        const binPath = path.join(dir, ytArch);
+        fs.writeFileSync(binPath, `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "${ver}"; exit 0; fi\nexit 0\n`, { mode: 0o755 });
+        const hash = crypto.createHash("sha256").update(fs.readFileSync(binPath)).digest("hex");
+        fs.writeFileSync(path.join(dir, "SHA2-256SUMS"), `${corruptSum ? "0".repeat(64) : hash}  ${ytArch}\n`);
+    };
+
+    const r1Dir = path.join(ytTmp, "rel1");
+    const r2Dir = path.join(ytTmp, "rel2");
+    const rBadDir = path.join(ytTmp, "relBad");
+    const binDir = path.join(ytTmp, "bin");
+    const stateDir = path.join(ytTmp, "state");
+    makeMockYtdlpRelease(r1Dir, "2026.08.19", false);
+    makeMockYtdlpRelease(r2Dir, "2026.09.01", false);
+    makeMockYtdlpRelease(rBadDir, "2026.09.02", true);
+
+    const runYtInstall = (args, extraEnv) => cp.spawnSync("bash", [ytdlpInstaller, ...args], {
+        encoding: "utf8",
+        env: Object.assign({}, process.env, {
+            NO_COLOR: "1",
+            YTDLP_BIN_DIR: binDir,
+            YTDLP_STATE_DIR: stateDir
+        }, extraEnv || {})
+    });
+
+    const dry = runYtInstall(["--dry-run"], { YTDLP_BASE_URL: "file://" + r1Dir, YTDLP_TAG_OVERRIDE: "2026.08.19" });
+    eq(dry.status, 0, "install-ytdlp.sh --dry-run exits 0");
+    eq(fs.existsSync(path.join(binDir, "yt-dlp")), false, "install-ytdlp.sh --dry-run creates no binary");
+
+    const chkMiss = runYtInstall(["--check"], { YTDLP_BASE_URL: "file://" + r1Dir, YTDLP_TAG_OVERRIDE: "2026.08.19" });
+    ok(chkMiss.status === 0 && chkMiss.stdout.includes("status=missing") && chkMiss.stdout.includes("latest=2026.08.19"),
+        "install-ytdlp.sh --check reports status=missing before install");
+
+    const inst1 = runYtInstall([], { YTDLP_BASE_URL: "file://" + r1Dir, YTDLP_TAG_OVERRIDE: "2026.08.19" });
+    eq(inst1.status, 0, "install-ytdlp.sh fresh install exits 0: " + inst1.stderr);
+    ok(inst1.stdout.includes("SHA-256 verified"), "install-ytdlp.sh verifies SHA2-256SUMS");
+    eq(cp.execFileSync(path.join(binDir, "yt-dlp"), ["--version"], { encoding: "utf8" }).trim(), "2026.08.19", "installed yt-dlp runs --version");
+    eq(fs.readFileSync(path.join(stateDir, "yt-dlp.tag"), "utf8").trim(), "2026.08.19", "install-ytdlp.sh records yt-dlp.tag");
+
+    // Verify eox-ytdlp.sh check reads installed binary
+    const chkHelper = JSON.parse(cp.execFileSync("bash", [eoxYtdlpSh, "check"], {
+        encoding: "utf8",
+        env: Object.assign({}, process.env, { YTDLP_BIN: path.join(binDir, "yt-dlp") })
+    }).trim());
+    eq(chkHelper.available, true, "eox-ytdlp.sh check detects installed yt-dlp");
+    eq(chkHelper.version, "2026.08.19", "eox-ytdlp.sh check reports yt-dlp version");
+
+    const same = runYtInstall([], { YTDLP_BASE_URL: "file://" + r1Dir, YTDLP_TAG_OVERRIDE: "2026.08.19" });
+    ok(same.status === 0 && same.stdout.includes("already up to date"), "install-ytdlp.sh skips download when already current");
+
+    const chkCur = runYtInstall(["--check"], { YTDLP_BASE_URL: "file://" + r1Dir, YTDLP_TAG_OVERRIDE: "2026.08.19" });
+    ok(chkCur.status === 0 && chkCur.stdout.includes("status=current"), "install-ytdlp.sh --check reports status=current");
+
+    const chkBeh = runYtInstall(["--check"], { YTDLP_BASE_URL: "file://" + r2Dir, YTDLP_TAG_OVERRIDE: "2026.09.01" });
+    ok(chkBeh.status === 0 && chkBeh.stdout.includes("status=behind") && chkBeh.stdout.includes("latest=2026.09.01"),
+        "install-ytdlp.sh --check reports status=behind on newer release");
+
+    const upg = runYtInstall([], { YTDLP_BASE_URL: "file://" + r2Dir, YTDLP_TAG_OVERRIDE: "2026.09.01" });
+    eq(upg.status, 0, "install-ytdlp.sh upgrade exits 0");
+    eq(cp.execFileSync(path.join(binDir, "yt-dlp"), ["--version"], { encoding: "utf8" }).trim(), "2026.09.01", "upgraded yt-dlp reports new version");
+
+    const bad = runYtInstall([], { YTDLP_BASE_URL: "file://" + rBadDir, YTDLP_TAG_OVERRIDE: "2026.09.02" });
+    ok(bad.status !== 0 && bad.stderr.includes("SHA-256 mismatch"), "install-ytdlp.sh aborts on SHA-256 mismatch");
+    eq(cp.execFileSync(path.join(binDir, "yt-dlp"), ["--version"], { encoding: "utf8" }).trim(), "2026.09.01", "existing yt-dlp preserved on SHA-256 mismatch");
+
+    const off = runYtInstall([], { YTDLP_BASE_URL: "file://" + path.join(ytTmp, "missing"), YTDLP_TAG_OVERRIDE: "2026.10.01" });
+    ok(off.status === 0 && off.stdout.includes("keeping existing yt-dlp"), "install-ytdlp.sh keeps existing yt-dlp gracefully when offline");
+} finally {
+    fs.rmSync(ytTmp, { recursive: true, force: true });
+}
+
+// Wiring assertions across settings, installer, update checker, service & UI
+{
+    const sSrc = read("services/SettingsService.qml");
+    ok(sSrc.includes('"eox.ytdlpEnabled": false'), "SettingsService defaults eox.ytdlpEnabled to false");
+
+    const installShSrc = fs.readFileSync(path.join(repoRoot, "install.sh"), "utf8");
+    ok(installShSrc.includes("--ytdlp") && installShSrc.includes("install-ytdlp.sh") && installShSrc.includes("eox.ytdlpEnabled"),
+        "install.sh supports --ytdlp opt-in, invokes install-ytdlp.sh, and writes eox.ytdlpEnabled");
+
+    const updateCheckSrc = read("scripts/system/update-check.sh");
+    ok(updateCheckSrc.includes("seen-ytdlp") && updateCheckSrc.includes("install-ytdlp.sh") && updateCheckSrc.includes("ytdlp_opted_in"),
+        "update-check.sh persists seen-ytdlp and updates yt-dlp on shell apply when opted in");
+
+    const updateSvcSrc = read("services/UpdateService.qml");
+    ok(updateSvcSrc.includes("ytdlpOptedIn") && updateSvcSrc.includes("checkYtdlp") && updateSvcSrc.includes("updateYtdlp") && updateSvcSrc.includes("ytdlpNeedsUpdate"),
+        "UpdateService integrates opt-in yt-dlp release checking and updating");
+
+    const aboutPageSrc = read("modules/sekai/settings/SettingsPageAbout.qml");
+    ok(aboutPageSrc.includes("yt-dlp · ") && aboutPageSrc.includes("UpdateService.updateYtdlp()") && aboutPageSrc.includes("UpdateService.ytdlpOptedIn"),
+        "SettingsPageAbout displays opt-in yt-dlp status and Install/Update action");
+
+    const settingsFaceSrc = read("modules/sekai/settings/SettingsFace.qml");
+    ok(settingsFaceSrc.includes("UpdateService.ytdlpNeedsUpdate"), "SettingsFace badges About tab when opted-in yt-dlp has an update");
+
+    const ebSrc = read("modules/sekai/editMode/EditEoxBoard.qml");
+    ok(ebSrc.includes('title: "YT-DLP"') && ebSrc.includes("EoxService.setYtdlpEnabled"), "EditEoxBoard has opt-in YT-DLP toggle");
+
+    const esSrc = read("services/EoxService.qml");
+    ok(esSrc.includes("setYtdlpEnabled") && esSrc.includes("addStreamUrl") && esSrc.includes("install-ytdlp.sh") && esSrc.includes("function openUrl("),
+        "EoxService wires setYtdlpEnabled, install-ytdlp.sh, addStreamUrl, and openUrl IPC");
+
+    const pfSrc = read("modules/sekai/eox/EoxPlaylistFace.qml");
+    ok(pfSrc.includes("+ADD") && pfSrc.includes("+ URL") && pfSrc.includes("urlBar") && pfSrc.includes("NET"),
+        "EoxPlaylistFace renders +ADD menu, inline URL bar, and NET stream badge when opted in");
+
+    const ewSrc = read("modules/sekai/eox/EoxWindow.qml");
+    const pwSrc = read("modules/sekai/eox/EoxPlaylistWindow.qml");
+    ok(ewSrc.includes("Qt.Key_U") && ewSrc.includes("urlInputActive"), "EoxWindow handles Ctrl+U and guards keys during URL input");
+    ok(pwSrc.includes("Qt.Key_U") && pwSrc.includes("urlInputActive"), "EoxPlaylistWindow handles Ctrl+U and guards keys during URL input");
+}
 
 console.log("eox_unit: all " + n + " checks passed");

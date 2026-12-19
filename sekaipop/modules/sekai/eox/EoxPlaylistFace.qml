@@ -17,7 +17,52 @@ Item {
     property bool docked: false
     property bool shaded: false
     property int selectedIndex: -1
+    property bool addMenuOpen: false
+    property bool urlBarOpen: false
+    readonly property bool urlInputActive: face.urlBarOpen && !face.shaded && urlInput.activeFocus
     readonly property bool resizingDocked: face.docked && !face.shaded && resizeArea.pressed
+
+    function openUrlBar() {
+        if (!EoxService.ytdlpEnabled || face.shaded)
+            return
+        face.addMenuOpen = false
+        face.urlBarOpen = true
+        Qt.callLater(() => {
+            urlInput.forceActiveFocus()
+            urlInput.selectAll()
+        })
+    }
+
+    function submitUrl() {
+        const raw = String(urlInput.text || "").trim()
+        if (raw === "")
+            return
+        if (EoxService.addStreamUrl(raw, EoxService.playlist.length === 0)) {
+            urlInput.text = ""
+            face.urlBarOpen = false
+        }
+    }
+
+    onShadedChanged: {
+        if (face.shaded) {
+            face.addMenuOpen = false
+            face.urlBarOpen = false
+        }
+    }
+
+    Connections {
+        target: EoxService
+        function onYtdlpEnabledChanged() {
+            if (!EoxService.ytdlpEnabled) {
+                face.addMenuOpen = false
+                face.urlBarOpen = false
+            }
+        }
+        function onUrlBarFocusSeqChanged() {
+            if (face.visible && !face.shaded && EoxService.ytdlpEnabled)
+                face.openUrlBar()
+        }
+    }
 
     signal dragRequested()
     signal resizeRequested()
@@ -413,7 +458,7 @@ Item {
         x: 10
         y: 32
         width: parent.width - 20
-        height: Math.max(80, parent.height - 78)
+        height: Math.max(56, parent.height - ((face.urlBarOpen && EoxService.ytdlpEnabled) ? 112 : 78))
         cutTR: 6
         cutBL: 6
         fillColor: Qt.rgba(0.02, 0.04, 0.07, 0.96)
@@ -434,6 +479,7 @@ Item {
                 required property int index
                 readonly property bool isCurrent: index === EoxService.currentIndex
                 readonly property bool isSelected: index === face.selectedIndex
+                readonly property bool isStream: rowItem.modelData?.isStream === true || EM.isStreamUrl(rowItem.modelData?.path || "")
 
                 width: trackList.width
                 height: 24
@@ -464,7 +510,7 @@ Item {
                 Text {
                     x: 34
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(40, parent.width - 96)
+                    width: Math.max(40, parent.width - (rowItem.isStream ? 128 : 96))
                     elide: Text.ElideRight
                     text: EM.trackLabel(rowItem.modelData)
                     color: rowItem.isCurrent ? mt.accentCyan : mt.ink
@@ -473,7 +519,29 @@ Item {
                     font.weight: rowItem.isCurrent ? Font.Black : Font.Medium
                 }
 
+                Rectangle {
+                    visible: rowItem.isStream
+                    anchors.right: rowDurText.left
+                    anchors.rightMargin: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 24
+                    height: 13
+                    radius: 2
+                    color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.14)
+                    border.width: 1
+                    border.color: Qt.alpha(mt.accentCyan, 0.78)
+                    Text {
+                        anchors.centerIn: parent
+                        text: "NET"
+                        color: mt.accentCyan
+                        font.family: mt.monoFontFamily
+                        font.pixelSize: 7
+                        font.weight: Font.Black
+                    }
+                }
+
                 Text {
+                    id: rowDurText
                     anchors.right: parent.right
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
@@ -504,7 +572,9 @@ Item {
             visible: EoxService.playlist.length === 0
             anchors.centerIn: parent
             horizontalAlignment: Text.AlignHCenter
-            text: "NO TRACKS LOADED\nDROP AUDIO FILES / FOLDERS HERE OR CLICK +FILE"
+            text: EoxService.ytdlpEnabled
+                ? "NO TRACKS LOADED\nDROP AUDIO FILES / URLS HERE OR CLICK +ADD"
+                : "NO TRACKS LOADED\nDROP AUDIO FILES / FOLDERS HERE OR CLICK +FILE"
             color: Qt.alpha(mt.accentCyan, 0.55)
             font.family: mt.monoFontFamily
             font.pixelSize: 11
@@ -523,8 +593,182 @@ Item {
         }
     }
 
+    // Inline cyberpunk URL input bar (shown via +ADD -> +URL or Ctrl+U when yt-dlp is opted in)
+    CyberBox {
+        id: urlBar
+        visible: face.urlBarOpen && !face.shaded && EoxService.ytdlpEnabled
+        x: 10
+        anchors.bottom: bottomToolbar.top
+        anchors.bottomMargin: 6
+        width: parent.width - 20
+        height: 28
+        cutTR: 6
+        cutBL: 5
+        fillColor: Qt.rgba(0.02, 0.04, 0.08, 0.98)
+        borderWidth: urlInput.activeFocus ? 1.5 : 1.2
+        borderColor: EoxService.ytdlpBusy ? mt.accentMint : mt.accentCyan
+
+        Rectangle {
+            id: urlTag
+            x: 6
+            anchors.verticalCenter: parent.verticalCenter
+            width: 26
+            height: 15
+            radius: 2
+            color: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.16)
+            border.width: 1
+            border.color: mt.accentCyan
+            Text {
+                anchors.centerIn: parent
+                text: "URL"
+                color: mt.accentCyan
+                font.family: mt.monoFontFamily
+                font.pixelSize: 8
+                font.weight: Font.Black
+            }
+        }
+
+        Item {
+            id: urlInputBox
+            anchors.left: urlTag.right
+            anchors.leftMargin: 6
+            anchors.right: urlBarBtns.left
+            anchors.rightMargin: 6
+            anchors.verticalCenter: parent.verticalCenter
+            height: 20
+            clip: true
+
+            Text {
+                visible: urlInput.text === ""
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
+                elide: Text.ElideRight
+                text: EoxService.ytdlpBusy
+                    ? (EoxService.ytdlpStatus || "RESOLVING STREAM...")
+                    : "PASTE STREAM / PLAYLIST URL..."
+                color: Qt.alpha(mt.accentCyan, 0.48)
+                font.family: mt.monoFontFamily
+                font.pixelSize: 10
+                font.weight: Font.Bold
+            }
+
+            TextInput {
+                id: urlInput
+                anchors.fill: parent
+                verticalAlignment: TextInput.AlignVCenter
+                color: mt.ink
+                selectionColor: Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.35)
+                selectedTextColor: mt.ink
+                font.family: mt.monoFontFamily
+                font.pixelSize: 10
+                font.weight: Font.Medium
+                selectByMouse: true
+                Keys.onReturnPressed: face.submitUrl()
+                Keys.onEnterPressed: face.submitUrl()
+                Keys.onEscapePressed: face.urlBarOpen = false
+            }
+        }
+
+        Row {
+            id: urlBarBtns
+            anchors.right: parent.right
+            anchors.rightMargin: 5
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 4
+
+            PlBtn {
+                width: 40
+                height: 20
+                label: "PASTE"
+                onClicked: {
+                    urlInput.forceActiveFocus()
+                    urlInput.selectAll()
+                    urlInput.paste()
+                }
+            }
+
+            PlBtn {
+                width: 34
+                height: 20
+                label: EoxService.ytdlpBusy ? "..." : "ADD"
+                accent: true
+                onClicked: face.submitUrl()
+            }
+
+            PlBtn {
+                width: 20
+                height: 20
+                icon: "close"
+                onClicked: face.urlBarOpen = false
+            }
+        }
+    }
+
+    // Click-outside backdrop to dismiss the +ADD pop-up menu
+    MouseArea {
+        visible: face.addMenuOpen && !face.shaded && EoxService.ytdlpEnabled
+        anchors.fill: parent
+        z: 19
+        onClicked: face.addMenuOpen = false
+    }
+
+    // Classic XMMS +ADD pop-up menu (+ FILE / + DIR / + URL)
+    CyberBox {
+        id: addMenuPopup
+        visible: face.addMenuOpen && !face.shaded && EoxService.ytdlpEnabled
+        z: 20
+        x: 10
+        anchors.bottom: bottomToolbar.top
+        anchors.bottomMargin: 4
+        width: 106
+        height: 86
+        cutTR: 8
+        cutBL: 6
+        fillColor: Qt.rgba(0.03, 0.05, 0.09, 0.98)
+        borderWidth: 1.5
+        borderColor: mt.accentCyan
+
+        Column {
+            anchors.fill: parent
+            anchors.margins: 4
+            spacing: 3
+
+            PlBtn {
+                width: parent.width
+                height: 24
+                icon: "music_note"
+                label: "+ FILE"
+                onClicked: {
+                    face.addMenuOpen = false
+                    EoxService.pickFiles(false)
+                }
+            }
+
+            PlBtn {
+                width: parent.width
+                height: 24
+                icon: "folder_open"
+                label: "+ DIR"
+                onClicked: {
+                    face.addMenuOpen = false
+                    EoxService.pickFolder(false)
+                }
+            }
+
+            PlBtn {
+                width: parent.width
+                height: 24
+                icon: "link"
+                label: "+ URL"
+                accent: true
+                onClicked: face.openUrlBar()
+            }
+        }
+    }
+
     // Bottom XMMS Playlist toolbar
     Row {
+        id: bottomToolbar
         visible: !face.shaded
         x: 10
         anchors.bottom: parent.bottom
@@ -532,8 +776,23 @@ Item {
         height: 26
         spacing: 5
 
-        PlBtn { width: 52; height: 26; label: "+FILE"; accent: true; onClicked: EoxService.pickFiles(false) }
-        PlBtn { width: 48; height: 26; label: "+DIR"; onClicked: EoxService.pickFolder(false) }
+        PlBtn {
+            visible: !EoxService.ytdlpEnabled
+            width: 52; height: 26; label: "+FILE"; accent: true
+            onClicked: EoxService.pickFiles(false)
+        }
+        PlBtn {
+            visible: !EoxService.ytdlpEnabled
+            width: 48; height: 26; label: "+DIR"
+            onClicked: EoxService.pickFolder(false)
+        }
+        PlBtn {
+            visible: EoxService.ytdlpEnabled
+            width: 62; height: 26
+            label: face.addMenuOpen ? "+ADD \u25b4" : "+ADD \u25be"
+            accent: true
+            onClicked: face.addMenuOpen = !face.addMenuOpen
+        }
         PlBtn {
             width: 48; height: 26; label: "-REM"
             onClicked: {

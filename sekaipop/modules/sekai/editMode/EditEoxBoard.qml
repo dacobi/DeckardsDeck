@@ -13,6 +13,7 @@ import qs.modules.common.widgets
 //                   Enqueue
 //   SNAP DISTANCE   Magnetic snap distance (6..60 px)  SettingsService "eox.snapDistance"
 //   SNAP ALIGNMENT  Opposite-axis overlap (10%..90%)   SettingsService "eox.snapAlignment"
+//   YT-DLP          Opt-in URL streaming via yt-dlp    SettingsService "eox.ytdlpEnabled"
 Item {
     id: root
 
@@ -29,6 +30,7 @@ Item {
     property string openModeHover: ""
     property bool snapDistHover: false
     property bool snapAlignHover: false
+    property bool ytdlpHover: false
 
     function labelFor(options, id) {
         for (const o of options) {
@@ -39,8 +41,10 @@ Item {
     }
 
     onVisibleChanged: {
-        if (visible)
+        if (visible) {
             EoxService.refreshMimeStatus()
+            EoxService.checkYtdlp()
+        }
     }
 
     Flow {
@@ -285,6 +289,44 @@ Item {
                         const step = wheel.angleDelta.y > 0 ? 5 : -5
                         EoxService.setSnapAlignment(EoxService.snapAlignment + step)
                     }
+                }
+            }
+        }
+
+        // 6. Opt-in yt-dlp remote audio/playlist streaming (+ADD -> +URL)
+        Column {
+            visible: EoxService.enabled
+            spacing: 9
+
+            EditPickHead {
+                title: "YT-DLP"
+                value: {
+                    if (root.ytdlpHover) {
+                        return EoxService.ytdlpEnabled
+                            ? "Disable +URL streaming"
+                            : "Download yt-dlp & enable +URL streaming"
+                    }
+                    if (EoxService.ytdlpInstalling)
+                        return "Installing yt-dlp\u2026"
+                    if (!EoxService.ytdlpEnabled)
+                        return "Off"
+                    if (EoxService.ytdlpAvailable)
+                        return EoxService.ytdlpVersion !== "" ? ("Enabled \u00b7 " + EoxService.ytdlpVersion) : "Enabled"
+                    return "yt-dlp not found"
+                }
+            }
+
+            Row {
+                spacing: 8
+
+                EditPickKey {
+                    icon: "link"
+                    on: EoxService.ytdlpEnabled
+                    onPicked: {
+                        if (!EoxService.ytdlpInstalling)
+                            EoxService.setYtdlpEnabled(!EoxService.ytdlpEnabled)
+                    }
+                    onHoveredChanged: root.ytdlpHover = hovered
                 }
             }
         }

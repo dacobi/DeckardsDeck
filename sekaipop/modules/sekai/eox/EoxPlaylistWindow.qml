@@ -63,6 +63,13 @@ FloatingWindow {
         opacity: EoxService.freePlaylistReady ? 1.0 : 0.0
 
         Keys.onPressed: event => {
+            if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_U && EoxService.ytdlpEnabled) {
+                EoxService.requestUrlBar()
+                event.accepted = true
+                return
+            }
+            if (plFace.urlInputActive)
+                return
             if (event.key === Qt.Key_Delete && plFace.selectedIndex >= 0) {
                 EoxService.removeTrackAt(plFace.selectedIndex)
                 if (plFace.selectedIndex >= EoxService.playlist.length)

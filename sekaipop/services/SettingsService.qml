@@ -277,6 +277,7 @@ Singleton {
         "eox.openMode": "append_play",   // file-manager open behavior: append_play | replace_play | enqueue
         "eox.snapDistance": 20,          // magnetic snap distance on snap axis in px (6..60)
         "eox.snapAlignment": 50,         // minimum opposite-axis overlap % required before snapping (10..90)
+        "eox.ytdlpEnabled": false,       // opt-in yt-dlp remote audio/playlist streaming (+ADD -> +URL)
         "wallpaper.enabled": true,       // Show or hide the desktop wallpaper
       
         "wallpaper.perMonitor": false,  // each monitor keeps its own wallpaper (off = one wallpaper on all of them)

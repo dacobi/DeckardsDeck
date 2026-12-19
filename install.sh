@@ -29,6 +29,9 @@
 #   --herdr MODE        auto    = prompt to install herdr-bin (or install desktop entry if already present)
 #                       install = install herdr-bin (AUR) + per-user herdr.desktop & icon
 #                       skip    = skip herdr and its desktop entry
+#   --ytdlp MODE        auto    = prompt to opt in to yt-dlp streaming in EOX
+#                       install = download latest yt-dlp to ~/.local/bin/yt-dlp & enable eox.ytdlpEnabled
+#                       skip    = skip yt-dlp opt-in
 #   --with-tests        also copy the developer tests folder
 #   --restore           put back the Hyprland config that was backed up by the last run
 #   -h, --help
@@ -38,7 +41,7 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 
-REPLACED=0; DRY=0; YES=0; RICE=""; HYPR=auto; KITTY=auto; NV_NO_ATOMIC=auto; NODEPS=0; SKIP_HYPRFLOW=0; HERDR=auto; WITH_TESTS=0; RESTORE=0; RESTORE_KITTY=0; DEPS_ARGS=()
+REPLACED=0; DRY=0; YES=0; RICE=""; HYPR=auto; KITTY=auto; NV_NO_ATOMIC=auto; NODEPS=0; SKIP_HYPRFLOW=0; HERDR=auto; YTDLP=auto; WITH_TESTS=0; RESTORE=0; RESTORE_KITTY=0; DEPS_ARGS=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY=1 ;;
@@ -51,9 +54,10 @@ while [ $# -gt 0 ]; do
         --no-deps) NODEPS=1 ;;
         --skip-hyprflow) SKIP_HYPRFLOW=1 ;;
         --herdr) shift; HERDR=${1:-}; case "$HERDR" in auto|install|skip) ;; *) echo "--herdr needs auto|install|skip" >&2; exit 2 ;; esac ;;
+        --ytdlp) shift; YTDLP=${1:-}; case "$YTDLP" in auto|install|skip) ;; *) echo "--ytdlp needs auto|install|skip" >&2; exit 2 ;; esac ;;
         --with-tests) WITH_TESTS=1 ;;
         --restore) RESTORE=1 ;;
-        -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,39p' "$0"; exit 0 ;;
         --) shift; DEPS_ARGS=("$@"); break ;;
         *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
     esac
@@ -326,6 +330,68 @@ else
             fi
             have gtk-update-icon-cache && gtk-update-icon-cache -f -t "$USER_DATA_DIR/icons/hicolor" >/dev/null 2>&1 || true
             have update-desktop-database && update-desktop-database "$USER_DATA_DIR/applications" >/dev/null 2>&1 || true
+        fi
+    fi
+fi
+
+# ------------------------------------------------------------------ optional yt-dlp for EOX
+step "EOX audio streaming (yt-dlp, optional)"
+YTDLP_INSTALLER="$HERE/sekaipop/scripts/system/install-ytdlp.sh"
+if [ "$YTDLP" = skip ]; then
+    info "skipped (--ytdlp skip)"
+elif [ ! -f "$YTDLP_INSTALLER" ]; then
+    warn "install-ytdlp.sh is missing; skipped yt-dlp opt-in"
+else
+    want_ytdlp=0
+    if [ "$YTDLP" = install ]; then
+        want_ytdlp=1
+    elif [ "$YES" = 0 ] && [ "$DRY" = 0 ] && [ -t 0 ]; then
+        info "Opt in to yt-dlp streaming in EOX (+ADD -> +URL for YouTube, SoundCloud, Bandcamp, etc.)."
+        info "Downloads the latest standalone yt-dlp binary from GitHub into ~/.local/bin/yt-dlp."
+        read -r -p "  ${PK}?${Z} Enable yt-dlp streaming in EOX and install yt-dlp? ${D}[y/N]${Z} " ytdlp_ans
+        case "$ytdlp_ans" in
+            y|Y|yes|YES) want_ytdlp=1 ;;
+            *) info "skipped yt-dlp (opt in anytime in Edit Desktop -> EOX or ./install.sh --ytdlp install)" ;;
+        esac
+    else
+        info "yt-dlp streaming is opt-in (enable anytime in Edit Desktop -> EOX or ./install.sh --ytdlp install)"
+    fi
+
+    if [ "$want_ytdlp" = 1 ]; then
+        YT_FLAGS=()
+        [ "$DRY" = 1 ] && YT_FLAGS+=(--dry-run)
+        if bash "$YTDLP_INSTALLER" "${YT_FLAGS[@]}"; then
+            SETTINGS_JSON="$CFG/sekaipop/settings.json"
+            if [ "$DRY" = 1 ]; then
+                info "would enable \"eox.ytdlpEnabled\": true in $SETTINGS_JSON"
+            elif have python3; then
+                mkdir -p "$(dirname "$SETTINGS_JSON")"
+                python3 - "$SETTINGS_JSON" <<'PY' \
+                    && ok "enabled eox.ytdlpEnabled in $SETTINGS_JSON" \
+                    || warn "could not update $SETTINGS_JSON"
+import json, os, sys
+path = sys.argv[1]
+data = {}
+if os.path.exists(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            loaded = json.load(f)
+            if isinstance(loaded, dict):
+                data = loaded
+    except Exception:
+        pass
+data["eox.ytdlpEnabled"] = True
+tmp = path + ".tmp"
+with open(tmp, "w", encoding="utf-8") as f:
+    json.dump(data, f, indent=2)
+    f.write("\n")
+os.replace(tmp, path)
+PY
+            else
+                warn "python3 not found; enable YT-DLP in Edit Desktop -> EOX after login"
+            fi
+        else
+            warn "could not install yt-dlp from GitHub Releases (re-run later with: bash \"$YTDLP_INSTALLER\")"
         fi
     fi
 fi

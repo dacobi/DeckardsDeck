@@ -283,7 +283,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: 178
             elide: Text.ElideRight
-            text: EoxService.marqueeTitle
+            text: EoxService.ytdlpStatus !== "" ? EoxService.ytdlpStatus : EoxService.marqueeTitle
             color: mt.accentCyan
             font.family: mt.monoFontFamily
             font.pixelSize: 10
@@ -566,11 +566,13 @@ Item {
 
                 readonly property string shownText: EoxService.lastError !== ""
                     ? ("ERR: " + EoxService.lastError.toUpperCase())
-                    : (face.statusFlash !== ""
-                        ? face.statusFlash
-                        : (face.showInfoBanner && EoxService.currentTrack
-                            ? EoxService.currentTrack.path
-                            : EoxService.marqueeTitle))
+                    : (EoxService.ytdlpStatus !== ""
+                        ? EoxService.ytdlpStatus
+                        : (face.statusFlash !== ""
+                            ? face.statusFlash
+                            : (face.showInfoBanner && EoxService.currentTrack
+                                ? EoxService.currentTrack.path
+                                : EoxService.marqueeTitle)))
 
                 property real scrollOffset: 0
                 readonly property real overflow: Math.max(0, marqueeText.implicitWidth - marqueeClip.width)

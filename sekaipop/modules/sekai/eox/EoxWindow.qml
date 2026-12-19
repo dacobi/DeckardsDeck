@@ -117,6 +117,13 @@ FloatingWindow {
         }
 
         Keys.onPressed: event => {
+            if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_U && EoxService.ytdlpEnabled) {
+                EoxService.requestUrlBar()
+                event.accepted = true
+                return
+            }
+            if (eoxWin.layout.docked && dockedPl.urlInputActive)
+                return
             if (eoxWin.layout.docked && event.key === Qt.Key_Delete && dockedPl.selectedIndex >= 0) {
                 EoxService.removeTrackAt(dockedPl.selectedIndex)
                 if (dockedPl.selectedIndex >= EoxService.playlist.length)
