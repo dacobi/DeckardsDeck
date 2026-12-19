@@ -42,7 +42,17 @@ Item {
     property bool triggerArmed: false
     property real triggerStartX: -1
     property real triggerStartY: -1
+    property real xRootStartX: -1
+    property real xRootStartY: -1
+    readonly property bool inFakeXRoot: root.phase === 2 && bootPlayer.position >= WT.PAGE2_XROOT_START_MS
     readonly property bool interactiveActive: root.phase >= 3
+
+    onInFakeXRootChanged: {
+        if (inFakeXRoot) {
+            root.xRootStartX = -1;
+            root.xRootStartY = -1;
+        }
+    }
 
     readonly property color ledColor: {
         if (root.phase === 3) return "#2dd4bf"; // steady mint-cyan online
@@ -79,17 +89,29 @@ Item {
         bootDelayTimer.stop();
         if (bootPlayer.playbackState !== MediaPlayer.StoppedState)
             bootPlayer.stop();
-        root.revealWallpaper();
+        root.revealWallpaper(false);
     }
 
-    function revealWallpaper() {
+    function interruptFakeXRoot() {
+        if (!root.showContent || root.phase !== 2)
+            return;
+        bootDelayTimer.stop();
+        if (bootPlayer.playbackState !== MediaPlayer.StoppedState)
+            bootPlayer.stop();
+        root.revealWallpaper(true);
+    }
+
+    function revealWallpaper(fromXRootInterrupt) {
         if (root.wallpaperShown)
             return;
+        const fromXRoot = fromXRootInterrupt === true;
         root.wallpaperShown = true;
         root.phase = 3;
         root.triggerArmed = false;
         root.triggerStartX = -1;
         root.triggerStartY = -1;
+        triggerArmTimer.interval = fromXRoot ? WT.PAGE2_XROOT_GRACE_MS : 220;
+        defaultsDelayTimer.interval = fromXRoot ? WT.PAGE2_XROOT_DEFAULTS_DELAY_MS : WT.PAGE2_DEFAULTS_DELAY_MS;
         triggerArmTimer.restart();
         defaultsDelayTimer.restart();
     }
@@ -108,11 +130,22 @@ Item {
 
     // Returns true if Page 2 consumed the key event.
     function handleKey(event) {
-        if (!root.showContent || root.phase < 3)
+        if (!root.showContent)
+            return false;
+        if (root.inFakeXRoot) {
+            if (event.key === Qt.Key_Escape)
+                return false;
+            root.interruptFakeXRoot();
+            return true;
+        }
+        if (root.phase < 3)
             return false;
         if (!root.defaultsOpened) {
             if (event.key === Qt.Key_Escape)
                 return false;
+            // During the 0.5s grace period after interrupting fake-X-root, wait before opening.
+            if (!root.triggerArmed)
+                return true;
             root.openDefaultsPanel();
             return true;
         }
@@ -134,6 +167,10 @@ Item {
         root.wallpaperShown = false;
         root.defaultsOpened = false;
         root.triggerArmed = false;
+        root.triggerStartX = -1;
+        root.triggerStartY = -1;
+        root.xRootStartX = -1;
+        root.xRootStartY = -1;
         root.phase = 0;
     }
 
@@ -150,7 +187,11 @@ Item {
         id: triggerArmTimer
         interval: 220
         repeat: false
-        onTriggered: root.triggerArmed = true
+        onTriggered: {
+            root.triggerStartX = -1;
+            root.triggerStartY = -1;
+            root.triggerArmed = true;
+        }
     }
 
     Timer {
@@ -461,21 +502,46 @@ Item {
         }
     }
 
-    // Detects any mouse press or pointer touch on the default wallpaper to open
-    // the Defaults cyberpad immediately and cancel the 5s auto-open countdown.
+    // Detects any mouse input during the fake X root window part (immediately stops video
+    // and starts the 1.0s delay + 0.5s grace period) and on the default wallpaper (opens
+    // the Defaults cyberpad immediately once the grace/arm period has elapsed).
     MouseArea {
         id: wallpaperTriggerArea
         anchors.fill: parent
         z: 25
         hoverEnabled: true
         acceptedButtons: Qt.AllButtons
-        enabled: root.showContent && root.phase === 3 && !root.defaultsOpened
+        enabled: root.showContent && (root.inFakeXRoot || (root.phase === 3 && !root.defaultsOpened))
         visible: enabled
         onPressed: mouse => {
             mouse.accepted = true;
-            root.openDefaultsPanel();
+            if (root.inFakeXRoot) {
+                root.interruptFakeXRoot();
+                return;
+            }
+            if (root.triggerArmed)
+                root.openDefaultsPanel();
+        }
+        onWheel: wheel => {
+            wheel.accepted = true;
+            if (root.inFakeXRoot) {
+                root.interruptFakeXRoot();
+                return;
+            }
+            if (root.triggerArmed)
+                root.openDefaultsPanel();
         }
         onPositionChanged: mouse => {
+            if (root.inFakeXRoot) {
+                if (root.xRootStartX < 0) {
+                    root.xRootStartX = mouse.x;
+                    root.xRootStartY = mouse.y;
+                    return;
+                }
+                if (Math.hypot(mouse.x - root.xRootStartX, mouse.y - root.xRootStartY) > 4)
+                    root.interruptFakeXRoot();
+                return;
+            }
             if (!root.triggerArmed)
                 return;
             if (root.triggerStartX < 0) {

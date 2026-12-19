@@ -21,6 +21,7 @@ layout(std140, binding = 0) uniform buf {
     float rainMix;
     float accumProgress;
     float igniteProgress;
+    float lineSplitUv;
 } ubuf;
 
 out gl_PerVertex { vec4 gl_Position; };

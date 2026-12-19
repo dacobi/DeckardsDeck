@@ -15,7 +15,7 @@ const M = load("modules/common/functions/WelcomeMath.js",
     "unitFor, clamp01, stagger, easeOutBack, easeOutCubic, splitLines, wordCount, firstWordOf, pageLabel, step, keyDirection, wobble, hintFor, DESIGN_W, DESIGN_H, spring, captionMs, subStepMs, wordProgress, CAPTION, LOGO_RUN_MS, LOGO_LEAVE_MS, seg, springEx, BURST, burstOf, burstSpring, LETTER_REST, letterProgress, letterRest, squash, POP_ZETA, POP_OMEGA, POP_SECONDS, popSpring, layerRun, STROKE_AT, STROKE_MS, HALFTONE_AT, HALFTONE_MS, DECOR_AT, DECOR_GAP, DECOR_MS, SQUIGGLE_AT, SQUIGGLE_MS, WARP_AT, WARP_MS, SWEEP_AT, SWEEP_MS, IGNITION_MS, strokeRun, halftoneRun, decorRun, squiggleRun, ignitionRun, FX_WAVE_AT, FX_WAVE_MS, FX_DOTS_AT, FX_DOTS_MS, FX_MATTE_AT, FX_MATTE_MS, FX_SHINE_AT, FX_SHINE_MS, fxWaveRun, fxDotsRun, fxMatteRun, fxShineRun, warpRun, warpAmount, warpPhase, sweepRun, sweepPos, leaveStart, LEAVE_LETTER_MS, LEAVE_KANA_MS, leaveProgress, easeInBack, collapse, leaveDecor, leaveStroke, leaveFlash")
 const S = load("modules/common/functions/WelcomeSlides.js", "SLIDES, heroMs, HERO_MS, LEAVE_MS, leaveMs, subOf, heroCenter, heroPose, HERO_POSE")
 const WT = load("modules/common/functions/WelcomeTypewriter.js",
-    "LETTER_ASPECT, TITLE_TEXT, SUBTITLE_TEXT, OPEN_RING_MS, TITLE_START_DELAY_MS, TITLE_BASE_MS, SUBTITLE_BASE_MS, SUBTITLE_LEAD_MS, POST_SUBTITLE_HOLD_MS, EXIT_RING_MS, EXIT_FLAME_SCALE, PAGE2_FHD_W, PAGE2_FHD_H, PAGE2_BOOT_DELAY_MS, PAGE2_WALLPAPER_FADE_MS, PAGE2_DEFAULTS_DELAY_MS, PAGE2_TERMINAL_GUARD_MS, letterGeometry, buildSchedule, totalDurationMs, maxRadiusFor, bezelLayout, buildDefaultsSummaryLines")
+    "LETTER_ASPECT, TITLE_TEXT, SUBTITLE_TEXT, OPEN_RING_MS, TITLE_START_DELAY_MS, TITLE_BASE_MS, SUBTITLE_BASE_MS, SUBTITLE_LEAD_MS, POST_SUBTITLE_HOLD_MS, EXIT_RING_MS, EXIT_FLAME_SCALE, PAGE2_FHD_W, PAGE2_FHD_H, PAGE2_BOOT_DELAY_MS, PAGE2_WALLPAPER_FADE_MS, PAGE2_DEFAULTS_DELAY_MS, PAGE2_XROOT_START_MS, PAGE2_XROOT_DEFAULTS_DELAY_MS, PAGE2_XROOT_GRACE_MS, PAGE2_TERMINAL_GUARD_MS, letterGeometry, buildSchedule, totalDurationMs, maxRadiusFor, bezelLayout, buildDefaultsSummaryLines")
 
 let fails = 0
 function ok(c, m) { if (!c) { fails++; console.log("FAIL", m) } else console.log("ok  ", m) }
@@ -410,7 +410,11 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
 
     const p1 = codeOf("modules/sekai/welcome/WelcomePageOne.qml")
     ok(!/import Quickshell/.test(p1) && !/import qs\.services/.test(p1), "WelcomePageOne knows nothing about Quickshell or services")
-    ok(/welcome-letter\.jpeg/.test(read("modules/sekai/welcome/WelcomePageOne.qml")) && /welcome_title_dilate\.frag\.qsb/.test(read("modules/sekai/welcome/WelcomePageOne.qml")) && /welcome_title_field\.frag\.qsb/.test(read("modules/sekai/welcome/WelcomePageOne.qml")) && /welcome_ember_rain\.frag\.qsb/.test(read("modules/sekai/welcome/WelcomePageOne.qml")) && /id: titleDilateSource/.test(p1) && /id: titleFieldSource/.test(p1) && /id: letterBaseSource/.test(p1) && /blending: false/.test(p1) && /SoundEffect/.test(p1), "WelcomePageOne wires unified letterBaseSource, morphological closing titleDilateSource + titleFieldSource, ember rain/coal shader, and SoundEffect pool")
+    ok(/welcome-letter\.jpeg/.test(read("modules/sekai/welcome/WelcomePageOne.qml")) && /welcome_title_dilate\.frag\.qsb/.test(read("modules/sekai/welcome/WelcomePageOne.qml")) && /welcome_title_field\.frag\.qsb/.test(read("modules/sekai/welcome/WelcomePageOne.qml")) && /welcome_ember_rain\.frag\.qsb/.test(read("modules/sekai/welcome/WelcomePageOne.qml")) && /id: titleDilateSource/.test(p1) && /id: titleFieldSource/.test(p1) && /id: letterBaseSource/.test(p1) && /blending: false/.test(p1) && /SoundEffect/.test(p1) && /property real lineSplitUv: titleMaskItem\.lineSplitUv/.test(p1), "WelcomePageOne wires unified letterBaseSource, morphological closing titleDilateSource + titleFieldSource, ember rain/coal shader with lineSplitUv, and SoundEffect pool")
+    const fieldFrag = read("shaders/welcome_title_field.frag")
+    const rainFrag = read("shaders/welcome_ember_rain.frag")
+    ok(/hitLine1Above\s*\?\s*0\.5\s*:\s*1\.0/.test(fieldFrag), "welcome_title_field.frag encodes 3-state skyState (1.0 open, 0.5 Line-1-shadowed, 0.0 blocked)")
+    ok(/bool passLine1\s*=.*<\s*0\.5/.test(rainFrag) && /inLine1Zone/.test(rainFrag) && /fPx\.b\s*<\s*0\.75\s*&&\s*!passLine1/.test(rainFrag), "welcome_ember_rain.frag gives each falling ember drop a 50/50 pass-through over Line 1 without teleporting under it")
     ok(/WelcomePageOne/.test(page) && /welcome_fire_ring\.frag\.qsb/.test(page) && /id: openRingAnim/.test(page) && /id: incinerateRingAnim/.test(page), "WelcomePage wires WelcomePageOne and both opening and Page 1->2 fire-ring transitions")
 }
 // ---- Page 2 complete redesign: FullHD cyberpunk display bezel, Tyrell boot video & default wallpaper ----
@@ -438,7 +442,9 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
     ok(/WelcomePageTwo/.test(page) && /pageTwo\.startSequence\(\)/.test(page) && /pageTwo\.stopAll\(\)/.test(page), "WelcomePage mounts WelcomePageTwo and manages its startSequence/stopAll lifecycle")
 
     // ---- Page 2 interactive Defaults cyberpad, confirm popup & black/green Baseline terminal ----
-    ok(WT.PAGE2_DEFAULTS_DELAY_MS === 5000 && WT.PAGE2_TERMINAL_GUARD_MS >= 300, "Page 2 opens Defaults cyberpad after 5s idle (or input) and guards Baseline terminal against Apply key bounce")
+    ok(WT.PAGE2_DEFAULTS_DELAY_MS === 2500 && WT.PAGE2_XROOT_START_MS === 19300 && WT.PAGE2_XROOT_DEFAULTS_DELAY_MS === 1000 && WT.PAGE2_XROOT_GRACE_MS === 500 && WT.PAGE2_TERMINAL_GUARD_MS >= 300, "Page 2 opens Defaults after 2.5s default delay, or 1.0s + 0.5s grace period when fake X root window (>=19.3s) is interrupted by user input")
+    ok(/inFakeXRoot/.test(p2) && /interruptFakeXRoot/.test(p2) && /WT\.PAGE2_XROOT_GRACE_MS/.test(p2) && /WT\.PAGE2_XROOT_DEFAULTS_DELAY_MS/.test(p2), "WelcomePageTwo interrupts fake X root window on any input and applies 1.0s delay + 0.5s grace period")
+    ok(/pageTwo\.inFakeXRoot/.test(page), "WelcomePage yields pointer events to WelcomePageTwo during fake X root window")
     const summary = WT.buildDefaultsSummaryLines({
         use24h: true, secondLayout: "dk", use25D: true, themeName: "LAPD 2019",
         useClip: true, windowCorners: "cyberpunk", matrixScreensaver: true,
@@ -481,7 +487,7 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
     ok(/SettingsDefaultsStage/.test(scrRaw) && /defaultsOverlayComponent/.test(scrRaw) && /isFirstRun: WelcomeService\.automatic/.test(scrRaw) && /defaultsOverlayComponent/.test(p2), "WelcomeScreen injects SettingsDefaultsStage and isFirstRun into WelcomePageTwo while keeping WelcomePage/WelcomePageTwo service-free")
     const qpRaw = read("modules/sekai/quickPanel/QuickPanel.qml")
     ok(/target: WelcomeService/.test(qpRaw) && /!WelcomeService\.active/.test(qpRaw) && /visible: root\.hotEdge && !WelcomeService\.active/.test(qpRaw) && /visible: \(shown \|\| keepAlive\) && !WelcomeService\.active/.test(qpRaw), "QuickPanel hard-closes and suppresses its Overlay window, hot edge, and focus grab whenever WelcomeService.active is true")
-    ok(/id: wallpaperTriggerArea[\s\S]{0,260}acceptedButtons: Qt\.AllButtons[\s\S]{0,200}onPressed:[\s\S]{0,120}root\.openDefaultsPanel\(\)/.test(p2), "WelcomePageTwo opens Defaults and cancels the 5s timer immediately on any mouse press")
+    ok(/id: wallpaperTriggerArea[\s\S]{0,280}acceptedButtons: Qt\.AllButtons[\s\S]{0,260}onPressed:[\s\S]{0,240}root\.openDefaultsPanel\(\)/.test(p2), "WelcomePageTwo interrupts fake-X-root or opens Defaults on mouse press after grace/arm")
 }
 // ---- welcome-state.sh, the real script, in a throwaway state folder ----
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "welcome-test-"))

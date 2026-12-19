@@ -456,11 +456,11 @@ Item {
     }
 
     // Anything that takes clicks sits above non-interactive slides, yielding
-    // pointer events completely while Page 2's interactive Defaults / Terminal is active.
+    // pointer events completely while Page 2's fake X root window or interactive Defaults / Terminal is active.
     MouseArea {
         anchors.fill: parent
         z: 40
-        enabled: root.showContent && !(root.isPageTwoActive && pageTwo.interactiveActive)
+        enabled: root.showContent && !(root.isPageTwoActive && (pageTwo.interactiveActive || pageTwo.inFakeXRoot))
         visible: enabled
         onClicked: root.go(1)
     }

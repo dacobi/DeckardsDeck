@@ -1505,9 +1505,7 @@ PanelWindow {
                             ShapePath {
                                 strokeWidth: 2
                                 strokeColor: anchorStrip.accentCol
-                                fillColor: clipWin.look === "transparent"
-                                    ? Qt.rgba(anchorStrip.anchorFillCol.r, anchorStrip.anchorFillCol.g, anchorStrip.anchorFillCol.b, 0.45)
-                                    : anchorStrip.anchorFillCol
+                                fillColor: anchorStrip.anchorFillCol
                                 startX: 0
                                 startY: 0
                                 PathLine { x: Math.max(0, anchorFrameShape.width - anchorStrip.anchorCut); y: 0 }

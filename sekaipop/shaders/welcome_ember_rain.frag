@@ -32,6 +32,7 @@ layout(std140, binding = 0) uniform buf {
     float rainMix;         // 0.0 -> 1.0 smooth fade-in of ember Matrix rain
     float accumProgress;   // 0.0 -> 1.0 ember pile accumulation strictly on top of DECKARDS DECK
     float igniteProgress;  // 0.0 -> 1.0 progressive top-down coal ignition
+    float lineSplitUv;     // Normalized Y midpoint separating line 1 ("DECKARDS") and line 2 ("DECK")
 } ubuf;
 
 layout(binding = 1) uniform sampler2D glyphAtlas;
@@ -125,7 +126,9 @@ vec4 sampleFieldAtPx(vec2 p) {
 }
 
 // Instantaneous rain column heat hitting row `targetRow`.
-float columnImpactAtRow(float col, float targetRow, float screenRows, float baseSpeed, float layerSeed) {
+// When `requirePassLine1` is true (Line 2 under a Line 1 letter), only drops that won
+// the 50/50 pass-through over Line 1 contribute impact heat.
+float columnImpactAtRow(float col, float targetRow, float screenRows, float baseSpeed, float layerSeed, bool requirePassLine1) {
     float seed = col * 19.37 + layerSeed * 131.7 + ubuf.screenSeed * 53.1;
     float h0 = hash11(seed);
     float h1 = hash11(seed + 7.13);
@@ -140,7 +143,13 @@ float columnImpactAtRow(float col, float targetRow, float screenRows, float base
         float wf = float(w);
         float wPhase = (h2 + wf * 0.5 + hash11(seed + wf * 31.7) * 0.22) * span;
         float wSpd = spd * (w == 0 ? 1.0 : (0.86 + hash11(seed + 41.3) * 0.28));
-        float headPos = mod(ubuf.time * wSpd + wPhase, span) - 2.0;
+        float rawAdv = ubuf.time * wSpd + wPhase;
+        float cycle = floor(rawAdv / span);
+        if (requirePassLine1) {
+            bool passLine1 = hash21(vec2(col * 17.3 + layerSeed * 43.1, cycle * 29.7 + wf * 11.3)) < 0.5;
+            if (!passLine1) continue;
+        }
+        float headPos = mod(rawAdv, span) - 2.0;
         float dist = headPos - targetRow;
         if (dist >= -0.4 && dist < trailLen) {
             float norm = clamp(1.0 - max(dist, 0.0) / trailLen, 0.0, 1.0);
@@ -165,19 +174,25 @@ vec4 evalEmberLayer(
     float row = floor(px.y / cellSize.y);
     vec2 cellUv = fract(px / cellSize);
 
-    // Check sky-exposure / top-ledge impact from pre-baked titleFieldTex
-    float impactFlare = 0.0;
-    if (interactWithTitle && ubuf.letterRect.z > 1.0) {
-        vec4 fPx = sampleFieldAtPx(px);
-        // Never draw falling rain glyphs over the dark charcoal face or inside letter cutouts!
-        if (fPx.a > 0.16 || fPx.b < 0.45) {
-            return vec4(0.0);
-        }
-        // Flare hot white-orange as a falling glyph lands on the sky-exposed top contour
-        vec2 cellCenter = (vec2(col, row) + vec2(0.5)) * cellSize;
-        vec4 fCell = sampleFieldAtPx(cellCenter);
-        if (fCell.g > 0.15 || fPx.g > 0.20) {
-            impactFlare = clamp(max(fCell.g, fPx.g) * 1.15, 0.0, 1.0);
+    // Pre-sample titleFieldTex once so each falling drop wave can independently
+    // flip a 50/50 coin to either splash on Line 1 ("DECKARDS") or fall straight
+    // over Line 1's letters and splash onto any letter it touches on Line 2 ("DECK").
+    bool checkTitle = false;
+    bool inLine1Zone = true;
+    vec4 fPx = vec4(1.0, 0.0, 1.0, 0.0);
+    vec4 fCell = vec4(1.0, 0.0, 1.0, 0.0);
+    if (interactWithTitle && ubuf.letterRect.z > 1.0 && ubuf.letterRect.w > 1.0) {
+        vec2 luv = (px - ubuf.letterRect.xy) / ubuf.letterRect.zw;
+        if (luv.x >= 0.001 && luv.x <= 0.999 && luv.y >= 0.001 && luv.y <= 0.999) {
+            checkTitle = true;
+            inLine1Zone = (luv.y < ubuf.lineSplitUv);
+            fPx = texture(titleFieldTex, luv);
+            vec2 cellCenter = (vec2(col, row) + vec2(0.5)) * cellSize;
+            fCell = sampleFieldAtPx(cellCenter);
+            // Line 2 interior/shadow blocks every drop unconditionally
+            if (!inLine1Zone && (fPx.a > 0.16 || fPx.b < 0.25)) {
+                return vec4(0.0);
+            }
         }
     }
 
@@ -194,20 +209,50 @@ vec4 evalEmberLayer(
 
     float bestTrail = 0.0;
     float bestHead = 0.0;
+    float impactFlare = 0.0;
 
     for (int w = 0; w < 2; w++) {
         float wf = float(w);
         float wPhase = (h2 + wf * 0.5 + hash11(seed + wf * 31.7) * 0.22) * span;
         float wSpd = spd * (w == 0 ? 1.0 : (0.86 + hash11(seed + 41.3) * 0.28));
-        float headPos = mod(ubuf.time * wSpd + wPhase, span) - 2.0;
+        float rawAdv = ubuf.time * wSpd + wPhase;
+        float cycle = floor(rawAdv / span);
+        float headPos = mod(rawAdv, span) - 2.0;
         float dist = headPos - row;
 
         if (dist >= 0.0 && dist < trailLen) {
-            float norm = 1.0 - (dist / trailLen);
-            float tVal = pow(norm, 1.28);
-            float hVal = smoothstep(1.4, 0.0, dist);
-            bestTrail = max(bestTrail, tVal);
-            bestHead = max(bestHead, hVal);
+            bool passLine1 = hash21(vec2(col * 17.3 + layerSeed * 43.1, cycle * 29.7 + wf * 11.3)) < 0.5;
+            bool blocked = false;
+            float wFlare = 0.0;
+
+            if (checkTitle) {
+                if (inLine1Zone) {
+                    if (!passLine1) {
+                        if (fPx.a > 0.16 || fPx.b < 0.75) {
+                            blocked = true;
+                        } else if (fCell.g > 0.15 || fPx.g > 0.20) {
+                            wFlare = clamp(max(fCell.g, fPx.g) * 1.15, 0.0, 1.0);
+                        }
+                    }
+                    // When passLine1 is true, the drop falls visibly over Line 1 letters without stopping!
+                } else {
+                    if (fPx.b < 0.75 && !passLine1) {
+                        // Shadowed by Line 1 and this drop stopped on Line 1 -> never teleports underneath
+                        blocked = true;
+                    } else if (fCell.g > 0.15 || fPx.g > 0.20) {
+                        wFlare = clamp(max(fCell.g, fPx.g) * 1.15, 0.0, 1.0);
+                    }
+                }
+            }
+
+            if (!blocked) {
+                float norm = 1.0 - (dist / trailLen);
+                float tVal = pow(norm, 1.28);
+                float hVal = smoothstep(1.4, 0.0, dist);
+                bestTrail = max(bestTrail, tVal);
+                bestHead = max(bestHead, hVal);
+                impactFlare = max(impactFlare, wFlare);
+            }
         }
     }
 
@@ -275,8 +320,9 @@ void main() {
         float fgCol  = floor(px.x / fgCell.x);
         float midRow = floor(px.y / midCell.y);
         float fgRow  = floor(px.y / fgCell.y);
-        float midImp = columnImpactAtRow(midCol, midRow, ubuf.resolution.y / midCell.y, 13.5, 2.0);
-        float fgImp  = columnImpactAtRow(fgCol,  fgRow,  ubuf.resolution.y / fgCell.y,  20.5, 3.0);
+        bool reqPass = (letterUv.y >= ubuf.lineSplitUv) && (skyOpen < 0.75);
+        float midImp = columnImpactAtRow(midCol, midRow, ubuf.resolution.y / midCell.y, 13.5, 2.0, reqPass);
+        float fgImp  = columnImpactAtRow(fgCol,  fgRow,  ubuf.resolution.y / fgCell.y,  20.5, 3.0, reqPass);
         colHeat = clamp(max(fgImp, midImp * 0.85), 0.0, 1.0) * ubuf.rainMix;
     }
 
@@ -299,8 +345,8 @@ void main() {
         outRgb = paperCol;
         outA = 1.0;
 
-        // Far-layer ember rain softly visible over open parchment (never over charcoal letters)
-        if (ubuf.rainMix > 0.005 && titleAlpha < 0.25 && skyOpen > 0.45) {
+        // Far-layer ember rain softly visible over unshadowed open parchment (never teleporting under Line 1)
+        if (ubuf.rainMix > 0.005 && titleAlpha < 0.25 && skyOpen > 0.75) {
             vec4 farL = evalEmberLayer(px, vec2(13.0, 16.0) * scale, 9.0, 1.0, 0.30 * ubuf.rainMix, 0.18, false);
             float fa = farL.a * 0.55;
             outRgb = farL.rgb * 0.78 + outRgb * (1.0 - fa);

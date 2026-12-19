@@ -603,6 +603,7 @@ Item {
         property real rainMix: root.rainMix
         property real accumProgress: root.accumProgress
         property real igniteProgress: root.igniteProgress
+        property real lineSplitUv: titleMaskItem.lineSplitUv
 
         vertexShader: Directories.shader("welcome_ember_rain.vert.qsb")
         fragmentShader: Directories.shader("welcome_ember_rain.frag.qsb")

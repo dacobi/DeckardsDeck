@@ -216,6 +216,7 @@ ok(/localWindowEdgeInsets/.test(clipSrc) && /compositorWindowInsets/.test(clipSr
 ok(/windowOffsetX:\s*clipWin\.compInsets\.left/.test(clipSrc) && /windowOffsetY:\s*clipWin\.compInsets\.top/.test(clipSrc), "WorkspaceClip exposes compositor window offsets for BarTip and EditStage");
 ok(/clipWin\.edgeLen - clipWin\.wallMinPad - clipWin\.wallMaxPad/.test(clipSrc) && /return Math\.round\(clipWin\.wallMinPad\)/.test(clipSrc), "WorkspaceClip Bar mode aligns top with upper window edge and cuts bottom off at lower window edge");
 ok(/anchorHoverFill:\s*Qt\.tint\(mt\.hudSurface/.test(clipSrc) && !/anchorFillCol:[\s\S]{0,120}Qt\.rgba\(mt\.accentCyan/.test(clipSrc), "WorkspaceClip uses opaque Qt.tint hover highlight instead of translucent anchor fill");
+ok(/id:\s*anchorFrameShape[\s\S]{0,600}fillColor:\s*anchorStrip\.anchorFillCol/.test(clipSrc) && !/anchorFillCol\.b,\s*0\.45/.test(clipSrc), "WorkspaceClip keeps square Anchor solid/opaque in Clear mode");
 ok(/if \(centerHot\)/.test(clipSrc), "WorkspaceClip draws inner cyan highlight rim on anchor center hover");
 ok(/win\.windowOffsetX !== undefined && win\.windowOffsetY !== undefined/.test(barTipSrc), "BarTip accounts for host PanelWindow compositor origin offsets");
 ok(/Math\.abs\(px - root\.lastMoveX\) >= 1 \|\| Math\.abs\(py - root\.lastMoveY\) >= 1/.test(barTipSrc), "BarTip filters stationary synthetic pointer events to prevent tooltip blink loops");

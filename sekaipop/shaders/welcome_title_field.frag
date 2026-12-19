@@ -9,7 +9,10 @@
 //   R = depthFromTop  (0.0 at true sky-exposed top rim -> 1.0 deep inside/bottom)
 //   G = topLedgeProx  (1.0 touching sky-exposed top rim -> 0.0 above; 0.0 in cutouts/sides)
 //   B = dual-packed:  where A >= 0.35 -> raw Cyberpunk.otf brush/hatch ink (0..1)
-//                     where A <  0.35 -> skyOpen (1.0 open sky above, 0.0 shadowed by ink)
+//                     where A <  0.35 -> skyState:
+//                       1.0 = open sky all the way from top (no Line 1 or Line 2 above)
+//                       0.5 = Line 2 zone, clear of Line 2 but shadowed by Line 1 above
+//                       0.0 = blocked by current line (inside/under Line 1, or inside/under Line 2)
 //   A = closedAlpha   (solid closed DECKARDS DECK silhouette mask)
 //
 // Shares its std140 uniform block with welcome_title_field.vert.
@@ -143,9 +146,35 @@ void main() {
 
     // 4. Dual-pack B channel:
     //    - Inside solid letter (closedAlpha >= 0.35): original Cyberpunk.otf brush/hatch ink (0..1)
-    //    - Outside letter (closedAlpha < 0.35): open-sky mask (1.0 open sky, 0.0 shadowed)
-    float skyOpen = (!hitInkAbove && closedAlpha < 0.35) ? 1.0 : 0.0;
-    float bChan = (closedAlpha >= 0.35) ? rawInk : skyOpen;
+    //    - Outside letter (closedAlpha < 0.35): 3-state sky occlusion:
+    //        1.0 = open sky all the way from top
+    //        0.5 = in Line 2 zone, clear of Line 2 but shadowed by Line 1 above (only passLine1 drops reach here)
+    //        0.0 = blocked by current line's ink
+    float skyState = 0.0;
+    if (closedAlpha < 0.35) {
+        if (uv.y < ubuf.lineSplitUv) {
+            skyState = hitInkAbove ? 0.0 : 1.0;
+        } else if (hitInkAbove) {
+            skyState = 0.0;
+        } else {
+            bool hitLine1Above = false;
+            float l1SpanUv = min(ubuf.lineSplitUv, (maxStroke * 1.45) * texel.y);
+            const int L1_STEPS = 44;
+            if (l1SpanUv > texel.y * 0.5) {
+                float l1StepUv = l1SpanUv / float(L1_STEPS);
+                for (int i = 1; i <= L1_STEPS; i++) {
+                    float sy = ubuf.lineSplitUv - l1StepUv * float(i);
+                    if (sy < 0.001) break;
+                    if (probeSolid(vec2(uv.x, sy), texel, r) > 0.30) {
+                        hitLine1Above = true;
+                        break;
+                    }
+                }
+            }
+            skyState = hitLine1Above ? 0.5 : 1.0;
+        }
+    }
+    float bChan = (closedAlpha >= 0.35) ? rawInk : skyState;
 
     fragColor = vec4(depthFromTop, topLedgeProx, bChan, closedAlpha);
 }
