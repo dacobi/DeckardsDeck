@@ -1093,23 +1093,16 @@ Singleton {
 
     function togglePlaylistShade() {
         const nextShade = !root.playlistShadeMode
-        if (root.dockSide !== "free" && root.playlistOpen) {
-            const anchor = root._captureMainAnchor()
-            root._beginDoubleBufferSwap(anchor, root.dockSide, root.playlistOpen, root.shadeMode, root.doubleSize, {
-                playlistShadeMode: nextShade
-            })
-        } else {
-            root.playlistShadeMode = nextShade
-            root._syncActiveSlotDirect()
-            if (root.playlistOpen && root.dockSide === "free") {
-                const pl = root._findEoxWindow("EOX Playlist")
-                if (pl && pl.addr) {
-                    const f = Math.max(0.25, root.lastUiFactor || 1.0)
-                    const rw = Math.round(root.playlistW * f)
-                    const rh = Math.round((nextShade ? 36 : root.playlistH) * f)
-                    Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(pl.addr, rw, rh, pl.x, pl.y)])
-                    root._pinPlAt(pl.addr, pl.x, pl.y, -1)
-                }
+        root.playlistShadeMode = nextShade
+        root._syncActiveSlotDirect()
+        if (root.playlistOpen && root.dockSide === "free") {
+            const pl = root._findEoxWindow("EOX Playlist")
+            if (pl && pl.addr) {
+                const f = Math.max(0.25, root.lastUiFactor || 1.0)
+                const rw = Math.round(root.playlistW * f)
+                const rh = Math.round((nextShade ? 36 : root.playlistH) * f)
+                Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(pl.addr, rw, rh, pl.x, pl.y)])
+                root._pinPlAt(pl.addr, pl.x, pl.y, -1)
             }
         }
         root.persist()
@@ -1138,7 +1131,6 @@ Singleton {
         const next = value === true
         if (root.playlistOpen === next)
             return
-        const anchor = root._captureMainAnchor()
         if (!next) {
             hideFreePlTimer.stop()
             revealFreePlTimer.stop()
@@ -1151,12 +1143,8 @@ Singleton {
             // Restore pixel-perfect Main width (460) while keeping resized height
             root.playlistW = 460
             root._resetSnapTracking()
-            if (root.dockSide !== "free" && anchor) {
-                root._beginDoubleBufferSwap(anchor, root.dockSide, false, root.shadeMode, root.doubleSize, null)
-            } else {
-                root.playlistOpen = false
-                root._syncActiveSlotDirect()
-            }
+            root.playlistOpen = false
+            root._syncActiveSlotDirect()
         } else if (root.dockSide === "free") {
             hideFreePlTimer.stop()
             root.playlistOpen = true
@@ -1167,12 +1155,8 @@ Singleton {
         } else {
             root.freePlaylistMapped = false
             root._resetSnapTracking()
-            if (anchor) {
-                root._beginDoubleBufferSwap(anchor, root.dockSide, true, root.shadeMode, root.doubleSize, null)
-            } else {
-                root.playlistOpen = true
-                root._syncActiveSlotDirect()
-            }
+            root.playlistOpen = true
+            root._syncActiveSlotDirect()
         }
         root.persist()
     }
@@ -1431,10 +1415,8 @@ Singleton {
     function _recordMainClientPos(mainWin) {
         if (!mainWin)
             return
-        const f = Math.max(0.25, root.lastUiFactor || 1.0)
-        const lay = root._currentLayout()
-        const ax = Math.round(mainWin.x + lay.mainX * f)
-        const ay = Math.round(mainWin.y + lay.mainY * f)
+        const ax = Math.round(mainWin.x)
+        const ay = Math.round(mainWin.y)
         const ws = Number(mainWin.ws || -1)
         const prev = root.savedMainPos
         if (prev && Math.abs(prev.x - ax) <= 1 && Math.abs(prev.y - ay) <= 1 && prev.ws === ws)
@@ -1493,11 +1475,9 @@ Singleton {
 
         let wantMainPos = null
         if (root.savedMainPos && root._isPosOnAnyMonitor(root.savedMainPos.x, root.savedMainPos.y)) {
-            const f = Math.max(0.25, root.lastUiFactor || 1.0)
-            const lay = root._currentLayout()
             wantMainPos = {
-                x: Math.round(root.savedMainPos.x - lay.mainX * f),
-                y: Math.round(root.savedMainPos.y - lay.mainY * f),
+                x: Math.round(root.savedMainPos.x),
+                y: Math.round(root.savedMainPos.y),
                 ws: restoreWorkspace === true ? Number(root.savedMainPos.ws || -1) : -1
             }
         }
@@ -1626,12 +1606,8 @@ Singleton {
             return
         }
 
-        const oldFactor = Math.max(0.25, anchor.factor || root.lastUiFactor || 1.0)
-        const baseScale = oldFactor / (anchor.prevDouble ? 1.35 : 1.0)
-        const newFactor = baseScale * (newDouble ? 1.35 : 1.0)
-        const newLay = root._currentLayout()
-        const targetWinX = Math.round(anchor.anchorX - newLay.mainX * newFactor)
-        const targetWinY = Math.round(anchor.anchorY - newLay.mainY * newFactor)
+        const targetWinX = Math.round(anchor.anchorX)
+        const targetWinY = Math.round(anchor.anchorY)
 
         const oldSlot = root.activeWindowSlot
         const newSlot = 1 - oldSlot
@@ -1793,26 +1769,28 @@ Singleton {
             return
         }
 
-        // Dropped onto a DIFFERENT edge of Main (e.g., bottom -> right or left): double-buffer swap!
+        // Dropped onto a DIFFERENT edge of Main (e.g., bottom -> right or left):
+        // PopupWindow repositions directly to the new edge — zero EoxWindow swap!
         if (snap && snap.side !== a.prevSide) {
             root._resetSnapTracking()
-            root._beginDoubleBufferSwap(a, snap.side, true, root.shadeMode, root.doubleSize, {
-                showFreePlAt: null,
-                hideFreePlAfter: false,
-                hideGhostAfter: true
-            })
+            root.dockSide = snap.side
+            root.tearGhostSlot = -1
+            root._syncActiveSlotDirect()
+            root._cleanupJob = { oldSlot: -1, hideFreePlAfter: false, hideGhostAfter: true }
+            swapCleanupTimer.restart()
             root.persist()
             return
         }
 
-        // Dropped FREE: spawn detached EoxPlaylistWindow at exact ghost coordinates + Main-only slot!
+        // Dropped FREE: spawn detached EoxPlaylistWindow at exact ghost coordinates —
+        // Main EoxWindow stays rock-solid with zero swap or resize!
         root._resetSnapTracking()
         root._suppressSnapUntil = Date.now() + 500
-        root._beginDoubleBufferSwap(a, "free", true, root.shadeMode, root.doubleSize, {
-            showFreePlAt: { x: dropX, y: dropY, ws: a.ws },
-            hideFreePlAfter: false,
-            hideGhostAfter: true
-        })
+        root._pendingFreePos = { x: dropX, y: dropY, ws: a.ws }
+        root.freePlaylistReady = false
+        root.freePlaylistMapped = true
+        root._cleanupJob = { oldSlot: -1, hideFreePlAfter: false, hideGhostAfter: true }
+        revealFreePlFallback.restart()
         root.persist()
     }
 
@@ -1845,16 +1823,22 @@ Singleton {
         if (!mainWin)
             return null
         const f = Math.max(0.25, root.lastUiFactor || 1.0)
-        const lay = root._currentLayout()
+        const mainW = Math.round(460 * f)
+        const mainH = Math.round((root.shadeMode ? 36 : 196) * f)
+        const plPos = EM.dockedPlaylistPos(
+            { x: mainWin.x, y: mainWin.y, w: mainW, h: mainH },
+            { w: Math.round(root.playlistW * f), h: Math.round(root.effectivePlaylistH * f) },
+            root.dockSide
+        )
         return {
             addr: mainWin.addr,
             ws: mainWin.ws,
             winX: mainWin.x,
             winY: mainWin.y,
-            anchorX: Math.round(mainWin.x + lay.mainX * f),
-            anchorY: Math.round(mainWin.y + lay.mainY * f),
-            plX: Math.round(mainWin.x + lay.plX * f),
-            plY: Math.round(mainWin.y + lay.plY * f),
+            anchorX: Math.round(mainWin.x),
+            anchorY: Math.round(mainWin.y),
+            plX: plPos ? plPos.x : Math.round(mainWin.x),
+            plY: plPos ? plPos.y : Math.round(mainWin.y + mainH),
             factor: f,
             prevSide: root.dockSide,
             prevDouble: root.doubleSize
@@ -1908,17 +1892,15 @@ Singleton {
         revealFreePlTimer.stop()
         revealFreePlFallback.stop()
         root.freePlaylistReady = true
-        const d = root._pendingDetachMain
         root._pendingDetachMain = null
         if (root.dockSide !== "free") {
             root.dockSide = "free"
-            if (d && d.addr) {
-                Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(d.addr, d.w, d.h, d.x, d.y)])
-                root._pinMainAt(d.addr, d.x, d.y)
-            }
+            root._syncActiveSlotDirect()
             root.notifyWindowActivity()
             root.persist()
         }
+        if (root._cleanupJob && root._cleanupJob.hideGhostAfter)
+            swapCleanupTimer.restart()
         Hyprland.refreshToplevels()
     }
 
@@ -2181,23 +2163,12 @@ Singleton {
     }
 
     function resizeDockedPlaylist(newW, newH, factor) {
-        const anchor = root._captureMainAnchor()
         root.setPlaylistSize(newW, newH, false)
-        if (!anchor || !anchor.addr)
-            return
-        const f = Math.max(0.25, Number(factor) || anchor.factor || root.lastUiFactor || 1.0)
-        const newLay = root._currentLayout()
-        const targetW = Math.round(newLay.winW * f)
-        const targetH = Math.round(newLay.winH * f)
-        const targetX = Math.round(anchor.anchorX - newLay.mainX * f)
-        const targetY = Math.round(anchor.anchorY - newLay.mainY * f)
-        Quickshell.execDetached(["hyprctl", "--batch", root._batchResizeMoveCmd(anchor.addr, targetW, targetH, targetX, targetY)])
     }
 
-    // Immediate detach when user pulls a docked Playlist titlebar past 16px:
-    // Overlap handoff: keeps docked Playlist VISIBLE inside EoxWindow while the pre-warmed
+    // Immediate detach fallback: keeps docked PopupWindow mapped while the pre-warmed
     // EoxPlaylistWindow maps invisibly (opacity 0) and positions on openwindow, then swaps
-    // in a single tick (_completeDetachSwap) for 0 invisible frames and 0 monitor-center flash.
+    // in a single tick (_completeDetachSwap) with zero Main window resize or flicker.
     function detachDockedPlaylist(dxPx, dyPx, factor) {
         hideFreePlTimer.stop()
         const anchor = root._captureMainAnchor()
@@ -2208,31 +2179,27 @@ Singleton {
             root.freePlaylistMapped = true
             root._resetSnapTracking()
             root.dockSide = "free"
+            root._syncActiveSlotDirect()
             root.notifyWindowActivity()
             root.persist()
             return
         }
 
-        const f = Math.max(0.25, anchor.factor || Number(factor) || root.lastUiFactor || 1.0)
-        const mainDesignH = root.shadeMode ? 36 : 196
-        const targetW = Math.round(460 * f)
-        const targetH = Math.round(mainDesignH * f)
         const dropPos = EM.detachedPlaylistPos(anchor.plX, anchor.plY, anchor.prevSide, dxPx, dyPx, Math.max(34, root.snapDistance + 14))
 
         root._pendingFreePos = { x: dropPos.x, y: dropPos.y, ws: anchor.ws }
-        root._pendingDetachMain = { addr: anchor.addr, w: targetW, h: targetH, x: anchor.anchorX, y: anchor.anchorY }
+        root._pendingDetachMain = null
         root.freePlaylistReady = false
         root._resetSnapTracking()
         root._suppressSnapUntil = Date.now() + 500
-        // Keep dockSide unchanged (dockedPl stays visible!) while pre-warmed free window maps invisibly
+        // Keep dockSide unchanged while pre-warmed free window maps invisibly
         root.freePlaylistMapped = true
         revealFreePlFallback.restart()
     }
 
-    // Merge a free Playlist into Main's bottom / right / left edge via zero-resize double-buffer swap.
-    // Rule: Main ALWAYS stays completely still at (main.x, main.y); spare EoxWindow slot spawns
-    // invisibly ALREADY at exact final (winW × winH) (zero colored-square flash!), moves into place,
-    // then swaps with old Main + free Playlist in a single tick.
+    // Merge a free Playlist into Main's bottom / right / left edge.
+    // Rule: Main EoxWindow NEVER moves, resizes, or swaps slots; dockedPlPopup maps directly
+    // at the snapped edge, and the outgoing free EoxPlaylistWindow unmaps 24ms later (0 blank frames!).
     function _mergeFreePlaylistIntoSide(side, main, pl) {
         revealFreePlTimer.stop()
         revealFreePlFallback.stop()
@@ -2240,28 +2207,13 @@ Singleton {
         const f = Math.max(0.25, root.lastUiFactor || 1.0)
         root.setPlaylistSize(Math.round(pl.w / f), root.playlistShadeMode ? root.playlistH : Math.round(pl.h / f), false)
 
-        const anchor = main ? {
-            addr: main.addr,
-            ws: main.ws,
-            winX: main.x,
-            winY: main.y,
-            anchorX: main.x,
-            anchorY: main.y,
-            plX: pl.x,
-            plY: pl.y,
-            factor: f,
-            prevSide: "free",
-            prevDouble: root.doubleSize
-        } : null
-
         root._resetSnapTracking()
         root._pendingFreePos = null
         root.freePlaylistReady = true
-        root._beginDoubleBufferSwap(anchor, side, true, root.shadeMode, root.doubleSize, {
-            showFreePlAt: null,
-            hideFreePlAfter: true,
-            hideGhostAfter: false
-        })
+        root.dockSide = side
+        root._syncActiveSlotDirect()
+        root._cleanupJob = { oldSlot: -1, hideFreePlAfter: true, hideGhostAfter: false }
+        swapCleanupTimer.restart()
         root.persist()
     }
 

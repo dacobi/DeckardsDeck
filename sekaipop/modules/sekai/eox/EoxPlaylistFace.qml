@@ -43,6 +43,53 @@ Item {
         }
     }
 
+    // Forward keystrokes routed from parent EoxWindow when docked inside a non-grabbing PopupWindow.
+    function handleExternalKey(event) {
+        if (!face.urlBarOpen || face.shaded)
+            return false
+        if (urlInput.activeFocus)
+            return true
+        const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+        if (event.key === Qt.Key_Escape) {
+            face.urlBarOpen = false
+            event.accepted = true
+            return true
+        }
+        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            face.submitUrl()
+            event.accepted = true
+            return true
+        }
+        if (ctrl && event.key === Qt.Key_V) {
+            urlInput.paste()
+            event.accepted = true
+            return true
+        }
+        if (ctrl && event.key === Qt.Key_A) {
+            urlInput.selectAll()
+            event.accepted = true
+            return true
+        }
+        if (event.key === Qt.Key_Backspace) {
+            if (urlInput.selectedText.length > 0) {
+                urlInput.remove(urlInput.selectionStart, urlInput.selectionEnd)
+            } else if (urlInput.text.length > 0) {
+                urlInput.text = urlInput.text.slice(0, -1)
+            }
+            event.accepted = true
+            return true
+        }
+        if (!ctrl && event.text && event.text.length > 0 && event.text.charCodeAt(0) >= 32) {
+            if (urlInput.selectedText.length > 0)
+                urlInput.remove(urlInput.selectionStart, urlInput.selectionEnd)
+            urlInput.text = urlInput.text + event.text
+            event.accepted = true
+            return true
+        }
+        event.accepted = true
+        return true
+    }
+
     onShadedChanged: {
         if (face.shaded) {
             face.addMenuOpen = false

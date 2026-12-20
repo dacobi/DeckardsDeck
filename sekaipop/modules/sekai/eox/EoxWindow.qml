@@ -6,19 +6,17 @@ import qs.modules.common.widgets
 import "../../common/functions/EoxMath.js" as EM
 
 // Main Echoes Of XMMS (EOX) floating application window (double-buffered: slot 0 / slot 1).
-// Uses Quickshell's FloatingWindow (real Wayland xdg_toplevel) so it behaves
-// like a normal desktop app: floats above other windows, loses & regains focus
-// without disappearing, and binds directly to the shell's live Theme,
-// EqualizerService, and SettingsService.
+// Uses Quickshell's FloatingWindow (real Wayland xdg_toplevel) sized strictly to Main
+// (460x196 normal, 460x36 shaded) so there is NEVER an L-shaped transparent cutout that
+// steals Hyprland follow_mouse focus from apps underneath.
 //
-// Double-buffering ensures any size change (snap / detach / side-switch / PL / Shade / zoom)
-// spawns the spare slot ALREADY at its exact final (winW × winH) from Frame 0
-// (bufferSize === m_vRealSize), eliminating Hyprland's misc:background_color square flash.
+// When Playlist is docked (bottom / right / left), it renders inside a tight, non-grabbing
+// Wayland PopupWindow (xdg_popup, grabFocus: false) anchored directly to eoxWin so Hyprland
+// moves both surfaces in atomic 0ms / 0px compositor lockstep with zero empty dead zone.
 FloatingWindow {
     id: eoxWin
 
     property int slot: 0
-    property bool resizingDocked: false
 
     readonly property var slotCfg: eoxWin.slot === 0 ? EoxService.slot0 : EoxService.slot1
     readonly property real uiScale: ShellScale.forScreen(eoxWin.screen)
@@ -27,17 +25,13 @@ FloatingWindow {
 
     readonly property real mainDesignH: eoxWin.slotCfg.shadeMode ? 36 : 196
     readonly property real plDesignH: eoxWin.slotCfg.playlistShadeMode ? 36 : eoxWin.slotCfg.playlistH
-    readonly property var layout: EM.compositeLayout(
-        460,
-        eoxWin.mainDesignH,
-        eoxWin.slotCfg.playlistW,
-        eoxWin.plDesignH,
-        eoxWin.slotCfg.dockSide,
-        eoxWin.slotCfg.playlistOpen
-    )
+    readonly property bool docked: eoxWin.slotCfg.playlistOpen === true
+        && (eoxWin.slotCfg.dockSide === "bottom" || eoxWin.slotCfg.dockSide === "right" || eoxWin.slotCfg.dockSide === "left")
 
-    readonly property int winW: Math.round(eoxWin.layout.winW * eoxWin.factor)
-    readonly property int winH: Math.round(eoxWin.layout.winH * eoxWin.factor)
+    readonly property int winW: Math.round(460 * eoxWin.factor)
+    readonly property int winH: Math.round(eoxWin.mainDesignH * eoxWin.factor)
+    readonly property int plWinW: Math.round(eoxWin.slotCfg.playlistW * eoxWin.factor)
+    readonly property int plWinH: Math.round(eoxWin.plDesignH * eoxWin.factor)
 
     title: "Echoes Of XMMS"
     visible: EoxService.loaded && EoxService.shown && eoxWin.slotCfg.mapped
@@ -45,10 +39,8 @@ FloatingWindow {
 
     implicitWidth: eoxWin.winW
     implicitHeight: eoxWin.winH
-    // Lock exact size so Hyprland's resize_on_border can never silently stretch Main's transparent
-    // box past EoxFace; temporarily unlock only while dragging the docked Playlist corner grip.
-    minimumSize: eoxWin.resizingDocked ? Qt.size(1, 1) : Qt.size(eoxWin.winW, eoxWin.winH)
-    maximumSize: eoxWin.resizingDocked ? Qt.size(4096, 4096) : Qt.size(eoxWin.winW, eoxWin.winH)
+    minimumSize: Qt.size(eoxWin.winW, eoxWin.winH)
+    maximumSize: Qt.size(eoxWin.winW, eoxWin.winH)
 
     onFactorChanged: {
         if (eoxWin.slot === EoxService.activeWindowSlot)
@@ -80,29 +72,16 @@ FloatingWindow {
         onTriggered: EoxService.applyPinState()
     }
 
-    // L-shaped click-through mask so transparent cutout beside/below Main passes clicks through
-    Item {
-        id: mainMask
-        x: Math.round(eoxWin.layout.mainX * eoxWin.factor)
-        y: Math.round(eoxWin.layout.mainY * eoxWin.factor)
-        width: Math.round(460 * eoxWin.factor)
-        height: Math.round(eoxWin.mainDesignH * eoxWin.factor)
+    function _syncPopupAnchor() {
+        if (dockedPlPopup.visible)
+            dockedPlPopup.anchor.updateAnchor()
     }
 
-    Item {
-        id: plMask
-        x: Math.round(eoxWin.layout.plX * eoxWin.factor)
-        y: Math.round(eoxWin.layout.plY * eoxWin.factor)
-        width: eoxWin.layout.docked ? Math.round(eoxWin.layout.plW * eoxWin.factor) : 0
-        height: eoxWin.layout.docked ? Math.round(eoxWin.layout.plH * eoxWin.factor) : 0
-    }
-
-    mask: Region {
-        item: mainMask
-        regions: [
-            Region { item: plMask }
-        ]
-    }
+    onWinWChanged: eoxWin._syncPopupAnchor()
+    onWinHChanged: eoxWin._syncPopupAnchor()
+    onPlWinWChanged: eoxWin._syncPopupAnchor()
+    onPlWinHChanged: eoxWin._syncPopupAnchor()
+    onSlotCfgChanged: eoxWin._syncPopupAnchor()
 
     FocusScope {
         anchors.fill: parent
@@ -122,14 +101,18 @@ FloatingWindow {
                 event.accepted = true
                 return
             }
-            if (eoxWin.layout.docked && dockedPl.urlInputActive)
+            if (eoxWin.docked && dockedPl.urlBarOpen) {
+                if (dockedPl.handleExternalKey(event))
+                    return
+            }
+            if (eoxWin.docked && dockedPl.urlInputActive)
                 return
-            if (eoxWin.layout.docked && event.key === Qt.Key_Delete && dockedPl.selectedIndex >= 0) {
+            if (eoxWin.docked && event.key === Qt.Key_Delete && dockedPl.selectedIndex >= 0) {
                 EoxService.removeTrackAt(dockedPl.selectedIndex)
                 if (dockedPl.selectedIndex >= EoxService.playlist.length)
                     dockedPl.selectedIndex = EoxService.playlist.length - 1
                 event.accepted = true
-            } else if (eoxWin.layout.docked && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && dockedPl.selectedIndex >= 0) {
+            } else if (eoxWin.docked && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && dockedPl.selectedIndex >= 0) {
                 EoxService.playIndex(dockedPl.selectedIndex)
                 event.accepted = true
             } else if (event.key === Qt.Key_Space || event.key === Qt.Key_C) {
@@ -177,8 +160,8 @@ FloatingWindow {
 
             EoxFace {
                 id: face
-                x: eoxWin.layout.mainX
-                y: eoxWin.layout.mainY
+                x: 0
+                y: 0
                 onDragRequested: {
                     EoxService.notifyWindowActivity()
                     eoxWin.startSystemMove()
@@ -186,7 +169,7 @@ FloatingWindow {
                 onMinimizeRequested: eoxWin.minimized = true
                 onCloseRequested: EoxService.close()
 
-                // Drag-and-drop audio files / folders / .m3u onto the main deck
+                // Drag-and-drop audio files / folders / .m3u / stream URLs onto the main deck
                 DropArea {
                     anchors.fill: parent
                     onDropped: drop => {
@@ -197,18 +180,48 @@ FloatingWindow {
                     }
                 }
             }
+        }
+    }
 
-            // Snapped Playlist panel rendered inside the same FloatingWindow (0ms lag, 0px seam)
+    // Tight, non-grabbing Wayland PopupWindow (xdg_popup) hosting the docked Playlist.
+    // Anchored directly to eoxWin so Hyprland moves it in 0ms / 0px compositor lockstep
+    // with ZERO L-shaped transparent cutout underneath Main or beside Playlist.
+    PopupWindow {
+        id: dockedPlPopup
+
+        visible: eoxWin.visible && eoxWin.backingWindowVisible && eoxWin.slotCfg.ready && eoxWin.docked
+        color: "transparent"
+        grabFocus: false
+
+        anchor.window: eoxWin
+        anchor.rect.x: 0
+        anchor.rect.y: 0
+        anchor.rect.width: eoxWin.winW
+        anchor.rect.height: eoxWin.winH
+        anchor.edges: eoxWin.slotCfg.dockSide === "right"
+            ? (Edges.Top | Edges.Right)
+            : (eoxWin.slotCfg.dockSide === "left"
+                ? (Edges.Top | Edges.Left)
+                : (Edges.Bottom | Edges.Left))
+        anchor.gravity: eoxWin.slotCfg.dockSide === "left"
+            ? (Edges.Bottom | Edges.Left)
+            : (Edges.Bottom | Edges.Right)
+        anchor.adjustment: PopupAdjustment.None
+
+        implicitWidth: eoxWin.plWinW
+        implicitHeight: eoxWin.plWinH
+
+        ScaleHost {
+            anchors.fill: parent
+            factor: eoxWin.factor
+
             EoxPlaylistFace {
                 id: dockedPl
-                visible: eoxWin.layout.docked
+                anchors.fill: parent
+                // Keep popup mapped during tear-off so Wayland preserves dragArea's implicit pointer grab
                 opacity: (EoxService.tearGhostActive && eoxWin.slot === EoxService.tearGhostSlot) ? 0.0 : 1.0
                 docked: true
                 shaded: eoxWin.slotCfg.playlistShadeMode === true
-                x: eoxWin.layout.plX
-                y: eoxWin.layout.plY
-                width: eoxWin.layout.plW
-                height: eoxWin.layout.plH
 
                 onTearGhostBegin: (dx, dy) => {
                     EoxService.beginTearGhost(
@@ -227,15 +240,12 @@ FloatingWindow {
                     EoxService.finishTearGhost(dx * eoxWin.factor, dy * eoxWin.factor)
                 }
 
-                onResizingDockedChanged: eoxWin.resizingDocked = dockedPl.resizingDocked
-
                 onDockedResizeApplied: (newW, newH) => {
                     EoxService.resizeDockedPlaylist(newW, newH, eoxWin.factor)
                 }
 
                 onDockedResizeFinished: deltaW => {
                     EoxService.persist()
-                    EoxService.pinMainAfterResize()
                 }
             }
         }

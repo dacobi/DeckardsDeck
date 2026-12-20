@@ -317,12 +317,17 @@ ok(winSrc.includes("FloatingWindow"), "EoxWindow uses Quickshell FloatingWindow"
 ok(winSrc.includes('title: "Echoes Of XMMS"'), "EoxWindow title is Echoes Of XMMS");
 ok(winSrc.includes("startSystemMove()"), "EoxWindow supports native Wayland dragging");
 ok(winSrc.includes("onClosed:") && winSrc.includes("EoxService.close()"), "EoxWindow syncs compositor close");
-ok(winSrc.includes("EoxPlaylistFace") && winSrc.includes("mask: Region"), "EoxWindow hosts composite snapped EoxPlaylistFace with L-shaped click-through mask");
-ok(winSrc.includes("Qt.size(eoxWin.winW, eoxWin.winH)") && winSrc.includes("resizingDocked"), "EoxWindow locks min/max to exact (winW x winH) except during docked corner-grip resize");
+ok(winSrc.includes("PopupWindow") && winSrc.includes("grabFocus: false") && winSrc.includes("PopupAdjustment.None") && winSrc.includes("EoxPlaylistFace"),
+    "EoxWindow hosts docked EoxPlaylistFace in a non-grabbing PopupWindow (zero L-shaped focus-stealing dead zone)");
+ok(!winSrc.includes("mask: Region"), "EoxWindow is strictly Main-sized with no L-shaped bounding-box cutout");
+ok(winSrc.includes("minimumSize: Qt.size(eoxWin.winW, eoxWin.winH)") && winSrc.includes("maximumSize: Qt.size(eoxWin.winW, eoxWin.winH)"),
+    "EoxWindow locks min/max strictly to Main (460 x mainDesignH)");
+ok(winSrc.includes("dockedPl.handleExternalKey(event)"), "EoxWindow forwards URL-bar keystrokes to docked PopupWindow playlist");
 
 const plFaceSrc = read("modules/sekai/eox/EoxPlaylistFace.qml");
 ok(plFaceSrc.includes("tearGhostBegin") && plFaceSrc.includes("Math.hypot(dx, dy) >= 16"), "EoxPlaylistFace drives 144 Hz EoxTearGhost past 16px");
 ok(plFaceSrc.includes("EoxService.togglePlaylistShade()") && plFaceSrc.includes("keyboard_arrow_up") && plFaceSrc.includes("keyboard_arrow_down"), "EoxPlaylistFace supports independent shade mode toggle & double-click");
+ok(plFaceSrc.includes("function handleExternalKey("), "EoxPlaylistFace handles forwarded keystrokes when docked in non-grabbing PopupWindow");
 const ghostFileSrc = read("modules/sekai/eox/EoxTearGhost.qml");
 ok(ghostFileSrc.includes("WlrLayer.Overlay") && ghostFileSrc.includes("sekaipop-eox-tear"), "EoxTearGhost is a click-through Overlay PanelWindow");
 
