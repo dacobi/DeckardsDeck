@@ -395,7 +395,7 @@ SekaiPopup {
             colorBottom: root.plateBottom
             dotCorner: "tr"
 
-            // The cover: a keycap, tilted a little. Raised while the song plays, pressed
+            // The cover: an upright cyberpunk keycap. Raised while the song plays, pressed
             // flush when it is paused. Click it to play / pause.
             Pill {
                 id: jacket
@@ -403,16 +403,14 @@ SekaiPopup {
                 y: 14
                 width: root.coverSize
                 height: root.coverSize + mt.shadowOffset
-                cornerRadius: 18
-                ringWidth: 5
+                cornerRadius: mt.edgy ? mt.radiusInner : 18
+                ringWidth: mt.edgy ? 3 : 5
                 fillColor: mt.surfaceHover
                 pressed: jacketArea.pressed || !root.playing
-                rotation: -4
-                transformOrigin: Item.Center
 
                 ClippingRectangle {
                     anchors.fill: parent
-                    radius: Math.max(0, jacket.cornerRadius - jacket.ringWidth)
+                    radius: mt.edgy ? 0 : Math.max(0, jacket.cornerRadius - jacket.ringWidth)
                     color: mt.surfaceHover
 
                     MaterialIcon {
@@ -486,15 +484,15 @@ SekaiPopup {
                     anchors.verticalCenter: parent.verticalCenter
                     size: 7
                     lit: true
-                    litColor: mt.textWhite
-                    lineColor: mt.colBorder
+                    litColor: mt.edgy ? mt.accentCyan : mt.textWhite
+                    lineColor: mt.edgy ? mt.hudBorder : mt.colBorder
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.min(implicitWidth, 100)
                     elide: Text.ElideRight
                     text: root.appName.toUpperCase()
-                    color: Qt.rgba(mt.colBorder.r, mt.colBorder.g, mt.colBorder.b, 0.82)
+                    color: mt.edgy ? mt.accentCyan : Qt.rgba(mt.colBorder.r, mt.colBorder.g, mt.colBorder.b, 0.82)
                     font.family: mt.fontFamily
                     font.pixelSize: 11
                     font.weight: Font.ExtraBold
@@ -503,19 +501,18 @@ SekaiPopup {
                 }
             }
 
-            // The state, as a small tilted chip (like the AM / PM and percent chips of the
-            // desktop widgets).
-            Pill {
+            // The state, as an upright chamfered HUD status chip.
+            CyberBox {
                 id: stateChip
                 x: song.width - width - 12
-                y: 6
-                width: stateRow.implicitWidth + 28
-                height: 32
-                cornerRadius: 11
-                ringWidth: 5
-                fillColor: mt.chipFill
-                rotation: 3
-                transformOrigin: Item.Center
+                y: 9
+                width: stateRow.implicitWidth + 20
+                height: 24
+                cutTR: 6
+                cutBL: 5
+                fillColor: mt.edgy ? mt.hudSurface : mt.chipFill
+                borderWidth: 1.4
+                borderColor: root.playing ? mt.accentCyan : (mt.edgy ? mt.hudBorder : mt.line)
 
                 Row {
                     id: stateRow
@@ -531,7 +528,7 @@ SekaiPopup {
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.playing ? "PLAYING" : (root.hasTrack ? "PAUSED" : "IDLE")
-                        color: mt.chipInk
+                        color: mt.edgy ? (root.playing ? mt.accentCyan : mt.ink) : mt.chipInk
                         font.family: mt.fontFamily
                         font.pixelSize: 10
                         font.weight: Font.ExtraBold
@@ -541,7 +538,7 @@ SekaiPopup {
                 }
             }
 
-            // The words, in the plate's dark ink.
+            // The words, readable on both dark cyberpunk plates and classic light plates.
             Column {
                 id: info
                 x: root.coverSize + 30
@@ -556,7 +553,7 @@ SekaiPopup {
                     maximumLineCount: 2
                     elide: Text.ElideRight
                     lineHeight: 0.95
-                    color: mt.colBorder
+                    color: mt.edgy ? mt.ink : mt.colBorder
                     font.family: mt.fontFamily
                     font.pixelSize: 18
                     font.weight: Font.ExtraBold
@@ -568,7 +565,7 @@ SekaiPopup {
                     visible: root.line2 !== ""
                     text: root.line2
                     elide: Text.ElideRight
-                    color: Qt.rgba(mt.colBorder.r, mt.colBorder.g, mt.colBorder.b, 0.8)
+                    color: mt.edgy ? mt.inkSub : Qt.rgba(mt.colBorder.r, mt.colBorder.g, mt.colBorder.b, 0.8)
                     font.family: mt.fontFamily
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
@@ -590,11 +587,9 @@ SekaiPopup {
                 id: elapsedChip
                 width: 64
                 height: 34
-                cornerRadius: 12
-                ringWidth: 5
-                fillColor: mt.chipFill
-                rotation: -3
-                transformOrigin: Item.Center
+                cornerRadius: mt.edgy ? mt.radiusInner : 12
+                ringWidth: mt.edgy ? 3 : 5
+                fillColor: mt.edgy ? mt.hudSurface : mt.chipFill
                 // Sinks like a key while you hold the playhead.
                 pressed: root.scrubbing
 
@@ -603,8 +598,8 @@ SekaiPopup {
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     text: root.elapsedText
-                    color: mt.chipInk
-                    font.family: mt.fontFamily
+                    color: mt.edgy ? mt.accentCyan : mt.chipInk
+                    font.family: mt.edgy ? mt.monoFontFamily : mt.fontFamily
                     font.pixelSize: 12
                     font.weight: Font.ExtraBold
                     font.styleName: mt.fontStyleBold
@@ -619,19 +614,20 @@ SekaiPopup {
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.verticalCenterOffset: -2
 
-                readonly property real headSize: 13
-                readonly property real headX: Math.min(track.width - track.headSize,
-                                                       Math.max(0, track.width * root.frac - track.headSize / 2))
+                readonly property real headW: mt.edgy ? 6 : 13
+                readonly property real headH: mt.edgy ? 16 : 13
+                readonly property real headX: Math.min(track.width - track.headW,
+                                                       Math.max(0, track.width * root.frac - track.headW / 2))
 
                 Rectangle {
                     id: groove
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width
-                    height: 12
-                    radius: 6
-                    color: mt.surfaceDivider
-                    border.width: 2
-                    border.color: mt.line
+                    height: mt.edgy ? 10 : 12
+                    radius: mt.edgy ? 1 : 6
+                    color: mt.edgy ? Qt.rgba(0.03, 0.05, 0.09, 0.9) : mt.surfaceDivider
+                    border.width: mt.edgy ? 1.5 : 2
+                    border.color: mt.edgy ? mt.hudBorder : mt.line
                     antialiasing: true
                 }
 
@@ -640,9 +636,9 @@ SekaiPopup {
                     id: trail
                     x: 2
                     anchors.verticalCenter: parent.verticalCenter
-                    height: 8
-                    radius: 4
-                    width: Math.max(0, track.headX + track.headSize / 2 - 2)
+                    height: mt.edgy ? 6 : 8
+                    radius: mt.edgy ? 0 : 4
+                    width: Math.max(0, track.headX + track.headW / 2 - 2)
                     antialiasing: true
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
@@ -655,20 +651,19 @@ SekaiPopup {
                     }
                 }
 
-                // The playhead: a diamond note, a little bigger while you hold it.
+                // The playhead: an upright cyberpunk HUD scrubber reticle (zero rotation).
                 Rectangle {
                     id: head
                     anchors.verticalCenter: parent.verticalCenter
                     x: track.headX
-                    width: track.headSize
-                    height: track.headSize
-                    radius: 3
-                    rotation: 45
+                    width: track.headW
+                    height: track.headH
+                    radius: mt.edgy ? 0 : 3
                     color: root.tone
-                    border.width: 2
-                    border.color: mt.line
+                    border.width: mt.edgy ? 1.5 : 2
+                    border.color: mt.edgy ? mt.accentCyan : mt.line
                     antialiasing: true
-                    scale: root.scrubbing ? 1.35 : (seekArea.containsMouse ? 1.15 : 1)
+                    scale: root.scrubbing ? 1.25 : (seekArea.containsMouse ? 1.12 : 1)
                     Behavior on x {
                         enabled: !root.scrubbing
                         NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
@@ -718,11 +713,9 @@ SekaiPopup {
                 x: lane.width - width
                 width: 64
                 height: 34
-                cornerRadius: 12
-                ringWidth: 5
-                fillColor: totalArea.containsMouse && root.hasLength ? mt.surfaceHover : mt.chipFill
-                rotation: 3
-                transformOrigin: Item.Center
+                cornerRadius: mt.edgy ? mt.radiusInner : 12
+                ringWidth: mt.edgy ? 3 : 5
+                fillColor: totalArea.containsMouse && root.hasLength ? mt.surfaceHover : (mt.edgy ? mt.hudSurface : mt.chipFill)
                 pressed: totalArea.pressed && root.hasLength
 
                 Text {
@@ -730,8 +723,8 @@ SekaiPopup {
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     text: root.totalText
-                    color: mt.chipInk
-                    font.family: mt.fontFamily
+                    color: mt.edgy ? mt.ink : mt.chipInk
+                    font.family: mt.edgy ? mt.monoFontFamily : mt.fontFamily
                     font.pixelSize: 12
                     font.weight: Font.ExtraBold
                     font.styleName: mt.fontStyleBold

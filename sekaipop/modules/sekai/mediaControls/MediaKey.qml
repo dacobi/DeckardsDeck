@@ -47,8 +47,8 @@ Item {
 
     Pill {
         anchors.fill: parent
-        cornerRadius: root.compact ? 12 : 15
-        ringWidth: 5
+        cornerRadius: mt.edgy ? mt.radiusInner : (root.compact ? 12 : 15)
+        ringWidth: mt.edgy ? 3 : 5
         shadowDy: root.shadow
         fillColor: area.containsMouse && root.available ? mt.surfaceHover : mt.surface
         fillGradient: root.primary ? toneGradient : null
@@ -64,14 +64,14 @@ Item {
                 fill: 0
                 weight: 500
                 size: root.compact ? 16 : 24
-                color: root.primary ? mt.colBorder : mt.ink
+                color: root.primary ? (mt.edgy ? Qt.color("#07080e") : mt.colBorder) : mt.ink
             }
 
             Text {
                 visible: root.label !== ""
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.label
-                color: root.primary ? mt.colBorder : mt.ink
+                color: root.primary ? (mt.edgy ? Qt.color("#07080e") : mt.colBorder) : mt.ink
                 font.family: mt.fontFamily
                 font.pixelSize: 14
                 font.weight: Font.ExtraBold

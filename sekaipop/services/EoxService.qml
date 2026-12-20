@@ -1301,7 +1301,7 @@ Singleton {
                         root._recordFreePlClientPos(foundPl)
                 }
 
-                if (root.loaded && root.shown && root.playlistOpen && root.dockSide === "free")
+                if (root._snapPollNeeded)
                     root._checkFreeWindowSnap()
             }
         }
@@ -1784,9 +1784,22 @@ Singleton {
 
         // Dropped FREE: spawn detached EoxPlaylistWindow at exact ghost coordinates —
         // Main EoxWindow stays rock-solid with zero swap or resize!
+        let finalDropX = dropX
+        let finalDropY = dropY
+        if (root.playlistShadeMode) {
+            const f = root.tearGhostFactor
+            const plW = Math.round(root.playlistW * f)
+            const plH = Math.round(root.effectivePlaylistH * f)
+            const edges = root._monitorSnapEdgesAt(dropX + plW * 0.5, dropY + plH * 0.5)
+            const edgeSnap = EM.detectTopEdgeSnap({ x: dropX, y: dropY, w: plW, h: plH }, edges.monTopY, edges.barBottomY, root.snapDistance)
+            if (edgeSnap) {
+                finalDropX = edgeSnap.x
+                finalDropY = edgeSnap.y
+            }
+        }
         root._resetSnapTracking()
         root._suppressSnapUntil = Date.now() + 500
-        root._pendingFreePos = { x: dropX, y: dropY, ws: a.ws }
+        root._pendingFreePos = { x: finalDropX, y: finalDropY, ws: a.ws }
         root.freePlaylistReady = false
         root.freePlaylistMapped = true
         root._cleanupJob = { oldSlot: -1, hideFreePlAfter: false, hideGhostAfter: true }
@@ -2090,9 +2103,41 @@ Singleton {
         root._mainStillTicks = 0
     }
 
+    readonly property bool _shadeEdgeSnapActive: root.loaded && root.shown
+        && (root.shadeMode || (root.playlistOpen && root.dockSide === "free" && root.playlistShadeMode))
+    readonly property bool _snapPollNeeded: root.loaded && root.shown
+        && ((root.playlistOpen && root.dockSide === "free") || root._shadeEdgeSnapActive)
+
+    function _monitorSnapEdgesAt(cx, cy) {
+        const mons = Hyprland.monitors?.values ?? []
+        let horizFallback = null
+        for (let i = 0; i < mons.length; i++) {
+            const m = mons[i]
+            if (!m)
+                continue
+            const sc = Math.max(0.25, Number(m.scale || 1))
+            const mx = Number(m.x || 0)
+            const my = Number(m.y || 0)
+            const mw = Math.round(Number(m.width || 0) / sc)
+            const mh = Math.round(Number(m.height || 0) / sc)
+            if (cx >= mx && cx < mx + mw) {
+                const barH = BarPositionService.topBarBottomFor(String(m.name || ""))
+                const rec = {
+                    monTopY: Math.round(my),
+                    barBottomY: barH > 0 ? Math.round(my + barH) : Math.round(my)
+                }
+                if (cy >= my - 80 && cy < my + mh)
+                    return rec
+                if (!horizFallback)
+                    horizFallback = rec
+            }
+        }
+        return horizFallback || { monTopY: 0, barBottomY: 0 }
+    }
+
     function notifyWindowActivity() {
         root._fastPollUntil = Date.now() + 2000
-        if (root.shown && root.playlistOpen && root.dockSide === "free")
+        if (root._snapPollNeeded)
             snapPollTimer.interval = 75
         postDragRefreshTimer.restart()
     }
@@ -2110,7 +2155,7 @@ Singleton {
         id: positionSyncTimer
         interval: 2500
         repeat: true
-        running: root.loaded && root.shown && !root.swappingWindow && !(root.playlistOpen && root.dockSide === "free")
+        running: root.loaded && root.shown && !root.swappingWindow && !root._snapPollNeeded
         onTriggered: root.refreshLiveClients()
     }
 
@@ -2218,7 +2263,7 @@ Singleton {
     }
 
     function _checkFreeWindowSnap() {
-        if (!root.shown || !root.playlistOpen || root.dockSide !== "free") {
+        if (!root._snapPollNeeded || root.swappingWindow) {
             root._resetSnapTracking()
             return
         }
@@ -2226,13 +2271,14 @@ Singleton {
         snapPollTimer.interval = (now < root._fastPollUntil || root._plMoving || root._mainMoving) ? 75 : 220
 
         const rawMain = root._findEoxWindow("Echoes Of XMMS")
-        const pl = root._findEoxWindow("EOX Playlist")
-        if (!rawMain || !pl)
+        const hasFreePl = root.playlistOpen && root.dockSide === "free"
+        const pl = hasFreePl ? root._findEoxWindow("EOX Playlist") : null
+        if (!rawMain)
             return
         const main = root._visualMainRect(rawMain)
 
         // Fallback placement if openwindow event fired before _pendingFreePos was handled
-        if (!root._plInitialized) {
+        if (hasFreePl && pl && !root._plInitialized) {
             root._plInitialized = true
             root._lastMain = main
             root._lastPl = pl
@@ -2256,7 +2302,7 @@ Singleton {
         const prevM = root._lastMain || main
         const prevP = root._lastPl || pl
         const mainChanged = Math.abs(main.x - prevM.x) > 1 || Math.abs(main.y - prevM.y) > 1 || main.ws !== prevM.ws
-        const plChanged = Math.abs(pl.x - prevP.x) > 1 || Math.abs(pl.y - prevP.y) > 1 || pl.ws !== prevP.ws
+        const plChanged = !!(pl && prevP && (Math.abs(pl.x - prevP.x) > 1 || Math.abs(pl.y - prevP.y) > 1 || pl.ws !== prevP.ws))
 
         if (plChanged) {
             root._plMoving = true
@@ -2267,7 +2313,7 @@ Singleton {
             return
         }
 
-        if (root._plMoving) {
+        if (pl && root._plMoving) {
             root._plStillTicks += 1
             if (root._plStillTicks >= 2) {
                 root._plMoving = false
@@ -2278,6 +2324,17 @@ Singleton {
                 if (snap) {
                     root._mergeFreePlaylistIntoSide(snap.side, main, pl)
                     return
+                }
+                if (root.playlistShadeMode) {
+                    const edges = root._monitorSnapEdgesAt(pl.x + pl.w * 0.5, pl.y + pl.h * 0.5)
+                    const edgeSnap = EM.detectTopEdgeSnap(pl, edges.monTopY, edges.barBottomY, root.snapDistance)
+                    if (edgeSnap && Math.abs(pl.y - edgeSnap.y) > 1) {
+                        root._suppressSnapUntil = now + 350
+                        root._pinPlAt(pl.addr, edgeSnap.x, edgeSnap.y, -1)
+                        root._lastMain = main
+                        root._lastPl = { x: edgeSnap.x, y: edgeSnap.y, w: pl.w, h: pl.h, ws: pl.ws, addr: pl.addr }
+                        return
+                    }
                 }
             }
             root._lastMain = main
@@ -2299,13 +2356,26 @@ Singleton {
             if (root._mainStillTicks >= 2) {
                 root._mainMoving = false
                 root._mainStillTicks = 0
-                const snap = (pl.ws === main.ws)
-                    ? EM.detectPlaylistSnap(main, pl, root.snapDistance, Math.max(root.snapDistance + 4, 24), root.snapAlignment)
-                    : null
-                if (snap) {
-                    root._mergeFreePlaylistIntoSide(snap.side, main, pl)
-                    return
+                let settledMain = main
+                if (root.shadeMode) {
+                    const edges = root._monitorSnapEdgesAt(main.x + main.w * 0.5, main.y + main.h * 0.5)
+                    const edgeSnap = EM.detectTopEdgeSnap(main, edges.monTopY, edges.barBottomY, root.snapDistance)
+                    if (edgeSnap && Math.abs(main.y - edgeSnap.y) > 1) {
+                        root._suppressSnapUntil = now + 350
+                        root._pinMainAt(main.addr, edgeSnap.x, edgeSnap.y)
+                        settledMain = { x: edgeSnap.x, y: edgeSnap.y, w: main.w, h: main.h, ws: main.ws, addr: main.addr }
+                    }
                 }
+                if (pl && pl.ws === settledMain.ws) {
+                    const snap = EM.detectPlaylistSnap(settledMain, pl, root.snapDistance, Math.max(root.snapDistance + 4, 24), root.snapAlignment)
+                    if (snap) {
+                        root._mergeFreePlaylistIntoSide(snap.side, settledMain, pl)
+                        return
+                    }
+                }
+                root._lastMain = settledMain
+                root._lastPl = pl
+                return
             }
             root._lastMain = main
             root._lastPl = pl
@@ -2320,7 +2390,7 @@ Singleton {
         id: snapPollTimer
         interval: 90
         repeat: true
-        running: root.loaded && root.shown && root.playlistOpen && root.dockSide === "free"
+        running: root._snapPollNeeded
         onTriggered: root.refreshLiveClients()
     }
 

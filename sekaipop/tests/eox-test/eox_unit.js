@@ -621,4 +621,68 @@ try {
     ok(pwSrc.includes("Qt.Key_U") && pwSrc.includes("urlInputActive"), "EoxPlaylistWindow handles Ctrl+U and guards keys during URL input");
 }
 
+// ===== 11. Shaded EOX top/bar snapping + Cyberpunk Bar & MediaPopup checks =====
+{
+    // detectTopEdgeSnap: snaps to screenTop within snapDist (no bar present)
+    const topOnly = EM.detectTopEdgeSnap({ x: 320, y: 14, w: 460, h: 36 }, 0, 0, 20);
+    ok(topOnly !== null, "detectTopEdgeSnap snaps near screen top without bar");
+    eq(topOnly.target, "screenTop", "target is screenTop");
+    eq(topOnly.x, 320, "preserves horizontal x");
+    eq(topOnly.y, 0, "snaps y to monitor top 0");
+
+    // detectTopEdgeSnap: snaps to barBottom when bar is present (e.g. y=58)
+    const underBar = EM.detectTopEdgeSnap({ x: 500, y: 71, w: 460, h: 36 }, 0, 58, 20);
+    ok(underBar !== null, "detectTopEdgeSnap snaps near top bar lower edge");
+    eq(underBar.target, "barBottom", "target is barBottom");
+    eq(underBar.x, 500, "preserves horizontal x under bar");
+    eq(underBar.y, 58, "snaps y flush to bar bottom 58");
+
+    // detectTopEdgeSnap: chooses closer target when both screenTop and barBottom are within snapDist (capsule bar ~44px)
+    const closerTop = EM.detectTopEdgeSnap({ x: 100, y: 15, w: 460, h: 36 }, 0, 44, 30);
+    eq(closerTop.target, "screenTop", "picks screenTop when closer than barBottom");
+    eq(closerTop.y, 0, "y=0 when screenTop is closer");
+    const closerBar = EM.detectTopEdgeSnap({ x: 100, y: 31, w: 460, h: 36 }, 0, 44, 30);
+    eq(closerBar.target, "barBottom", "picks barBottom when closer than screenTop");
+    eq(closerBar.y, 44, "y=44 when barBottom is closer");
+
+    // detectTopEdgeSnap: multi-monitor vertical offset (monTopY = 1080, barBottomY = 1138)
+    const mon2Snap = EM.detectTopEdgeSnap({ x: 200, y: 1126, w: 460, h: 36 }, 1080, 1138, 20);
+    ok(mon2Snap !== null, "detectTopEdgeSnap handles non-zero monitor top Y");
+    eq(mon2Snap.target, "barBottom", "multi-monitor barBottom target");
+    eq(mon2Snap.y, 1138, "snaps to monTopY + barHeight");
+
+    // detectTopEdgeSnap: returns null outside snapDist
+    eq(EM.detectTopEdgeSnap({ x: 320, y: 120, w: 460, h: 36 }, 0, 58, 20), null, "outside snapDist returns null");
+
+    // Wiring: Playing popout has zero rotated widgets and uses CyberBox tabs
+    const mpSrc = read("modules/sekai/mediaControls/MediaPopup.qml");
+    ok(!/\brotation\s*:/.test(mpSrc), "MediaPopup contains zero rotated widgets");
+    const mtSrc = read("modules/sekai/mediaControls/MediaTab.qml");
+    ok(mtSrc.includes("CyberBox") && !mtSrc.includes("Slant {"), "MediaTab uses cyberpunk CyberBox instead of Slant");
+
+    // Wiring: Bar Capsule & Float cyberpunk borders, 50% transparency, uniform capsule workspace pills
+    const wbSrc = read("modules/sekai/bar/WorkspaceBadges.qml");
+    ok(wbSrc.includes("CyberBox") && wbSrc.includes("dot.isActive ? mt.accentCyan : mt.hudSurface"),
+        "WorkspaceBadges capsule mode uses cyberpunk CyberBox with only selected pill accent-colored");
+    const sbSrc = read("modules/sekai/bar/Status_Bar.qml");
+    ok(sbSrc.includes("bgHudFace") && sbSrc.includes("capHudFace") && sbSrc.includes("Qt.alpha(mt.hudSurface, 0.50)"),
+        "Status_Bar uses CyberBox in Float/Capsule modes and 50% inner transparency on non-transparent styles");
+    const tsSrc = read("modules/common/ThemeSet.qml");
+    ok(tsSrc.includes("capPadX: edgy ? 14 : 7") && tsSrc.includes("capVPadY: edgy ? 14 : 8"),
+        "ThemeSet moves Capsule outer pill margins inward for cyberpunk corner cuts");
+
+    // Wiring: Bar layers below shaded EOX and publishes topBarBottom to BarPositionService
+    const barSrc = read("modules/sekai/bar/Bar.qml");
+    ok(barSrc.includes("WlrLayershell.layer:") && barSrc.includes("EoxService.shadeMode") && barSrc.includes("WlrLayer.Bottom"),
+        "Bar drops to WlrLayer.Bottom when shaded EOX is active so shaded EOX always displays above Bar");
+    ok(barSrc.includes("visualTopBarBottom") && barSrc.includes("BarPositionService.setTopBarBottom"),
+        "Bar publishes live top-bar lower edge to BarPositionService");
+    const bpsSrc = read("services/BarPositionService.qml");
+    ok(bpsSrc.includes("topBarBottomFor(") && bpsSrc.includes("setTopBarBottom("),
+        "BarPositionService tracks per-monitor topBarBottom coordinates");
+    const esSrc = read("services/EoxService.qml");
+    ok(esSrc.includes("EM.detectTopEdgeSnap(") && esSrc.includes("_monitorSnapEdgesAt(") && esSrc.includes("BarPositionService.topBarBottomFor("),
+        "EoxService snaps shaded EOX Main and free shaded Playlist to screenTop / barBottom");
+}
+
 console.log("eox_unit: all " + n + " checks passed");

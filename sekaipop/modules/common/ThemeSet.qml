@@ -283,7 +283,7 @@ QtObject {
     readonly property real capShadowDy: 3
     readonly property real capEdgeGap: 8           // between the bar and the screen edge
     readonly property real capStrip: 55            // what the bar reserves: 8 + 39 + 8
-    readonly property real capPadX: 7
+    readonly property real capPadX: edgy ? 14 : 7
     readonly property real capGap: 6
     readonly property real capDotFill: 12
     readonly property real capDotRing: 3
@@ -298,7 +298,7 @@ QtObject {
     // inside the rounded end). Body = 50, face = 56, the strip reserved = 8 + 56 + 8 = 72.
     readonly property real capVChip: 40
     readonly property real capVPadX: 5
-    readonly property real capVPadY: 8
+    readonly property real capVPadY: edgy ? 14 : 8
     readonly property real capVBarFace: capVChip + 2 * (capRimWidth + capVPadX)   // 56
     readonly property real capStripV: capEdgeGap * 2 + capVBarFace                // 72
 

@@ -46,6 +46,39 @@ Singleton {
     // pinned layers out of): none while it auto-hides.
     readonly property int reserved: SettingsService.get("bar.hideMode") === "auto" ? 0 : root.thickness
 
+    // Live visual lower-edge Y offset (logical pixels from monitor top) of each monitor's
+    // visible, non-auto-hiding top Bar. Published by Bar.qml so shaded EOX can snap flush
+    // beneath the Bar's lower edge across all bar styles and per-monitor scales.
+    property var topBarBottoms: ({})
+
+    function setTopBarBottom(screenName, px) {
+        if (!screenName)
+            return
+        const val = Math.max(0, Math.round(Number(px) || 0))
+        if ((root.topBarBottoms[screenName] || 0) === val)
+            return
+        const next = Object.assign({}, root.topBarBottoms)
+        if (val > 0)
+            next[screenName] = val
+        else
+            delete next[screenName]
+        root.topBarBottoms = next
+    }
+
+    function clearTopBarBottom(screenName) {
+        if (!screenName || !(screenName in root.topBarBottoms))
+            return
+        const next = Object.assign({}, root.topBarBottoms)
+        delete next[screenName]
+        root.topBarBottoms = next
+    }
+
+    function topBarBottomFor(screenName) {
+        if (!screenName)
+            return 0
+        return Number(root.topBarBottoms[screenName] || 0)
+    }
+
     // True once the saved edge has been read (or there is nothing saved,
     // or reading it failed). shell.qml doesn't create any bar before
     // this, so the bar is built once on the right edge instead of being

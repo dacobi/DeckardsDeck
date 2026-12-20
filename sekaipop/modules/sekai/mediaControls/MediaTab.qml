@@ -22,11 +22,8 @@ Item {
 
     signal clicked()
 
-    readonly property real skew: 0.22
-    readonly property real lean: root.skew * root.height
-
     implicitHeight: 24
-    implicitWidth: root.active ? Math.ceil(label.width + 40 + root.lean) : Math.ceil(30 + root.lean)
+    implicitWidth: root.active ? Math.ceil(label.width + 36) : 30
     scale: area.pressed ? 0.94 : 1
     Behavior on scale {
         NumberAnimation { duration: 90 }
@@ -35,36 +32,33 @@ Item {
         NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
     }
 
-    Slant {
+    CyberBox {
         anchors.fill: parent
-        skew: root.skew
-        radius: 8
-        color: root.active ? root.tone : (area.containsMouse ? mt.surfaceHover : mt.surface)
-        borderColor: mt.line
-        borderWidth: 2
-        Behavior on color {
-            ColorAnimation { duration: 140 }
-        }
+        cutTR: 6
+        cutBL: 5
+        fillColor: root.active ? root.tone : (area.containsMouse ? mt.surfaceHover : (mt.edgy ? mt.hudSurface : mt.surface))
+        borderColor: root.active ? mt.line : (mt.edgy ? mt.hudBorder : mt.line)
+        borderWidth: 1.5
     }
 
     DiamondDot {
-        x: root.active ? root.lean / 2 + 10 : (root.width - width) / 2
+        x: root.active ? 10 : (root.width - width) / 2
         y: (root.height - height) / 2
         size: 7
         lit: true
-        litColor: root.active ? mt.textWhite : root.tone
-        lineColor: root.active ? mt.colBorder : mt.line
+        litColor: root.active ? (mt.edgy ? Qt.color("#07080e") : mt.textWhite) : root.tone
+        lineColor: root.active ? (mt.edgy ? Qt.color("#07080e") : mt.colBorder) : (mt.edgy ? mt.hudBorder : mt.line)
     }
 
     Text {
         id: label
         visible: root.active
-        x: root.lean / 2 + 26
+        x: 24
         anchors.verticalCenter: parent.verticalCenter
         width: Math.min(implicitWidth, root.maxLabel)
         elide: Text.ElideRight
         text: root.text.toUpperCase()
-        color: mt.colBorder
+        color: mt.edgy ? Qt.color("#07080e") : mt.colBorder
         font.family: mt.fontFamily
         font.pixelSize: 10
         font.weight: Font.ExtraBold

@@ -105,11 +105,40 @@ PanelWindow {
     : win.stripSize) : 0
     // Auto would reserve the whole window: spell out the strip.
     exclusionMode: ExclusionMode.Normal
+    // Normally on WlrLayer.Top, but drops to WlrLayer.Bottom whenever shaded EOX is open
+    // (and no Bar popup or Edit Desktop is active) so shaded EOX + its docked Playlist
+    // always display above the Bar while tiled windows still respect exclusiveZone.
+    WlrLayershell.layer: (win.editing || win.popupOpen
+        || !(EoxService.shown && (EoxService.shadeMode || (EoxService.playlistOpen && EoxService.playlistShadeMode))))
+        ? WlrLayer.Top : WlrLayer.Bottom
     // Plugin popups may have text fields. A popup only gets the keyboard through
     // its parent layer surface, which by default takes none: ask for it while
     // a plugin popup is open (and only then).
     WlrLayershell.keyboardFocus: (win.pluginPopup !== "")
         ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+
+    // Visual lower edge of a top Bar (in logical pixels from monitor top) for shaded EOX snapping.
+    readonly property int visualTopBarBottom: {
+        if (win.barPosition !== "top" || win.autoHide || !win.visible)
+            return 0
+        if (win.barStyle === 3)
+            return Math.round((mt.capEdgeGap + mt.capBarFace) * win.uiScale)
+        if (win.barStyle === 2)
+            return Math.max(0, Math.round(win.exclusiveZone))
+        const gap = win.barStyle === 1 ? 0 : 1
+        return Math.round((gap + 61 - mt.shadowOffset) * win.uiScale)
+    }
+
+    function _syncTopBarBottom() {
+        if (win.screen && win.screen.name)
+            BarPositionService.setTopBarBottom(win.screen.name, win.visualTopBarBottom)
+    }
+    onVisualTopBarBottomChanged: win._syncTopBarBottom()
+    Component.onCompleted: win._syncTopBarBottom()
+    Component.onDestruction: {
+        if (win.screen && win.screen.name)
+            BarPositionService.clearTopBarBottom(win.screen.name)
+    }
     // Transparent style: the pills sit straight on the wallpaper, so the space
     // under (or beside) them should be small. Two things are taken off what the
     // bar reserves:

@@ -351,7 +351,20 @@ Item {
                     NumberAnimation { duration: dotArea.pressed ? 70 : 200; easing.type: Easing.OutBack; easing.overshoot: 2 }
                 }
 
+                // Cyberpunk style: chamfered angular pills — all unselected workspaces share
+                // one uniform dark HUD tone; only the selected workspace lights up in accentCyan.
+                CyberBox {
+                    visible: mt.edgy
+                    anchors.fill: parent
+                    cutTR: 5
+                    cutBL: 4
+                    fillColor: dot.isActive ? mt.accentCyan : mt.hudSurface
+                    borderColor: dot.isActive ? mt.accentCyan : mt.hudBorder
+                    borderWidth: 1.4
+                }
+
                 Rectangle {
+                    visible: !mt.edgy
                     anchors.fill: parent
                     radius: height / 2
                     color: mt.capRim
@@ -359,6 +372,7 @@ Item {
                 }
 
                 Rectangle {
+                    visible: !mt.edgy
                     anchors.fill: parent
                     anchors.margins: mt.capDotRing
                     radius: height / 2

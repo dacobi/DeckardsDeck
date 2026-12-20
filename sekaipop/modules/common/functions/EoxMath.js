@@ -514,3 +514,29 @@ function detachedPlaylistPos(plX, plY, prevSide, pullDx, pullDy, gap) {
         ox = -minAxis
     return { x: Math.round(num(plX, 0) + ox), y: Math.round(num(plY, 0) + oy) }
 }
+
+// Detect whether a shaded EOX window's top edge is within magnetic snap range of the
+// monitor's top edge (`monTopY`) or the top Bar's lower visual edge (`barBottomY`, if > monTopY).
+// Preserves horizontal `x` so the shaded strip can slide freely along either edge.
+function detectTopEdgeSnap(rect, monTopY, barBottomY, snapDist) {
+    if (!rect)
+        return null
+    var sd = Math.max(4, num(snapDist, 20))
+    var rx = Math.round(num(rect.x, 0))
+    var ry = num(rect.y, 0)
+    var topY = Math.round(num(monTopY, 0))
+    var barY = (barBottomY !== null && barBottomY !== undefined) ? Math.round(num(barBottomY, 0)) : topY
+
+    var best = null
+    var dTop = Math.abs(ry - topY)
+    if (dTop <= sd)
+        best = { target: "screenTop", x: rx, y: topY, dist: dTop }
+
+    if (barY > topY) {
+        var dBar = Math.abs(ry - barY)
+        if (dBar <= sd && (!best || dBar < best.dist))
+            best = { target: "barBottom", x: rx, y: barY, dist: dBar }
+    }
+
+    return best ? { target: best.target, x: best.x, y: best.y } : null
+}

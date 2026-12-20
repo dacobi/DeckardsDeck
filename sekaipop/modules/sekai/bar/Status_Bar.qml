@@ -517,15 +517,76 @@ Item {
         opacity: (status_Bar.barStyle === 2 || status_Bar.capsule) ? 0 : 1
         visible: opacity > 0
 
+        property real floatCut: status_Bar.barStyle === 0 ? 14 : 0
+        Behavior on floatCut {
+            NumberAnimation { duration: 180; easing.type: Easing.OutQuad }
+        }
+
         Behavior on opacity {
             NumberAnimation { duration: 180; easing.type: Easing.OutQuad }
         }
 
-        // Fixed hard shadow, same idea as Pill.qml's: a flat navy copy of
-        // the bar's shape, offset straight down by Theme.shadowOffset and
-        // peeking out from beneath the face.
+        // Cyberpunk Float & Straight bar: 45° chamfered cut corners in Float mode,
+        // full-bleed sharp strip in Straight mode, unfilled wireframe shadow so the
+        // inner fill stays genuinely 50% transparent over the desktop.
+        CyberBox {
+            visible: mt.edgy
+            anchors.fill: parent
+            anchors.topMargin: mt.shadowOffset - (status_Bar.vertical ? status_Bar.bgBleed : 0)
+            anchors.bottomMargin: status_Bar.vertical ? -status_Bar.bgBleed : 0
+            anchors.leftMargin: status_Bar.vertical ? 0 : -status_Bar.bgBleed
+            anchors.rightMargin: status_Bar.vertical ? 0 : -status_Bar.bgBleed
+            cutTR: bgLayer.floatCut
+            cutBL: bgLayer.floatCut
+            fillColor: "transparent"
+            borderWidth: 1.2
+            borderColor: Qt.alpha(mt.lineShadow, 0.65)
+        }
+
+        CyberBox {
+            id: bgHudFace
+            visible: mt.edgy
+            anchors.fill: parent
+            anchors.topMargin: status_Bar.vertical ? -status_Bar.bgBleed : 0
+            anchors.bottomMargin: mt.shadowOffset - (status_Bar.vertical ? status_Bar.bgBleed : 0)
+            anchors.leftMargin: status_Bar.vertical ? 0 : -status_Bar.bgBleed
+            anchors.rightMargin: status_Bar.vertical ? 0 : -status_Bar.bgBleed
+            cutTR: bgLayer.floatCut
+            cutBL: bgLayer.floatCut
+            fillColor: Qt.alpha(mt.hudSurface, 0.50)
+            borderWidth: 1.5
+            borderColor: mt.hudBorder
+
+            // Cyberpunk top HUD trace + bottom callout strip (inset clear of chamfers)
+            Rectangle {
+                visible: !status_Bar.vertical
+                anchors.top: parent.top
+                anchors.topMargin: 2
+                anchors.left: parent.left
+                anchors.leftMargin: 18
+                width: 64
+                height: 2
+                color: mt.accentCyan
+                opacity: 0.75
+            }
+
+            Rectangle {
+                visible: !status_Bar.vertical
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 2
+                anchors.right: parent.right
+                anchors.rightMargin: 18
+                width: 84
+                height: 2
+                color: mt.accentCyan
+                opacity: 0.75
+            }
+        }
+
+        // Classic (non-edgy) Float & Straight bar background.
         Rectangle {
             id: bgShadow
+            visible: !mt.edgy
             anchors.fill: parent
             anchors.topMargin: mt.shadowOffset - (status_Bar.vertical ? status_Bar.bgBleed : 0)
             anchors.bottomMargin: status_Bar.vertical ? -status_Bar.bgBleed : 0
@@ -535,58 +596,33 @@ Item {
             color: mt.lineShadow
         }
 
-        // The face: navy outline, then the pale ring, then white fill —
-        // same structure Pill.qml uses for every pill in the bar, just
-        // static (the bar itself doesn't press).
         Rectangle {
             id: bgFace
+            visible: !mt.edgy
             anchors.fill: parent
             anchors.topMargin: status_Bar.vertical ? -status_Bar.bgBleed : 0
             anchors.bottomMargin: mt.shadowOffset - (status_Bar.vertical ? status_Bar.bgBleed : 0)
             anchors.leftMargin: status_Bar.vertical ? 0 : -status_Bar.bgBleed
             anchors.rightMargin: status_Bar.vertical ? 0 : -status_Bar.bgBleed
             radius: status_Bar.bgRadius
-            color: mt.edgy ? mt.hudSurface : status_Bar.bgRingColor
-            border.width: mt.edgy ? 1.5 : mt.borderWidth
-            border.color: mt.edgy ? mt.hudBorder : mt.line
+            color: status_Bar.bgRingColor
+            border.width: mt.borderWidth
+            border.color: mt.line
         }
 
         Rectangle {
             id: bgFill
+            visible: !mt.edgy
             anchors.fill: bgFace
-            anchors.margins: mt.edgy ? 2 : (mt.borderWidth + status_Bar.bgRingWidth)
+            anchors.margins: mt.borderWidth + status_Bar.bgRingWidth
             radius: Math.max(0, status_Bar.bgRadius - mt.borderWidth - status_Bar.bgRingWidth)
-            color: mt.edgy ? mt.hudSurface : mt.surface
-
-            // Cyberpunk top HUD trace + left callout strip
-            Rectangle {
-                visible: mt.edgy && !status_Bar.vertical
-                anchors.top: parent.top
-                anchors.left: parent.left
-                anchors.leftMargin: 12
-                width: 64
-                height: 2
-                color: mt.accentCyan
-                opacity: 0.75
-            }
-
-            Rectangle {
-                visible: mt.edgy && !status_Bar.vertical
-                anchors.bottom: parent.bottom
-                anchors.right: parent.right
-                anchors.rightMargin: 16
-                width: 84
-                height: 2
-                color: mt.accentCyan
-                opacity: 0.75
-            }
+            color: Qt.alpha(mt.surface, 0.50)
         }
     }
 
-    // The Capsule bar: a fully rounded body in a 3 px rim, over a hard shadow
-    // 3 px below it. All three colours come from the theme (Theme.capBody / capRim /
-    // capShade). The rim is a plain Rectangle under the body, not a border, so the two
-    // curves stay concentric.
+    // The Capsule bar: in cyberpunk mode, a 45° chamfered CyberBox rim with a 50%
+    // transparent interior and an unfilled wireframe shadow underneath so the interior
+    // stays cleanly translucent.
     Item {
         id: capsuleLayer
         anchors.fill: parent
@@ -597,7 +633,59 @@ Item {
             NumberAnimation { duration: 180; easing.type: Easing.OutQuad }
         }
 
+        CyberBox {
+            visible: mt.edgy
+            x: 0
+            y: mt.capShadowDy
+            width: parent.width
+            height: parent.height - mt.capShadowDy
+            cutTR: 12
+            cutBL: 12
+            fillColor: "transparent"
+            borderWidth: 1.2
+            borderColor: Qt.alpha(mt.capShade, 0.65)
+        }
+
+        CyberBox {
+            id: capHudFace
+            visible: mt.edgy
+            x: 0
+            y: 0
+            width: parent.width
+            height: parent.height - mt.capShadowDy
+            cutTR: 12
+            cutBL: 12
+            fillColor: Qt.alpha(mt.hudSurface, 0.50)
+            borderWidth: 2
+            borderColor: mt.hudBorder
+
+            Rectangle {
+                visible: !status_Bar.vertical
+                anchors.top: parent.top
+                anchors.topMargin: 2
+                anchors.left: parent.left
+                anchors.leftMargin: 18
+                width: 48
+                height: 1.5
+                color: mt.accentCyan
+                opacity: 0.72
+            }
+
+            Rectangle {
+                visible: !status_Bar.vertical
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 2
+                anchors.right: parent.right
+                anchors.rightMargin: 18
+                width: 64
+                height: 1.5
+                color: mt.accentCyan
+                opacity: 0.72
+            }
+        }
+
         Rectangle {
+            visible: !mt.edgy
             x: 0
             y: mt.capShadowDy
             width: parent.width
@@ -609,6 +697,7 @@ Item {
 
         Rectangle {
             id: capFace
+            visible: !mt.edgy
             width: parent.width
             height: parent.height - mt.capShadowDy
             radius: Math.min(width, height) / 2
@@ -617,10 +706,11 @@ Item {
         }
 
         Rectangle {
+            visible: !mt.edgy
             anchors.fill: capFace
             anchors.margins: mt.capRimWidth
             radius: Math.min(width, height) / 2
-            color: mt.capBody
+            color: Qt.alpha(mt.capBody, 0.50)
             antialiasing: true
         }
     }
