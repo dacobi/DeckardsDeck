@@ -105,12 +105,38 @@ PanelWindow {
     : win.stripSize) : 0
     // Auto would reserve the whole window: spell out the strip.
     exclusionMode: ExclusionMode.Normal
+    readonly property bool belowShadedEox: EoxService.shown
+        && (EoxService.shadeMode || (EoxService.playlistOpen && EoxService.playlistShadeMode))
+    readonly property int desiredLayer: (win.editing || win.popupOpen || !win.belowShadedEox)
+        ? WlrLayer.Top : WlrLayer.Bottom
+
     // Normally on WlrLayer.Top, but drops to WlrLayer.Bottom whenever shaded EOX is open
     // (and no Bar popup or Edit Desktop is active) so shaded EOX + its docked Playlist
     // always display above the Bar while tiled windows still respect exclusiveZone.
-    WlrLayershell.layer: (win.editing || win.popupOpen
-        || !(EoxService.shown && (EoxService.shadeMode || (EoxService.playlistOpen && EoxService.playlistShadeMode))))
-        ? WlrLayer.Top : WlrLayer.Bottom
+    WlrLayershell.layer: win.desiredLayer
+
+    // Wayland's zwlr_layer_surface_v1.set_layer() is double-buffered and only takes effect
+    // on the next wl_surface.commit(). Nudge a 1px invisible scene-graph item on every
+    // layer transition (plus 120ms later) so Qt always flushes a commit even when idle.
+    property bool _layerCommitFlip: false
+    onDesiredLayerChanged: {
+        win._layerCommitFlip = !win._layerCommitFlip
+        layerCommitTimer.restart()
+    }
+    Timer {
+        id: layerCommitTimer
+        interval: 120
+        repeat: false
+        onTriggered: win._layerCommitFlip = !win._layerCommitFlip
+    }
+    Rectangle {
+        x: 0
+        y: 0
+        width: 1
+        height: 1
+        color: "#01000000"
+        opacity: win._layerCommitFlip ? 0.01 : 0.02
+    }
     // Plugin popups may have text fields. A popup only gets the keyboard through
     // its parent layer surface, which by default takes none: ask for it while
     // a plugin popup is open (and only then).

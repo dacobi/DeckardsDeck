@@ -675,6 +675,10 @@ try {
     const barSrc = read("modules/sekai/bar/Bar.qml");
     ok(barSrc.includes("WlrLayershell.layer:") && barSrc.includes("EoxService.shadeMode") && barSrc.includes("WlrLayer.Bottom"),
         "Bar drops to WlrLayer.Bottom when shaded EOX is active so shaded EOX always displays above Bar");
+    ok(barSrc.includes("layerCommitTimer") && barSrc.includes("_layerCommitFlip"),
+        "Bar forces a Wayland surface commit when WlrLayershell.layer changes while idle");
+    ok(shellSrc.includes("BarPositionService.loaded && GameModeService.loaded && EoxService.loaded"),
+        "shell.qml waits for EoxService.loaded before constructing Bar so shaded EOX starts above Bar on reload");
     ok(barSrc.includes("visualTopBarBottom") && barSrc.includes("BarPositionService.setTopBarBottom"),
         "Bar publishes live top-bar lower edge to BarPositionService");
     const bpsSrc = read("services/BarPositionService.qml");

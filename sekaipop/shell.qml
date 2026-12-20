@@ -608,7 +608,7 @@ ShellRoot {
             // (Settings -> Bar -> Show bar.)
             // (Waits for GameModeService too: a start with Game Mode already on
             // builds the fixed bar straight away, not the full one first.)
-            if (BarPositionService.loaded && GameModeService.loaded && SettingsService.flag("bar.visible")) {
+            if (BarPositionService.loaded && GameModeService.loaded && EoxService.loaded && SettingsService.flag("bar.visible")) {
                 for (const s of Quickshell.screens)
                     list.push({ screen: s, position: BarPositionService.position })
             }
