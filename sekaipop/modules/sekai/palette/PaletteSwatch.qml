@@ -118,7 +118,7 @@ Item {
 
             MaterialIcon {
                 anchors.centerIn: parent
-                name: "colorize"
+                name: "tune"
                 size: 17
                 color: root.ink
             }

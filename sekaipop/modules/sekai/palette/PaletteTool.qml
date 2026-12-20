@@ -174,13 +174,45 @@ Scope {
         return Quickshell.screens[0]
     }
 
+    // Full-screen clean wallpaper eyedropper state
+    property bool wallpaperPickActive: false
+    readonly property string activeWallpaperUrl: {
+        const scrName = root.targetScreen ? root.targetScreen.name : ""
+        const p = (scrName ? WallpaperService.imagePathFor(scrName) : "") || WallpaperService.imagePath
+        return p ? "file://" + encodeURI(p).replace(/#/g, "%23").replace(/\?/g, "%3F") : ""
+    }
+
+    function startWallpaperPick() {
+        if (root.editingIndex < 0 || root.activeWallpaperUrl === "")
+            return
+        root.saveAsOpen = false
+        root.wallpaperPickActive = true
+        overlayRoot.forceActiveFocus()
+    }
+
+    function finishWallpaperPick(hex) {
+        if (root.editingIndex >= 0 && hex) {
+            PaletteService.setColor(root.editingIndex, hex)
+            root.syncPickerFromEditing()
+        }
+        root.wallpaperPickActive = false
+        overlayRoot.forceActiveFocus()
+    }
+
+    function cancelWallpaperPick() {
+        root.wallpaperPickActive = false
+        overlayRoot.forceActiveFocus()
+    }
+
     function openOn(screen) {
         if (screen)
             targetScreen = screen
+        root.wallpaperPickActive = false
         open = true
     }
 
     function close() {
+        root.wallpaperPickActive = false
         open = false
     }
 
@@ -292,17 +324,20 @@ Scope {
                 focus: true
 
                 Keys.onEscapePressed: {
-                    if (root.saveAsOpen)
+                    if (root.wallpaperPickActive)
+                        root.cancelWallpaperPick()
+                    else if (root.saveAsOpen)
                         root.cancelSaveAs()
                     else
                         root.close()
                 }
-                Keys.onSpacePressed: if (root.editorTab && !root.saveAsOpen) PaletteService.shuffle()
+                Keys.onSpacePressed: if (root.editorTab && !root.saveAsOpen && !root.wallpaperPickActive) PaletteService.shuffle()
 
                 // Click outside the card closes it. Bottom of the stack so everything
                 // with its own MouseArea takes the click instead.
                 MouseArea {
                     anchors.fill: parent
+                    enabled: !root.wallpaperPickActive
                     onClicked: root.close()
                 }
 
@@ -316,6 +351,7 @@ Scope {
 
                 Item {
                     id: content
+                    visible: !root.wallpaperPickActive
 
                     readonly property real pad: 24
 
@@ -1031,9 +1067,9 @@ Scope {
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 12
 
-                                // Swatch badge + label
+                                // Swatch badge + hex input + wallpaper pipette trigger
                                 Column {
-                                    width: 96
+                                    width: 112
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 4
 
@@ -1047,8 +1083,8 @@ Scope {
                                     }
 
                                     Rectangle {
-                                        width: 92
-                                        height: 28
+                                        width: 108
+                                        height: 26
                                         radius: Theme.edgy ? 2 : 7
                                         color: Theme.surface
                                         border.width: swatchHexInput.activeFocus ? 2 : 1.5
@@ -1103,6 +1139,54 @@ Scope {
                                             }
                                         }
                                     }
+
+                                    // Wallpaper Pipette button (opens full-screen clean wallpaper sampler)
+                                    CyberBox {
+                                        id: wallPipetteBtn
+                                        width: 108
+                                        height: 24
+                                        cutTR: 6
+                                        cutBL: 5
+                                        opacity: root.activeWallpaperUrl !== "" ? 1.0 : 0.4
+                                        fillColor: wallPipetteMouse.containsMouse && root.activeWallpaperUrl !== ""
+                                            ? Qt.rgba(Theme.accentCyan.r, Theme.accentCyan.g, Theme.accentCyan.b, 0.22)
+                                            : Theme.surface
+                                        borderWidth: 1.4
+                                        borderColor: wallPipetteMouse.containsMouse && root.activeWallpaperUrl !== ""
+                                            ? Theme.accentCyan
+                                            : (Theme.edgy ? Theme.hudBorder : Theme.line)
+
+                                        Row {
+                                            anchors.centerIn: parent
+                                            spacing: 5
+
+                                            MaterialIcon {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                name: "colorize"
+                                                size: 13
+                                                color: Theme.accentCyan
+                                            }
+
+                                            Text {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: "PICK WALL"
+                                                color: wallPipetteMouse.containsMouse ? Theme.accentCyan : Theme.ink
+                                                font.family: Theme.monoFontFamily
+                                                font.pixelSize: 9
+                                                font.weight: Font.Black
+                                                font.letterSpacing: 0.7
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            id: wallPipetteMouse
+                                            anchors.fill: parent
+                                            enabled: root.activeWallpaperUrl !== ""
+                                            hoverEnabled: true
+                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            onClicked: root.startWallpaperPick()
+                                        }
+                                    }
                                 }
 
                                 // 2D Saturation / Value Box
@@ -1121,11 +1205,8 @@ Scope {
                                     Rectangle {
                                         anchors.fill: parent
                                         radius: Theme.edgy ? 2 : 6
-                                        rotation: -90
-                                        width: parent.height
-                                        height: parent.width
-                                        anchors.centerIn: parent
                                         gradient: Gradient {
+                                            orientation: Gradient.Horizontal
                                             GradientStop { position: 0.0; color: "#ffffffff" }
                                             GradientStop { position: 1.0; color: "#00ffffff" }
                                         }
@@ -1494,6 +1575,17 @@ Scope {
                     }
                 }
             }
+        }
+
+        WallpaperColorSampler {
+            z: 100
+            active: root.wallpaperPickActive && win.visible
+            imageUrl: root.activeWallpaperUrl
+            swatchIndex: Math.max(0, root.editingIndex)
+            initialHex: root.editingHex
+            uiScale: ShellScale.forScreen(root.targetScreen)
+            onColorPicked: hex => root.finishWallpaperPick(hex)
+            onCancelled: root.cancelWallpaperPick()
         }
     }
 }
