@@ -100,14 +100,23 @@ eq(reparsed[1].path, "/home/user/Music/Future Club.mp3", "M3U round-trip path");
 
 // ===== 6. State defaults & normalization (default ON) =====
 const def = EM.defaultState();
-eq(def.shown, true, "EOX defaults to shown: true");
+eq(def.shown, false, "EOX defaults to shown: false");
+eq(def.mainX, null, "EOX defaults to null mainX");
+eq(def.mainY, null, "EOX defaults to null mainY");
+eq(def.mainWs, -1, "EOX defaults to mainWs: -1");
 eq(def.playlistOpen, false, "playlist defaults closed");
 eq(def.vizMode, "bars", "default visualizer mode is bars");
 eq(def.volume, 0.85, "default volume is 0.85");
 eq(def.balance, 0.0, "default balance is centered");
 
 const norm = EM.normalizeState({
-    shown: false,
+    shown: true,
+    mainX: 4120.4,
+    mainY: 740.6,
+    mainWs: 21,
+    freePlX: 4600,
+    freePlY: 740,
+    freePlWs: 21,
     playlistOpen: true,
     vizMode: "bogus",
     repeatMode: "bogus",
@@ -116,7 +125,13 @@ const norm = EM.normalizeState({
     currentIndex: 99,
     playlist: ["/a/one.mp3", { path: "/b/two.flac", title: "Two", duration: 120 }, null]
 });
-eq(norm.shown, false, "explicit shown:false honored");
+eq(norm.shown, true, "explicit shown:true honored");
+eq(norm.mainX, 4120, "normalizeState rounds persisted mainX");
+eq(norm.mainY, 741, "normalizeState rounds persisted mainY");
+eq(norm.mainWs, 21, "normalizeState preserves mainWs");
+eq(norm.freePlX, 4600, "normalizeState preserves freePlX");
+eq(norm.freePlY, 740, "normalizeState preserves freePlY");
+eq(norm.freePlWs, 21, "normalizeState preserves freePlWs");
 eq(norm.playlistOpen, true, "playlistOpen honored");
 eq(norm.vizMode, "bars", "invalid vizMode falls back to bars");
 eq(norm.repeatMode, "off", "invalid repeatMode falls back to off");
@@ -125,8 +140,9 @@ eq(norm.balance, -1.0, "balance clamped to -1.0");
 eq(norm.playlist.length, 2, "invalid playlist entries filtered");
 eq(norm.currentIndex, 0, "out-of-range currentIndex normalized to 0");
 
-// Missing `shown` preserves default true
-eq(EM.normalizeState({}).shown, true, "missing shown defaults to true");
+// Missing `shown` preserves default false
+eq(EM.normalizeState({}).shown, false, "missing shown defaults to false");
+eq(EM.normalizeState({ mainX: 100 }).mainX, null, "partial mainX without mainY normalizes to null");
 eq(def.dockSide, "bottom", "default dockSide is bottom");
 eq(EM.normalizeState({ dockSide: "right" }).dockSide, "right", "dockSide right preserved");
 eq(EM.normalizeState({ dockSide: "left" }).dockSide, "left", "dockSide left preserved");
@@ -269,7 +285,9 @@ eq(resolved.matches[0], eoxWinTl, "MediaOwner picks Echoes Of XMMS window");
 // ===== 7. Integration wiring checks across shell, Edit Desktop, presets, Dock/Clip, Hyprland =====
 const svcSrc = read("services/EoxService.qml");
 ok(svcSrc.includes("pragma Singleton"), "EoxService is a Singleton");
-ok(/property\s+bool\s+shown:\s*true/.test(svcSrc), "EoxService.shown defaults to true");
+ok(/property\s+bool\s+shown:\s*false/.test(svcSrc), "EoxService.shown defaults to false");
+ok(svcSrc.includes("_beginMappedRestore") && svcSrc.includes("_recordMainClientPos") && svcSrc.includes("savedMainPos") && svcSrc.includes("revealMainTimer"),
+    "EoxService persists and zero-flash restores Main/Playlist window coordinates across reload & reopen");
 for (const fn of ["setShown", "snapshot", "restore", "persist", "play", "pause", "stop", "seek", "next", "prev", "togglePlaylist", "setPlaylistOpen", "openEqualizer", "raiseWindow", "handleMprisCmd", "notifyWindowActivity"])
     ok(new RegExp("function\\s+" + fn + "\\s*\\(").test(svcSrc), "EoxService defines " + fn + "()");
 ok(svcSrc.includes("EqualizerService.openRequested()"), "EoxService opens Settings -> Equalizer");

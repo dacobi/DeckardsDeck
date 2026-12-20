@@ -27,7 +27,7 @@ Singleton {
     readonly property int snapAlignment: Math.round(EM.clamp(Number(SettingsService.get("eox.snapAlignment")) || 50, 10, 90))
 
     property bool loaded: false
-    property bool shown: true
+    property bool shown: false
     property bool playlistOpen: false
     property string dockSide: "bottom"       // "bottom" | "right" | "left" | "free"
     property int playlistW: 460
@@ -1212,7 +1212,10 @@ Singleton {
     property double _suppressSnapUntil: 0
     property double _fastPollUntil: 0
     property var _pendingFreePos: null
+    property var _pendingMainPos: null
     property var _pendingDetachMain: null
+    property var savedMainPos: null          // { x, y, ws } visual top-left anchor of Main
+    property var savedFreePlPos: null        // { x, y, ws } top-left of detached free Playlist
     property bool freePlaylistMapped: false
     property bool freePlaylistReady: true
     property var _pinMainJob: null
@@ -1307,6 +1310,13 @@ Singleton {
                 root.livePlClient = foundPl
                 root.liveClientsSynced = true
 
+                if (root.loaded && root.shown) {
+                    if (foundMain && !root.swappingWindow && !root._pendingMainPos)
+                        root._recordMainClientPos(foundMain)
+                    if (foundPl && root.dockSide === "free" && root.freePlaylistReady && !root._pendingFreePos)
+                        root._recordFreePlClientPos(foundPl)
+                }
+
                 if (root.loaded && root.shown && root.playlistOpen && root.dockSide === "free")
                     root._checkFreeWindowSnap()
             }
@@ -1337,8 +1347,8 @@ Singleton {
     property var _cleanupJob: null
     property int tearGhostSlot: -1
     property var slot0: ({
-        mapped: true,
-        ready: true,
+        mapped: false,
+        ready: false,
         dockSide: "bottom",
         playlistOpen: false,
         playlistW: 460,
@@ -1389,11 +1399,143 @@ Singleton {
             root.slot1 = cfg
     }
 
-    function _syncActiveSlotDirect() {
+    function _syncActiveSlotDirect(readyOverride) {
         const cur = root.activeWindowSlot
         const other = 1 - cur
-        root._setSlot(cur, root._makeSlotCfg(root.shown, true))
+        const isReady = readyOverride !== undefined ? (readyOverride === true) : true
+        root._setSlot(cur, root._makeSlotCfg(root.shown, root.shown ? isReady : false))
         root._setSlot(other, root._makeSlotCfg(false, false))
+    }
+
+    function _isPosOnAnyMonitor(x, y) {
+        const mons = Hyprland.monitors?.values ?? []
+        if (mons.length === 0)
+            return true
+        const px = Number(x) + 40
+        const py = Number(y) + 40
+        for (let i = 0; i < mons.length; i++) {
+            const m = mons[i]
+            if (!m)
+                continue
+            const sc = Math.max(0.25, Number(m.scale || 1))
+            const mx = Number(m.x || 0)
+            const my = Number(m.y || 0)
+            const mw = Math.round(Number(m.width || 0) / sc)
+            const mh = Math.round(Number(m.height || 0) / sc)
+            if (px >= mx && px < mx + mw && py >= my && py < my + mh)
+                return true
+        }
+        return false
+    }
+
+    function _recordMainClientPos(mainWin) {
+        if (!mainWin)
+            return
+        const f = Math.max(0.25, root.lastUiFactor || 1.0)
+        const lay = root._currentLayout()
+        const ax = Math.round(mainWin.x + lay.mainX * f)
+        const ay = Math.round(mainWin.y + lay.mainY * f)
+        const ws = Number(mainWin.ws || -1)
+        const prev = root.savedMainPos
+        if (prev && Math.abs(prev.x - ax) <= 1 && Math.abs(prev.y - ay) <= 1 && prev.ws === ws)
+            return
+        root.savedMainPos = { x: ax, y: ay, ws: ws }
+        root.persist()
+    }
+
+    function _recordFreePlClientPos(plWin) {
+        if (!plWin)
+            return
+        const px = Math.round(plWin.x)
+        const py = Math.round(plWin.y)
+        const ws = Number(plWin.ws || -1)
+        const prev = root.savedFreePlPos
+        if (prev && Math.abs(prev.x - px) <= 1 && Math.abs(prev.y - py) <= 1 && prev.ws === ws)
+            return
+        root.savedFreePlPos = { x: px, y: py, ws: ws }
+        root.persist()
+    }
+
+    function _revealRestoredMain() {
+        revealMainTimer.stop()
+        revealMainFallback.stop()
+        if (root._pendingMainPos && root.liveMainClient && root.liveMainClient.addr) {
+            const p = root._pendingMainPos
+            root._pendingMainPos = null
+            root._moveWinExact({ addr: root.liveMainClient.addr, ws: -1 }, p.x, p.y, p.ws)
+            root._pinMainAt(root.liveMainClient.addr, p.x, p.y)
+        } else {
+            root._pendingMainPos = null
+        }
+        if (root.shown && !root.swappingWindow)
+            root._syncActiveSlotDirect(true)
+    }
+
+    Timer {
+        id: revealMainTimer
+        interval: 16
+        repeat: false
+        onTriggered: root._revealRestoredMain()
+    }
+
+    Timer {
+        id: revealMainFallback
+        interval: 220
+        repeat: false
+        onTriggered: root._revealRestoredMain()
+    }
+
+    function _beginMappedRestore(restoreWorkspace) {
+        revealMainTimer.stop()
+        revealMainFallback.stop()
+        revealFreePlTimer.stop()
+        revealFreePlFallback.stop()
+
+        let wantMainPos = null
+        if (root.savedMainPos && root._isPosOnAnyMonitor(root.savedMainPos.x, root.savedMainPos.y)) {
+            const f = Math.max(0.25, root.lastUiFactor || 1.0)
+            const lay = root._currentLayout()
+            wantMainPos = {
+                x: Math.round(root.savedMainPos.x - lay.mainX * f),
+                y: Math.round(root.savedMainPos.y - lay.mainY * f),
+                ws: restoreWorkspace === true ? Number(root.savedMainPos.ws || -1) : -1
+            }
+        }
+
+        if (wantMainPos) {
+            root._pendingMainPos = wantMainPos
+            root._syncActiveSlotDirect(false)
+            revealMainFallback.restart()
+        } else {
+            root._pendingMainPos = null
+            root._syncActiveSlotDirect(true)
+        }
+
+        if (root.playlistOpen && root.dockSide === "free") {
+            let wantPlPos = null
+            if (root.savedFreePlPos && root._isPosOnAnyMonitor(root.savedFreePlPos.x, root.savedFreePlPos.y)) {
+                wantPlPos = {
+                    x: Math.round(root.savedFreePlPos.x),
+                    y: Math.round(root.savedFreePlPos.y),
+                    ws: restoreWorkspace === true ? Number(root.savedFreePlPos.ws || -1) : -1
+                }
+            }
+            if (wantPlPos) {
+                root._pendingFreePos = wantPlPos
+                root.freePlaylistReady = false
+                root.freePlaylistMapped = true
+                revealFreePlFallback.restart()
+            } else {
+                root._pendingFreePos = null
+                root.freePlaylistReady = true
+                root.freePlaylistMapped = true
+            }
+            root.notifyWindowActivity()
+        } else {
+            root._pendingFreePos = null
+            root.freePlaylistReady = true
+            root.freePlaylistMapped = false
+        }
     }
 
     function _finishSwapCleanup() {
@@ -1931,6 +2073,15 @@ Singleton {
                 return
             }
 
+            if (title === "Echoes Of XMMS" && root._pendingMainPos) {
+                const mp = root._pendingMainPos
+                root._pendingMainPos = null
+                root._moveWinExact({ addr: addr, ws: -1 }, mp.x, mp.y, mp.ws)
+                root._pinMainAt(addr, mp.x, mp.y)
+                revealMainTimer.restart()
+                return
+            }
+
             if (title === "EOX Playlist" && root._pendingFreePos) {
                 const p = root._pendingFreePos
                 root._pendingFreePos = null
@@ -1968,6 +2119,16 @@ Singleton {
         id: postDragRefreshTimer
         interval: 350
         repeat: false
+        onTriggered: root.refreshLiveClients()
+    }
+
+    // Periodically snapshots Main's live position while open so long drags or
+    // Super+Drag moves are persisted to eox.json before any shell reload.
+    Timer {
+        id: positionSyncTimer
+        interval: 2500
+        repeat: true
+        running: root.loaded && root.shown && !root.swappingWindow && !(root.playlistOpen && root.dockSide === "free")
         onTriggered: root.refreshLiveClients()
     }
 
@@ -2009,7 +2170,7 @@ Singleton {
             return
         const rx = Math.round(x)
         const ry = Math.round(y)
-        if (targetWs > 0 && win.ws > 0 && win.ws !== targetWs) {
+        if (targetWs > 0 && (win.ws <= 0 || win.ws !== targetWs)) {
             Hyprland.dispatch(root.usingLua
                 ? "hl.dsp.window.move({ workspace = " + targetWs + ", follow = false, window = \"address:" + win.addr + "\" })"
                 : "movetoworkspacesilent " + targetWs + ",address:" + win.addr)
@@ -2510,6 +2671,12 @@ Singleton {
         const next = value === true && (!SettingsService.loaded || root.enabled)
         if (root.shown === next)
             return
+        if (!next) {
+            if (root.liveMainClient)
+                root._recordMainClientPos(root.liveMainClient)
+            if (root.livePlClient && root.dockSide === "free")
+                root._recordFreePlClientPos(root.livePlClient)
+        }
         root.shown = next
         if (next) {
             root.ensureEngine()
@@ -2519,18 +2686,15 @@ Singleton {
             root._swapJob = null
             root.tearGhostActive = false
             root.tearGhostSlot = -1
-            root._syncActiveSlotDirect()
+            root._beginMappedRestore(false)
             refreshToplevelsTimer.restart()
-            if (root.playlistOpen && root.dockSide === "free") {
-                root.freePlaylistReady = true
-                root.freePlaylistMapped = true
-                root.notifyWindowActivity()
-            }
         } else {
             streamRetryTimer.stop()
             root._stopPrefetch()
             root._activeStreamLoad = null
             hideFreePlTimer.stop()
+            revealMainTimer.stop()
+            revealMainFallback.stop()
             revealFreePlTimer.stop()
             revealFreePlFallback.stop()
             swapCommitTimer.stop()
@@ -2538,6 +2702,7 @@ Singleton {
             swapFallbackTimer.stop()
             pointerResyncTimer.stop()
             root._pendingDetachMain = null
+            root._pendingMainPos = null
             root._pendingFreePos = null
             root._swapJob = null
             root._cleanupJob = null
@@ -2583,6 +2748,12 @@ Singleton {
             dockSide: root.dockSide,
             playlistW: root.playlistW,
             playlistH: root.playlistH,
+            mainX: root.savedMainPos ? root.savedMainPos.x : null,
+            mainY: root.savedMainPos ? root.savedMainPos.y : null,
+            mainWs: root.savedMainPos ? root.savedMainPos.ws : -1,
+            freePlX: root.savedFreePlPos ? root.savedFreePlPos.x : null,
+            freePlY: root.savedFreePlPos ? root.savedFreePlPos.y : null,
+            freePlWs: root.savedFreePlPos ? root.savedFreePlPos.ws : -1,
             shadeMode: root.shadeMode,
             playlistShadeMode: root.playlistShadeMode,
             doubleSize: root.doubleSize,
@@ -2605,13 +2776,17 @@ Singleton {
             try { parsed = JSON.parse(s) } catch (e) {}
         }
         const st = EM.normalizeState(parsed)
-        root.shown = st.shown
+        root.shown = st.shown && (!SettingsService.loaded || root.enabled)
         root.playlistOpen = st.playlistOpen
         root.dockSide = st.dockSide
         root.playlistW = st.playlistW
         root.playlistH = st.playlistH
-        root.freePlaylistReady = true
-        root.freePlaylistMapped = st.shown && st.playlistOpen && st.dockSide === "free"
+        root.savedMainPos = (st.mainX !== null && st.mainY !== null)
+            ? { x: st.mainX, y: st.mainY, ws: st.mainWs }
+            : null
+        root.savedFreePlPos = (st.freePlX !== null && st.freePlY !== null)
+            ? { x: st.freePlX, y: st.freePlY, ws: st.freePlWs }
+            : null
         root.shadeMode = st.shadeMode
         root.playlistShadeMode = st.playlistShadeMode
         root.doubleSize = st.doubleSize
@@ -2636,12 +2811,15 @@ Singleton {
         root._swapJob = null
         root.tearGhostActive = false
         root.tearGhostSlot = -1
-        root._syncActiveSlotDirect()
         root.loaded = true
         if (root.shown) {
+            root._beginMappedRestore(true)
             root.ensureEngine()
             refreshToplevelsTimer.restart()
         } else {
+            root.freePlaylistReady = true
+            root.freePlaylistMapped = false
+            root._syncActiveSlotDirect()
             root.liveMainClient = null
             root.livePlClient = null
             root.liveClientAddrs = ({})

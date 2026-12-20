@@ -250,11 +250,17 @@ function serializeM3u(tracks) {
 function defaultState() {
     return {
         version: 1,
-        shown: true,
+        shown: false,
         playlistOpen: false,
         dockSide: "bottom",
         playlistW: 460,
         playlistH: 300,
+        mainX: null,
+        mainY: null,
+        mainWs: -1,
+        freePlX: null,
+        freePlY: null,
+        freePlWs: -1,
         shadeMode: false,
         playlistShadeMode: false,
         doubleSize: false,
@@ -268,6 +274,13 @@ function defaultState() {
         currentIndex: -1,
         playlist: []
     }
+}
+
+function optCoord(v) {
+    if (v === null || v === undefined || v === "")
+        return null
+    var n = Number(v)
+    return isFinite(n) ? Math.round(n) : null
 }
 
 function normalizeState(raw) {
@@ -287,6 +300,10 @@ function normalizeState(raw) {
         cur = -1
     else if (cur < -1 || cur >= list.length)
         cur = 0
+    var mx = optCoord(raw.mainX)
+    var my = optCoord(raw.mainY)
+    var fx = optCoord(raw.freePlX)
+    var fy = optCoord(raw.freePlY)
     return {
         version: 1,
         shown: raw.shown !== undefined ? raw.shown === true : d.shown,
@@ -294,6 +311,12 @@ function normalizeState(raw) {
         dockSide: pick(DOCK_SIDES, raw.dockSide, d.dockSide),
         playlistW: Math.round(clamp(num(raw.playlistW, d.playlistW), 380, 1400)),
         playlistH: Math.round(clamp(num(raw.playlistH, d.playlistH), 210, 1200)),
+        mainX: (mx !== null && my !== null) ? mx : null,
+        mainY: (mx !== null && my !== null) ? my : null,
+        mainWs: Math.round(num(raw.mainWs, -1)),
+        freePlX: (fx !== null && fy !== null) ? fx : null,
+        freePlY: (fx !== null && fy !== null) ? fy : null,
+        freePlWs: Math.round(num(raw.freePlWs, -1)),
         shadeMode: raw.shadeMode === true,
         playlistShadeMode: raw.playlistShadeMode === true,
         doubleSize: raw.doubleSize === true,
