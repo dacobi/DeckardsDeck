@@ -83,7 +83,7 @@ Pill {
 
     // outline + the wide pale ring; the plate sits `pad` inside it. The room
     // inside the ring is the plate, its hard shadow, and `pad` all round.
-    cornerRadius: 28
+    cornerRadius: mt.edgy ? mt.radiusOuter : 28
     ringWidth: mt.borderWidth + mt.outerRingWidth
     ringColorTop: mt.surfaceRing
     ringColorBottom: mt.surfaceRing
@@ -165,7 +165,7 @@ Pill {
             y: 10
             width: 40
             height: 40 + shadowDy
-            cornerRadius: 14
+            cornerRadius: mt.edgy ? mt.radiusInner : 14
             ringWidth: 3
             shadowDx: 0
             shadowDy: 3
@@ -186,7 +186,7 @@ Pill {
             x: 62
             y: badge.y + 20 - implicitHeight / 2
             text: root.labelText.toUpperCase()
-            color: root.plateInk
+            color: mt.edgy ? mt.accentCyan : root.plateInk
             font.family: mt.fontFamily
             font.pixelSize: 12
             font.weight: Font.ExtraBold
@@ -198,13 +198,41 @@ Pill {
         Item {
             id: readout
             visible: !root.showsMuted
-            width: num.width + unit.width - 6
-            height: num.height
-            x: plate.width - 10 - readout.width
+            width: mt.edgy ? edgyReadoutRow.implicitWidth : (num.width + unit.width - 6)
+            height: mt.edgy ? edgyReadoutRow.implicitHeight : num.height
+            x: plate.width - (mt.edgy ? 14 : 10) - readout.width
             y: badge.y + 20 - readout.height / 2
+
+            Row {
+                id: edgyReadoutRow
+                visible: mt.edgy
+                spacing: 2
+
+                Text {
+                    id: edgyNum
+                    text: String(Math.round(root.value))
+                    color: root.over ? root.overColor : mt.accentCyan
+                    font.family: mt.monoFontFamily
+                    font.pixelSize: 26
+                    font.weight: Font.Bold
+                    font.italic: true
+                    font.letterSpacing: 0.5
+                }
+
+                Text {
+                    anchors.baseline: edgyNum.baseline
+                    text: "%"
+                    color: root.over ? root.overColor : mt.accentCyan
+                    font.family: mt.monoFontFamily
+                    font.pixelSize: 14
+                    font.weight: Font.Bold
+                    font.italic: true
+                }
+            }
 
             StickerText {
                 id: num
+                visible: !mt.edgy
                 text: String(Math.round(root.value))
                 pixelSize: 36
                 popOnChange: false
@@ -215,6 +243,7 @@ Pill {
             // Tucked against the numerals and sat on their baseline.
             StickerText {
                 id: unit
+                visible: !mt.edgy
                 x: num.width - 6
                 y: 15
                 text: "%"
@@ -241,24 +270,25 @@ Pill {
             id: stamp
             visible: root.showsMuted
             width: stampProbe.implicitWidth + 34
-            height: 38
+            height: 36
             x: plate.width - 12 - stamp.width
             y: badge.y + 20 - (stamp.height - shadowDy) / 2
-            shadowDx: 3
-            shadowDy: 4
-            cornerRadius: 12
-            ringWidth: 4
-            rotation: 6
+            shadowDx: mt.edgy ? 0 : 3
+            shadowDy: mt.edgy ? mt.shadowOffset : 4
+            cornerRadius: mt.edgy ? mt.radiusInner : 12
+            ringWidth: mt.edgy ? 3 : 4
+            borderColor: mt.edgy ? "#ff5c7a" : "transparent"
+            rotation: mt.edgy ? 0 : 6
             transformOrigin: Item.Center
             scale: stamp.popValue
-            fillColor: mt.chipFill
+            fillColor: mt.edgy ? mt.hudSurface : mt.chipFill
 
             property real popValue: 1
 
             Text {
                 anchors.centerIn: parent
                 text: "MUTE"
-                color: mt.dark ? "#ff8a92" : "#c93a40"
+                color: mt.edgy ? "#ff6b81" : (mt.dark ? "#ff8a92" : "#c93a40")
                 font.family: mt.fontFamily
                 font.pixelSize: 15
                 font.weight: Font.ExtraBold
@@ -322,10 +352,12 @@ Pill {
                     Slant {
                         anchors.fill: parent
                         skew: gauge.skew
-                        radius: 7
-                        color: Qt.rgba(mt.colBorder.r, mt.colBorder.g, mt.colBorder.b, 0.28)
-                        borderColor: mt.line
-                        borderWidth: 2
+                        radius: mt.edgy ? 0 : 7
+                        color: mt.edgy
+                            ? Qt.rgba(0.03, 0.05, 0.09, 0.72)
+                            : Qt.rgba(mt.colBorder.r, mt.colBorder.g, mt.colBorder.b, 0.28)
+                        borderColor: mt.edgy ? mt.hudBorder : mt.line
+                        borderWidth: mt.edgy ? 1.5 : 2
                     }
 
                     // The level in this segment. A part-full one is a narrower
@@ -335,10 +367,12 @@ Pill {
                         width: seg.f >= 1 ? parent.width
                             : gauge.lean + Math.max(8, (parent.width - gauge.lean) * seg.f)
                         skew: gauge.skew
-                        radius: 7
-                        color: mt.textWhite
-                        borderColor: mt.line
-                        borderWidth: 2
+                        radius: mt.edgy ? 0 : 7
+                        color: mt.edgy
+                            ? (root.showsMuted ? root.mutedColor : (root.over ? root.overColor : mt.accentCyan))
+                            : mt.textWhite
+                        borderColor: mt.edgy ? mt.hudBorder : mt.line
+                        borderWidth: mt.edgy ? 1.5 : 2
                         opacity: seg.f > 0 ? (root.showsMuted ? 0.5 : 1) : 0
                         Behavior on opacity {
                             enabled: !root.smooth
