@@ -665,8 +665,16 @@ try {
     ok(wbSrc.includes("CyberBox") && wbSrc.includes("dot.isActive ? mt.accentCyan : mt.hudSurface"),
         "WorkspaceBadges capsule mode uses cyberpunk CyberBox with only selected pill accent-colored");
     const sbSrc = read("modules/sekai/bar/Status_Bar.qml");
-    ok(sbSrc.includes("bgHudFace") && sbSrc.includes("capHudFace") && sbSrc.includes("Qt.alpha(mt.hudSurface, 0.50)"),
-        "Status_Bar uses CyberBox in Float/Capsule modes and 50% inner transparency on non-transparent styles");
+    ok(sbSrc.includes("bgHudFace") && sbSrc.includes("capHudFace") && sbSrc.includes("bgHudInner") && sbSrc.includes("capHudInner") && sbSrc.includes("Qt.alpha(mt.hudSurface, 0.50)"),
+        "Status_Bar uses CyberBox outer + inner chamfered HUD outlines in Float/Capsule modes and 50% inner transparency on non-transparent styles");
+    const pillSrc = read("modules/common/widgets/Pill.qml");
+    ok(pillSrc.includes("hudInnerOutline") && pillSrc.includes("capHudChip"),
+        "Pill renders cyberpunk chamfered corners and inner outlines for both Standard and Capsule bar pills");
+    const ukSrc = read("modules/sekai/bar/UtilKey.qml");
+    const btSrc = read("modules/sekai/bar/BarTip.qml");
+    const shSrc = read("modules/sekai/bar/ScrollHint.qml");
+    ok(ukSrc.includes("CyberBox") && btSrc.includes("CyberBox") && shSrc.includes("CyberBox"),
+        "UtilKey, BarTip, and ScrollHint use cyberpunk CyberBox cut corners");
     const tsSrc = read("modules/common/ThemeSet.qml");
     ok(tsSrc.includes("capPadX: edgy ? 14 : 7") && tsSrc.includes("capVPadY: edgy ? 14 : 8"),
         "ThemeSet moves Capsule outer pill margins inward for cyberpunk corner cuts");

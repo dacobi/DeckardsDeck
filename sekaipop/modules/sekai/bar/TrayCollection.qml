@@ -328,8 +328,28 @@ Pill {
                     // icon's corner, so a message waiting is seen from across
                     // the room.
                     readonly property bool attention: tile.modelData?.status === Status.NeedsAttention
+                    CyberBox {
+                        visible: tile.attention && mt.edgy
+                        width: 9
+                        height: 9
+                        x: parent.width - 6
+                        y: -3
+                        cutTR: 3
+                        cutBL: 2
+                        fillColor: "#ff5c7a"
+                        borderWidth: 1.4
+                        borderColor: mt.chipFill
+
+                        SequentialAnimation on scale {
+                            running: tile.attention && mt.edgy
+                            loops: Animation.Infinite
+                            NumberAnimation { to: 1.35; duration: 600; easing.type: Easing.InOutSine }
+                            NumberAnimation { to: 1.0; duration: 600; easing.type: Easing.InOutSine }
+                        }
+                    }
+
                     Rectangle {
-                        visible: tile.attention
+                        visible: tile.attention && !mt.edgy
                         width: 9
                         height: 9
                         radius: 4.5
@@ -341,7 +361,7 @@ Pill {
                         antialiasing: true
 
                         SequentialAnimation on scale {
-                            running: tile.attention
+                            running: tile.attention && !mt.edgy
                             loops: Animation.Infinite
                             NumberAnimation { to: 1.35; duration: 600; easing.type: Easing.InOutSine }
                             NumberAnimation { to: 1.0; duration: 600; easing.type: Easing.InOutSine }
@@ -421,8 +441,28 @@ Pill {
             }
 
             // Something in the dropdown wants attention: a coral dot.
+            CyberBox {
+                visible: root.toggleAttention && mt.edgy
+                width: 9
+                height: 9
+                x: parent.width - 6
+                y: -3
+                cutTR: 3
+                cutBL: 2
+                fillColor: "#ff5c7a"
+                borderWidth: 1.4
+                borderColor: mt.chipFill
+
+                SequentialAnimation on scale {
+                    running: root.toggleAttention && mt.edgy
+                    loops: Animation.Infinite
+                    NumberAnimation { to: 1.35; duration: 600; easing.type: Easing.InOutSine }
+                    NumberAnimation { to: 1.0; duration: 600; easing.type: Easing.InOutSine }
+                }
+            }
+
             Rectangle {
-                visible: root.toggleAttention
+                visible: root.toggleAttention && !mt.edgy
                 width: 9
                 height: 9
                 radius: 4.5
@@ -434,7 +474,7 @@ Pill {
                 antialiasing: true
 
                 SequentialAnimation on scale {
-                    running: root.toggleAttention
+                    running: root.toggleAttention && !mt.edgy
                     loops: Animation.Infinite
                     NumberAnimation { to: 1.35; duration: 600; easing.type: Easing.InOutSine }
                     NumberAnimation { to: 1.0; duration: 600; easing.type: Easing.InOutSine }

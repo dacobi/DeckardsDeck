@@ -127,10 +127,30 @@ Item {
         }
     }
 
-    // Something in the dropdown wants attention: a coral dot on the corner
+    // Something in the dropdown wants attention: a coral indicator on the corner
     // (a sibling of the Pill so it does not sink with the cap).
+    CyberBox {
+        visible: root.attention && root.present && mt.edgy
+        width: 11
+        height: 11
+        x: root.width - 9
+        y: -2
+        cutTR: 3.5
+        cutBL: 2.5
+        fillColor: "#ff5c7a"
+        borderWidth: 1.5
+        borderColor: mt.hudBorder
+
+        SequentialAnimation on scale {
+            running: root.attention && mt.edgy
+            loops: Animation.Infinite
+            NumberAnimation { to: 1.35; duration: 600; easing.type: Easing.InOutSine }
+            NumberAnimation { to: 1.0; duration: 600; easing.type: Easing.InOutSine }
+        }
+    }
+
     Rectangle {
-        visible: root.attention && root.present
+        visible: root.attention && root.present && !mt.edgy
         width: 11
         height: 11
         radius: 5.5
@@ -142,7 +162,7 @@ Item {
         antialiasing: true
 
         SequentialAnimation on scale {
-            running: root.attention
+            running: root.attention && !mt.edgy
             loops: Animation.Infinite
             NumberAnimation { to: 1.35; duration: 600; easing.type: Easing.InOutSine }
             NumberAnimation { to: 1.0; duration: 600; easing.type: Easing.InOutSine }

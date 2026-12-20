@@ -215,21 +215,36 @@ Item {
             factor: root.uiScale
             opacity: root.fade
 
-            Rectangle {
+            Item {
                 // Pushed away from the pill by the gap (top bar: down; bottom bar: stays
                 // at the top of the window; left bar: right; right bar: stays left).
                 x: root.barPosition === "left" ? root.gap : 0
                 y: root.barPosition === "top" ? root.gap : 0
                 width: label.implicitWidth + 16
                 height: label.implicitHeight + 10
-                radius: 8
-                color: mt.colBorder
+
+                CyberBox {
+                    visible: mt.edgy
+                    anchors.fill: parent
+                    cutTR: 6
+                    cutBL: 5
+                    fillColor: Qt.alpha(mt.hudSurface, 0.94)
+                    borderWidth: 1.4
+                    borderColor: mt.hudBorder
+                }
+
+                Rectangle {
+                    visible: !mt.edgy
+                    anchors.fill: parent
+                    radius: 8
+                    color: mt.colBorder
+                }
 
                 Text {
                     id: label
                     anchors.centerIn: parent
                     text: root.text
-                    color: mt.textWhite
+                    color: mt.edgy ? mt.ink : mt.textWhite
                     font.family: mt.fontFamily
                     font.pixelSize: 11
                     font.weight: Font.DemiBold

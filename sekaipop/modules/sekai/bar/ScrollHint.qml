@@ -47,26 +47,41 @@ Item {
         onTriggered: root.shown = true
     }
 
-    Rectangle {
+    Item {
         id: dot
         anchors.fill: parent
-        radius: width / 2
-        color: mt.colBorder
-        border.width: 2
-        border.color: mt.ringWhite
-        antialiasing: true
         opacity: root.shown && root.wanted ? 1 : 0
         scale: root.shown && root.wanted ? 1 : 0.5
 
         Behavior on opacity { NumberAnimation { duration: 140 } }
         Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 2 } }
 
+        CyberBox {
+            visible: mt.edgy
+            anchors.fill: parent
+            cutTR: 4
+            cutBL: 3
+            fillColor: mt.hudSurface
+            borderWidth: 1.3
+            borderColor: mt.accentCyan
+        }
+
+        Rectangle {
+            visible: !mt.edgy
+            anchors.fill: parent
+            radius: width / 2
+            color: mt.colBorder
+            border.width: 2
+            border.color: mt.ringWhite
+            antialiasing: true
+        }
+
         MaterialIcon {
             anchors.centerIn: parent
             name: root.glyph
             size: 11
             fill: 1
-            color: mt.textWhite
+            color: mt.edgy ? mt.accentCyan : mt.textWhite
         }
     }
 }

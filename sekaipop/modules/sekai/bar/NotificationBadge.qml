@@ -79,7 +79,7 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 name: root.doNotDisturb ? "notifications_off" : "notifications_active"
                 size: 18
-                color: pill.capsule ? mt.capInk : (root.hasNotifications ? root.activeInk : mt.chipInk)
+                color: root.hasNotifications ? root.activeInk : (pill.capsule ? mt.capInk : mt.chipInk)
                 opacity: root.doNotDisturb ? 0.55 : 1.0
             }
 
@@ -87,7 +87,7 @@ Item {
                 visible: root.hasNotifications
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.countText
-                color: pill.capsule ? mt.capInk : root.activeInk
+                color: root.activeInk
                 font.family: mt.fontFamily
                 font.pixelSize: mt.fontSizeInfo
                 font.weight: Font.ExtraBold
@@ -106,7 +106,7 @@ Item {
                 Layout.alignment: Qt.AlignVCenter
                 name: root.doNotDisturb ? "notifications_off" : "notifications_active"
                 size: 18
-                color: pill.capsule ? mt.capInk : (root.hasNotifications ? root.activeInk : mt.chipInk)
+                color: root.hasNotifications ? root.activeInk : (pill.capsule ? mt.capInk : mt.chipInk)
                 opacity: root.doNotDisturb ? 0.55 : 1.0
             }
 
@@ -114,7 +114,7 @@ Item {
                 visible: root.hasNotifications
                 Layout.alignment: Qt.AlignVCenter
                 text: root.countText
-                color: pill.capsule ? mt.capInk : root.activeInk
+                color: root.activeInk
                 font.family: mt.fontFamily
                 font.pixelSize: mt.fontSizeInfo
                 font.weight: Font.ExtraBold

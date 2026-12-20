@@ -557,6 +557,18 @@ Item {
             borderWidth: 1.5
             borderColor: mt.hudBorder
 
+            // Chamfered inner HUD hairline outline (keeps 50% inner transparency untouched)
+            CyberBox {
+                id: bgHudInner
+                anchors.fill: parent
+                anchors.margins: 3
+                cutTR: Math.max(0, bgLayer.floatCut - 2)
+                cutBL: Math.max(0, bgLayer.floatCut - 2)
+                fillColor: "transparent"
+                borderWidth: 1
+                borderColor: Qt.alpha(mt.accentCyan, 0.18)
+            }
+
             // Cyberpunk top HUD trace + bottom callout strip (inset clear of chamfers)
             Rectangle {
                 visible: !status_Bar.vertical
@@ -658,6 +670,18 @@ Item {
             fillColor: Qt.alpha(mt.hudSurface, 0.50)
             borderWidth: 2
             borderColor: mt.hudBorder
+
+            // Chamfered inner HUD hairline outline (keeps 50% inner transparency untouched)
+            CyberBox {
+                id: capHudInner
+                anchors.fill: parent
+                anchors.margins: 3
+                cutTR: 10
+                cutBL: 10
+                fillColor: "transparent"
+                borderWidth: 1
+                borderColor: Qt.alpha(mt.accentCyan, 0.18)
+            }
 
             Rectangle {
                 visible: !status_Bar.vertical

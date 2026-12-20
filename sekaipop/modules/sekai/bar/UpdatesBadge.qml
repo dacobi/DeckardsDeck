@@ -103,7 +103,7 @@ Item {
                 id: glyphV
                 anchors.horizontalCenter: parent.horizontalCenter
                 size: 18
-                color: pill.capsule ? mt.capInk : (root.hasUpdates ? root.activeInk : mt.chipInk)
+                color: root.hasUpdates ? root.activeInk : (pill.capsule ? mt.capInk : mt.chipInk)
                 name: root.busy ? "sync" : "system_update_alt"
                 transformOrigin: Item.Center
 
@@ -121,7 +121,7 @@ Item {
                 visible: root.hasUpdates
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.countText
-                color: pill.capsule ? mt.capInk : root.activeInk
+                color: root.activeInk
                 font.family: mt.fontFamily
                 font.pixelSize: mt.fontSizeInfo
                 font.weight: Font.ExtraBold
@@ -140,7 +140,7 @@ Item {
                 id: glyph
                 Layout.alignment: Qt.AlignVCenter
                 size: 18
-                color: pill.capsule ? mt.capInk : (root.hasUpdates ? root.activeInk : mt.chipInk)
+                color: root.hasUpdates ? root.activeInk : (pill.capsule ? mt.capInk : mt.chipInk)
                 name: root.busy ? "sync" : "system_update_alt"
                 transformOrigin: Item.Center
 
@@ -158,7 +158,7 @@ Item {
                 visible: root.hasUpdates
                 Layout.alignment: Qt.AlignVCenter
                 text: root.countText
-                color: pill.capsule ? mt.capInk : root.activeInk
+                color: root.activeInk
                 font.family: mt.fontFamily
                 font.pixelSize: mt.fontSizeInfo
                 font.weight: Font.ExtraBold

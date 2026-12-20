@@ -116,8 +116,8 @@ Item {
         ? (root.height >= 160 && root.width >= 54)
         : (root.width >= 160 && root.height >= 54)
     readonly property bool isHudKey: !root.isHudCard && (root.width >= 44 || root.height >= 26)
-    readonly property real cutTR: root.isHudCard ? 14 : (root.isHudKey ? 6 : 3.5)
-    readonly property real cutBL: root.isHudCard ? 12 : (root.isHudKey ? 5 : 3)
+    readonly property real cutTR: root.isHudCard ? 14 : (root.isHudKey ? 7 : 3.5)
+    readonly property real cutBL: root.isHudCard ? 12 : (root.isHudKey ? 6 : 3)
     readonly property real effCutTR: Math.max(0, Math.min(root.cutTR, root.capWidth * 0.45, root.capHeight * 0.45))
     readonly property real effCutBL: Math.max(0, Math.min(root.cutBL, root.capWidth * 0.45, root.capHeight * 0.45))
     readonly property real notchW: root.isHudCard
@@ -403,12 +403,49 @@ Item {
             }
         }
 
+        // Subtle chamfered inner HUD outline on standard cyberpunk bar pills/keys
+        CyberBox {
+            id: hudInnerOutline
+            visible: root.edgy && !root.capsule && !root.bare && !root.isHudCard && surface.width > 12 && surface.height > 12
+            anchors.fill: parent
+            anchors.margins: 2.5
+            cutTR: Math.max(0, root.effCutTR - 2)
+            cutBL: Math.max(0, root.effCutBL - 2)
+            fillColor: "transparent"
+            borderWidth: 0.9
+            borderColor: Qt.alpha(mt.accentCyan, 0.18)
+        }
+
+        // Cyberpunk Capsule-mode pill chip: 45° chamfered TR & BL corners + matching inner outline
+        CyberBox {
+            id: capHudChip
+            visible: root.edgy && root.capsule && !root.bare && surface.width > 4 && surface.height > 4
+            anchors.fill: parent
+            cutTR: 5
+            cutBL: 4
+            fillColor: root.capKeepsFill ? root.fillColor : mt.capChip
+            borderWidth: 1.2
+            borderColor: root.borderColor.a > 0 ? root.borderColor
+                : (root.capKeepsFill ? mt.accentCyan : mt.hudBorder)
+
+            CyberBox {
+                visible: parent.width > 12 && parent.height > 12
+                anchors.fill: parent
+                anchors.margins: 2
+                cutTR: 3.5
+                cutBL: 2.5
+                fillColor: "transparent"
+                borderWidth: 0.8
+                borderColor: Qt.alpha(mt.accentCyan, 0.16)
+            }
+        }
+
         Rectangle {
             id: fill
             anchors.fill: face
             anchors.margins: root.capsule ? 0 : root.ringWidth
             radius: root.capsule ? (root.edgy ? mt.radiusInner : Math.min(width, height) / 2) : Math.max(0, root.effectiveRadius - root.ringWidth)
-            color: (root.bare || (root.edgy && !root.capsule)) ? "transparent"
+            color: (root.bare || root.edgy) ? "transparent"
                 : (root.capsule
                     ? (root.capKeepsFill ? root.fillColor : mt.capChip)
                     : (root.capRim ? mt.capBody

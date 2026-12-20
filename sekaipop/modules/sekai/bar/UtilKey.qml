@@ -43,9 +43,25 @@ Item {
     implicitWidth: root.keyWidth
     implicitHeight: root.keyHeight
 
-    // Highlight behind the glyph: lit fill when active, otherwise a
-    // faint white wash that only shows on hover / press.
+    // Highlight behind the glyph: cyberpunk chamfered backdrop when edgy, otherwise
+    // rounded fill when active / subtle wash on hover or press.
+    CyberBox {
+        visible: mt.edgy
+        anchors.fill: parent
+        anchors.margins: 2
+        cutTR: 5
+        cutBL: 4
+        fillColor: root.active ? root.activeFill : mt.chipInk
+        borderWidth: root.active ? 1 : 0
+        borderColor: mt.accentCyan
+        opacity: root.active ? 1
+            : (area.pressed ? 0.24 : (root.hovered ? 0.12 : 0))
+
+        Behavior on opacity { NumberAnimation { duration: 120 } }
+    }
+
     Rectangle {
+        visible: !mt.edgy
         anchors.fill: parent
         anchors.margins: 2
         radius: 8
