@@ -24,6 +24,28 @@ Scope {
     readonly property string focusedName: Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
     property int sharedSlideIndex: 0
 
+    function warpCursorToScreenLocal(scr, localX, localY) {
+        if (!scr)
+            return;
+        const mons = Hyprland.monitors?.values ?? [];
+        let originX = Number(scr.x || 0);
+        let originY = Number(scr.y || 0);
+        for (let i = 0; i < mons.length; i++) {
+            const m = mons[i];
+            if (m && m.name === scr.name) {
+                originX = Number(m.x || 0);
+                originY = Number(m.y || 0);
+                break;
+            }
+        }
+        const gx = Math.round(originX + Number(localX || 0));
+        const gy = Math.round(originY + Number(localY || 0));
+        const usingLua = Hyprland.usingLua !== false;
+        Hyprland.dispatch(usingLua
+            ? ("hl.dsp.cursor.move({ x = " + gx + ", y = " + gy + " })")
+            : ("movecursor " + gx + " " + gy));
+    }
+
     Component {
         id: defaultsStageComp
         SettingsDefaultsStage {}
@@ -78,6 +100,10 @@ Scope {
                     closing: WelcomeService.closing
                     wallpaper: WallpaperService.imagePath
                     onIndexChanged: if (win.isTarget) root.sharedSlideIndex = index
+                    onFakeXRootEntered: (cx, cy) => {
+                        if (win.isTarget)
+                            root.warpCursorToScreenLocal(win.modelData, cx, cy)
+                    }
                     onLeaveRequested: skipped => {
                         // a skip or a finish both count as "seen"
                         WelcomeService.beginClose()

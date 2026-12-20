@@ -53,6 +53,7 @@ Item {
 
     signal leaveRequested(bool skipped)
     signal exited()
+    signal fakeXRootEntered(real centerX, real centerY)
 
     // ---- Page 1 cinematic fire-ring transition state ----
     // ringMode: 0 = inactive, 1 = opening black-screen reveal, 2 = Page 1 -> Page 2 incineration
@@ -146,6 +147,10 @@ Item {
         root.ghostIn = 0;
         root.heroIn = 0;
         root.textIn = 0;
+        // Start Page 2's standby countdown now so the CRT powers on right as
+        // the fire ring finishes clearing the centered 1920x1080 bezel instead
+        // of waiting another full 2.2s for the ring to exit ultrawide corners.
+        pageTwo.startSequence();
 
         root.ringMode = 2;
         root.ringHasSource = 1.0;
@@ -365,7 +370,7 @@ Item {
                 root.ringMode = 0;
                 root.incineratingPageOne = false;
                 pageOne.stopAll();
-                if (root.showContent && root.index === 1 && !root.closing)
+                if (root.showContent && root.index === 1 && !root.closing && pageTwo.phase === 0)
                     pageTwo.startSequence();
             }
         }
@@ -690,6 +695,7 @@ Item {
         screenName: root.screenName
         isFirstRun: root.isFirstRun
         defaultsOverlayComponent: root.defaultsOverlayComponent
+        onFakeXRootEntered: (cx, cy) => root.fakeXRootEntered(cx, cy)
         onFinishRequested: root.leaveRequested(false)
     }
 

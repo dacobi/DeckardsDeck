@@ -420,7 +420,7 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
 // ---- Page 2 complete redesign: FullHD cyberpunk display bezel, Tyrell boot video & default wallpaper ----
 {
     ok(WT.PAGE2_FHD_W === 1920 && WT.PAGE2_FHD_H === 1080, "Page 2 interior display viewport is precisely FullHD (1920x1080)")
-    ok(WT.PAGE2_BOOT_DELAY_MS === 1500, "Page 2 waits 1.5s before starting boot video")
+    ok(WT.PAGE2_BOOT_DELAY_MS === 1250, "Page 2 waits 1.25s from fire-ring start before starting boot video")
 
     const bUltrawide = WT.bezelLayout(3440, 1440, 28, 26, 44)
     ok(bUltrawide.scale === 1.0 && bUltrawide.innerWidth === 1920 && bUltrawide.innerHeight === 1080, "bezelLayout keeps exact 1:1 1920x1080 interior on 3440x1440 ultrawide")
@@ -442,7 +442,7 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
     ok(/WelcomePageTwo/.test(page) && /pageTwo\.startSequence\(\)/.test(page) && /pageTwo\.stopAll\(\)/.test(page), "WelcomePage mounts WelcomePageTwo and manages its startSequence/stopAll lifecycle")
 
     // ---- Page 2 interactive Defaults cyberpad, confirm popup & black/green Baseline terminal ----
-    ok(WT.PAGE2_DEFAULTS_DELAY_MS === 2500 && WT.PAGE2_XROOT_START_MS === 19300 && WT.PAGE2_XROOT_ARM_MS === 1000 && WT.PAGE2_XROOT_DEFAULTS_DELAY_MS === 1500 && WT.PAGE2_XROOT_GRACE_MS === 1000 && WT.PAGE2_XROOT_MOUSE_DEADZONE_PX === 120 && WT.PAGE2_TERMINAL_GUARD_MS >= 300, "Page 2 opens Defaults after 2.5s default delay, or 1.5s + 1.0s grace after 1.0s Fake-X entry grace and 120px mouse dead zone")
+    ok(WT.PAGE2_DEFAULTS_DELAY_MS === 2500 && WT.PAGE2_XROOT_START_MS === 37136 && WT.PAGE2_XROOT_ARM_MS === 1000 && WT.PAGE2_XROOT_DEFAULTS_DELAY_MS === 1500 && WT.PAGE2_XROOT_GRACE_MS === 1000 && WT.PAGE2_XROOT_MOUSE_DEADZONE_PX === 120 && WT.PAGE2_TERMINAL_GUARD_MS >= 300, "Page 2 opens Defaults after 2.5s default delay, or 1.5s + 1.0s grace after 1.0s Fake-X entry grace and 120px mouse dead zone")
     ok(/inFakeXRoot/.test(p2) && /fakeXRootArmed/.test(p2) && /WT\.PAGE2_XROOT_ARM_MS/.test(p2) && /interruptFakeXRoot/.test(p2) && /WT\.PAGE2_XROOT_GRACE_MS/.test(p2) && /WT\.PAGE2_XROOT_DEFAULTS_DELAY_MS/.test(p2) && /WT\.PAGE2_XROOT_MOUSE_DEADZONE_PX/.test(p2), "WelcomePageTwo enforces 1.0s Fake-X entry grace, 120px mouse dead zone, and 1.5s delay + 1.0s grace period")
     ok(/pageTwo\.inFakeXRoot/.test(page), "WelcomePage yields pointer events to WelcomePageTwo during fake X root window")
     const summary = WT.buildDefaultsSummaryLines({
@@ -487,7 +487,9 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
     ok(/SettingsDefaultsStage/.test(scrRaw) && /defaultsOverlayComponent/.test(scrRaw) && /isFirstRun: WelcomeService\.automatic/.test(scrRaw) && /defaultsOverlayComponent/.test(p2), "WelcomeScreen injects SettingsDefaultsStage and isFirstRun into WelcomePageTwo while keeping WelcomePage/WelcomePageTwo service-free")
     const qpRaw = read("modules/sekai/quickPanel/QuickPanel.qml")
     ok(/target: WelcomeService/.test(qpRaw) && /!WelcomeService\.active/.test(qpRaw) && /visible: root\.hotEdge && !WelcomeService\.active/.test(qpRaw) && /visible: \(shown \|\| keepAlive\) && !WelcomeService\.active/.test(qpRaw), "QuickPanel hard-closes and suppresses its Overlay window, hot edge, and focus grab whenever WelcomeService.active is true")
-    ok(/id: wallpaperTriggerArea[\s\S]{0,280}acceptedButtons: Qt\.AllButtons[\s\S]{0,260}onPressed:[\s\S]{0,340}root\.openDefaultsPanel\(\)/.test(p2), "WelcomePageTwo interrupts fake-X-root or opens Defaults on mouse press after grace/arm")
+    ok(/id: wallpaperTriggerArea[\s\S]{0,360}acceptedButtons: Qt\.AllButtons[\s\S]{0,360}onPressed:[\s\S]{0,420}root\.openDefaultsPanel\(\)/.test(p2), "WelcomePageTwo interrupts fake-X-root or opens Defaults on mouse press after grace/arm")
+    ok(/cursorShape:\s*root\.inFakeXRoot \? Qt\.BlankCursor : Qt\.ArrowCursor/.test(p2) && /id: xRootCursor/.test(p2) && /signal fakeXRootEntered/.test(p2), "WelcomePageTwo hides OS cursor, renders live XC_X_cursor, and emits fakeXRootEntered on Fake X11 Root")
+    ok(/signal fakeXRootEntered/.test(page) && /onFakeXRootEntered:/.test(scrRaw) && /warpCursorToScreenLocal/.test(scrRaw), "WelcomePage and WelcomeScreen warp the real cursor to Fake X11 center on entry")
 
     // Demo mode wiring across WelcomeService, RegionService, region-action.sh, RecordingIndicator, and KeyBinds
     ok(/function demo\(\)/.test(svc) && /function startDemo\(\)/.test(svc) && /function stopDemo\(\)/.test(svc) && /function toggleDemo\(\)/.test(svc), "WelcomeService exposes demo IPC and startDemo/stopDemo/toggleDemo")

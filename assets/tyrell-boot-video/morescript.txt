@@ -1,0 +1,26 @@
+[ 0.000] kernel: TA-SEC-GUARD v4.19.84 initialized on VILLA_STRAYLIGHT_NODE04
+[ 0.011] net0: anomalous frame on HARDLINE/PORT0 (ethertype 0x88B5, non-Freeside OUI)
+[ 0.019] ids_manticore: ALERT [SEV-3] unauthenticated ROM-probe at 0x004F:0x9A12
+[ 0.027] ids_manticore: correlating against Turing Registry & Ashpool gene-lock tables... no match
+
+[ 0.042] manticore_iv --engage --mode=defensive --target=PORT0
+> Locking sensory-net bus arbitration .................... [OK]
+> Rotating optical-core page keys (256-bit) ............. [OK]
+> Dropping unsolicited DMA descriptors .................. [412 dropped]
+
+[ 0.088] ice_daemon: deploying counter-probe [MANTICORE-SHARD-02]
+> Injecting parasitic parity-trap into probe stream ... [SENT]
+> Throttling ingress ring buffer to 64 B/ms ............. [ACTIVE]
+> Raising black-ICE voltage rail on bus 0x004F .......... [NOMINAL]
+
+[ 0.145] ids_manticore: RETRY DETECTED — attacker shifted to synthetic handshake
+[ 0.162] manticore_iv: ESCALATING to active trace-and-burn
+> Firing honeypot vector [STRAYLIGHT_VAULT_STUB] ........ [ARMED]
+> Severing non-essential telemetry tap [ESP-RELAY-09] ... [OK]
+> Arming deadman quarantine on sectors 0000:0000..001E .. [LOCKED]
+
+[ 0.231] manticore_iv: counter-wave reflected; partial packet loss on external bridge
+[ 0.274] kern_audit: WARN timing-sidechannel drift detected in optical-core PLL
+[ 0.319] ids_manticore: CRITICAL — attacker bypassing parity-trap via external ROM shadow
+[ 0.356] manticore_iv: last defensive pulse rejected at 0x004F:0x9A12 (SIG_MISMATCH)
+[ 0.390] watchdog: defense daemon losing bus ownership... handing off to fault handler

@@ -26,6 +26,7 @@ Item {
     property bool isFirstRun: false
 
     signal finishRequested()
+    signal fakeXRootEntered(real centerX, real centerY)
 
     readonly property int bezelSide: 28
     readonly property int bezelTop: 26
@@ -44,9 +45,25 @@ Item {
     property real triggerStartY: -1
     property real xRootStartX: -1
     property real xRootStartY: -1
+    readonly property real displayCenterX: root.width * 0.5
+    readonly property real displayCenterY: root.height * 0.5 + (root.layout.bezelTop - root.layout.bezelBottom) * 0.5 * root.layout.scale
+    property real xCursorX: root.displayCenterX
+    property real xCursorY: root.displayCenterY
     readonly property bool inFakeXRoot: root.phase === 2 && bootPlayer.position >= WT.PAGE2_XROOT_START_MS
     readonly property bool fakeXRootArmed: root.phase === 2 && bootPlayer.position >= (WT.PAGE2_XROOT_START_MS + WT.PAGE2_XROOT_ARM_MS)
     readonly property bool interactiveActive: root.phase >= 3
+
+    onInFakeXRootChanged: {
+        if (inFakeXRoot && root.showContent) {
+            const cx = root.displayCenterX;
+            const cy = root.displayCenterY;
+            root.xCursorX = cx;
+            root.xCursorY = cy;
+            root.xRootStartX = cx;
+            root.xRootStartY = cy;
+            root.fakeXRootEntered(cx, cy);
+        }
+    }
 
     onFakeXRootArmedChanged: {
         if (fakeXRootArmed) {
@@ -513,12 +530,15 @@ Item {
         anchors.fill: parent
         z: 25
         hoverEnabled: true
+        cursorShape: root.inFakeXRoot ? Qt.BlankCursor : Qt.ArrowCursor
         acceptedButtons: Qt.AllButtons
         enabled: root.showContent && (root.inFakeXRoot || (root.phase === 3 && !root.defaultsOpened))
         visible: enabled
         onPressed: mouse => {
             mouse.accepted = true;
             if (root.inFakeXRoot) {
+                root.xCursorX = mouse.x;
+                root.xCursorY = mouse.y;
                 if (root.fakeXRootArmed)
                     root.interruptFakeXRoot();
                 return;
@@ -538,6 +558,8 @@ Item {
         }
         onPositionChanged: mouse => {
             if (root.inFakeXRoot) {
+                root.xCursorX = mouse.x;
+                root.xCursorY = mouse.y;
                 if (!root.fakeXRootArmed)
                     return;
                 if (root.xRootStartX < 0) {
@@ -558,6 +580,88 @@ Item {
             }
             if (Math.hypot(mouse.x - root.triggerStartX, mouse.y - root.triggerStartY) > 6)
                 root.openDefaultsPanel();
+        }
+    }
+
+    // Authentic X11/XFree86 XC_X_cursor (16x16 black X + 1-unit crisp white halo, scaled 2x with CRT)
+    // tracking the live pointer while Fake X11 Root is active (real OS cursor hidden via Qt.BlankCursor).
+    Canvas {
+        id: xRootCursor
+        z: 26
+        visible: root.showContent && root.inFakeXRoot
+        readonly property int pxStep: Math.max(1, Math.round(2 * root.layout.scale))
+        width: 18 * pxStep
+        height: 18 * pxStep
+        x: Math.round(root.xCursorX - width * 0.5)
+        y: Math.round(root.xCursorY - height * 0.5)
+
+        readonly property var bitmap: [
+            "###..........###",
+            "####........####",
+            "#####......#####",
+            ".#####....#####.",
+            "..#####..#####..",
+            "...##########...",
+            "....########....",
+            ".....######.....",
+            ".....######.....",
+            "....########....",
+            "...##########...",
+            "..#####..#####..",
+            ".#####....#####.",
+            "#####......#####",
+            "####........####",
+            "###..........###"
+        ]
+
+        onPxStepChanged: requestPaint()
+        onVisibleChanged: if (visible) requestPaint()
+
+        onPaint: {
+            const ctx = getContext("2d");
+            ctx.clearRect(0, 0, width, height);
+            const s = xRootCursor.pxStep;
+            const rows = xRootCursor.bitmap;
+            const black = [];
+            for (let r = 0; r < 18; r++) {
+                const row = [];
+                for (let c = 0; c < 18; c++)
+                    row.push(false);
+                black.push(row);
+            }
+            for (let r = 0; r < 16; r++) {
+                for (let c = 0; c < 16; c++) {
+                    if (rows[r].charAt(c) === "#")
+                        black[r + 1][c + 1] = true;
+                }
+            }
+            // Pass 1: crisp 8-neighbor white halo
+            ctx.fillStyle = "#ffffff";
+            for (let r = 0; r < 18; r++) {
+                for (let c = 0; c < 18; c++) {
+                    if (black[r][c])
+                        continue;
+                    let adj = false;
+                    for (let dr = -1; dr <= 1 && !adj; dr++) {
+                        for (let dc = -1; dc <= 1 && !adj; dc++) {
+                            const nr = r + dr;
+                            const nc = c + dc;
+                            if (nr >= 0 && nr < 18 && nc >= 0 && nc < 18 && black[nr][nc])
+                                adj = true;
+                        }
+                    }
+                    if (adj)
+                        ctx.fillRect(c * s, r * s, s, s);
+                }
+            }
+            // Pass 2: solid black X
+            ctx.fillStyle = "#000000";
+            for (let r = 0; r < 18; r++) {
+                for (let c = 0; c < 18; c++) {
+                    if (black[r][c])
+                        ctx.fillRect(c * s, r * s, s, s);
+                }
+            }
         }
     }
 }
