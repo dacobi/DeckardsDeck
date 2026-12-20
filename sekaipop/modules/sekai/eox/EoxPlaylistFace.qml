@@ -517,17 +517,38 @@ Item {
             anchors.fill: parent
             anchors.margins: 5
             clip: true
-            model: EoxService.playlist
+            model: EoxService.playlist.length
             spacing: 2
+
+            property real savedContentY: 0
+            property bool _restoringScroll: false
+
+            onContentYChanged: {
+                if (!_restoringScroll && count > 0)
+                    savedContentY = Math.max(0, contentY)
+            }
+            onCountChanged: {
+                if (count <= 0) {
+                    savedContentY = 0
+                    return
+                }
+                const targetY = savedContentY
+                Qt.callLater(() => {
+                    const maxY = Math.max(0, trackList.contentHeight - trackList.height)
+                    trackList._restoringScroll = true
+                    trackList.contentY = Math.max(0, Math.min(targetY, maxY))
+                    trackList._restoringScroll = false
+                })
+            }
 
             delegate: Item {
                 id: rowItem
-                required property var modelData
                 required property int index
+                readonly property var track: EoxService.playlist[rowItem.index] ?? null
                 readonly property bool isCurrent: index === EoxService.currentIndex
                 readonly property bool isSelected: index === face.selectedIndex
-                readonly property bool isStream: rowItem.modelData?.isStream === true || EM.isStreamUrl(rowItem.modelData?.path || "")
-                readonly property bool isCachedStream: rowItem.isStream && EoxService.isStreamCached(rowItem.modelData?.path || "", EoxService.streamCacheVersion)
+                readonly property bool isStream: rowItem.track?.isStream === true || EM.isStreamUrl(rowItem.track?.path || "")
+                readonly property bool isCachedStream: rowItem.isStream && EoxService.isStreamCached(rowItem.track?.path || "", EoxService.streamCacheVersion)
 
                 width: trackList.width
                 height: 24
@@ -560,7 +581,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.max(40, parent.width - (rowItem.isStream ? 128 : 96))
                     elide: Text.ElideRight
-                    text: EM.trackLabel(rowItem.modelData)
+                    text: EM.trackLabel(rowItem.track)
                     color: rowItem.isCurrent ? mt.accentCyan : mt.ink
                     font.family: mt.monoFontFamily
                     font.pixelSize: 11
@@ -597,8 +618,8 @@ Item {
                     anchors.right: parent.right
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
-                    text: Number(rowItem.modelData?.duration || 0) > 0
-                        ? EM.formatTime(rowItem.modelData.duration, false, 0)
+                    text: Number(rowItem.track?.duration || 0) > 0
+                        ? EM.formatTime(rowItem.track.duration, false, 0)
                         : "--:--"
                     color: rowItem.isCurrent ? mt.accentMint : mt.inkSub
                     font.family: mt.monoFontFamily

@@ -856,18 +856,33 @@ Singleton {
         const next = root.playlist.map(t => {
             if (!t || t.path !== p)
                 return t
+            const nTitle = msg.title ? String(msg.title) : t.title
+            const nArtist = msg.artist ? String(msg.artist) : t.artist
+            const nAlbum = msg.album ? String(msg.album) : t.album
+            const nArtUrl = msg.artUrl ? String(msg.artUrl) : (t.artUrl || "")
+            const nIsStream = t.isStream === true || EM.isStreamUrl(t.path)
+            const nDuration = Number(msg.duration) > 0 ? Number(msg.duration) : t.duration
+            const nBitrate = Number(msg.bitrate) > 0 ? Math.round(Number(msg.bitrate)) : t.bitrate
+            const nSampleRate = Number(msg.sampleRate) > 0 ? Math.round(Number(msg.sampleRate)) : t.sampleRate
+            const nChannels = Number(msg.channels) > 0 ? Math.round(Number(msg.channels)) : t.channels
+            if (nTitle === t.title && nArtist === t.artist && nAlbum === t.album
+                && nArtUrl === (t.artUrl || "") && nIsStream === (t.isStream === true)
+                && nDuration === t.duration && nBitrate === t.bitrate
+                && nSampleRate === t.sampleRate && nChannels === t.channels) {
+                return t
+            }
             changed = true
             return {
                 path: t.path,
-                title: msg.title ? String(msg.title) : t.title,
-                artist: msg.artist ? String(msg.artist) : t.artist,
-                album: msg.album ? String(msg.album) : t.album,
-                artUrl: msg.artUrl ? String(msg.artUrl) : (t.artUrl || ""),
-                isStream: t.isStream === true || EM.isStreamUrl(t.path),
-                duration: Number(msg.duration) > 0 ? Number(msg.duration) : t.duration,
-                bitrate: Number(msg.bitrate) > 0 ? Math.round(Number(msg.bitrate)) : t.bitrate,
-                sampleRate: Number(msg.sampleRate) > 0 ? Math.round(Number(msg.sampleRate)) : t.sampleRate,
-                channels: Number(msg.channels) > 0 ? Math.round(Number(msg.channels)) : t.channels
+                title: nTitle,
+                artist: nArtist,
+                album: nAlbum,
+                artUrl: nArtUrl,
+                isStream: nIsStream,
+                duration: nDuration,
+                bitrate: nBitrate,
+                sampleRate: nSampleRate,
+                channels: nChannels
             }
         })
         if (changed) {

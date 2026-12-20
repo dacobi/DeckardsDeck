@@ -328,6 +328,7 @@ const plFaceSrc = read("modules/sekai/eox/EoxPlaylistFace.qml");
 ok(plFaceSrc.includes("tearGhostBegin") && plFaceSrc.includes("Math.hypot(dx, dy) >= 16"), "EoxPlaylistFace drives 144 Hz EoxTearGhost past 16px");
 ok(plFaceSrc.includes("EoxService.togglePlaylistShade()") && plFaceSrc.includes("keyboard_arrow_up") && plFaceSrc.includes("keyboard_arrow_down"), "EoxPlaylistFace supports independent shade mode toggle & double-click");
 ok(plFaceSrc.includes("function handleExternalKey("), "EoxPlaylistFace handles forwarded keystrokes when docked in non-grabbing PopupWindow");
+ok(plFaceSrc.includes("model: EoxService.playlist.length") && plFaceSrc.includes("savedContentY"), "EoxPlaylistFace uses integer ListView model and preserves scroll position across metadata/track updates");
 const ghostFileSrc = read("modules/sekai/eox/EoxTearGhost.qml");
 ok(ghostFileSrc.includes("WlrLayer.Overlay") && ghostFileSrc.includes("sekaipop-eox-tear"), "EoxTearGhost is a click-through Overlay PanelWindow");
 
