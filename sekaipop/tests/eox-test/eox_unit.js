@@ -696,6 +696,19 @@ try {
     const esSrc = read("services/EoxService.qml");
     ok(esSrc.includes("EM.detectTopEdgeSnap(") && esSrc.includes("_monitorSnapEdgesAt(") && esSrc.includes("BarPositionService.topBarBottomFor("),
         "EoxService snaps shaded EOX Main and free shaded Playlist to screenTop / barBottom");
+
+    // Wiring: systemd-inhibit --what=sleep while EOX is playing + EditEoxBoard toggle
+    const ssSrc = read("services/SettingsService.qml");
+    ok(ssSrc.includes('"eox.inhibitSleep": true'),
+        "SettingsService defaults eox.inhibitSleep to true");
+    ok(esSrc.includes('SettingsService.flag("eox.inhibitSleep")') && esSrc.includes("function setInhibitSleep(")
+        && esSrc.includes("id: sleepInhibitor") && esSrc.includes('"--what=sleep"')
+        && esSrc.includes("sekaipop-eox-sleep-inhibit") && esSrc.includes("sleepInhibitCleanupProc"),
+        "EoxService wires systemd-inhibit --what=sleep while playing with reload cleanup and setInhibitSleep()");
+    const ebSleepSrc = read("modules/sekai/editMode/EditEoxBoard.qml");
+    ok(ebSleepSrc.includes('title: "PREVENT SLEEP"') && ebSleepSrc.includes("EoxService.setInhibitSleep")
+        && ebSleepSrc.includes("EoxService.inhibitSleep"),
+        "EditEoxBoard exposes PREVENT SLEEP toggle wired to EoxService.setInhibitSleep()");
 }
 
 console.log("eox_unit: all " + n + " checks passed");

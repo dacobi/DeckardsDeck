@@ -15,6 +15,7 @@ import qs.modules.common.widgets
 //   SNAP ALIGNMENT  Opposite-axis overlap (10%..90%)   SettingsService "eox.snapAlignment"
 //   YT-DLP          Opt-in URL streaming via yt-dlp    SettingsService "eox.ytdlpEnabled"
 //   YT-DLP RETRIES  Max stream open retries (0..15)    SettingsService "eox.ytdlpRetries"
+//   PREVENT SLEEP   Inhibit suspend while playing      SettingsService "eox.inhibitSleep"
 Item {
     id: root
 
@@ -33,6 +34,7 @@ Item {
     property bool snapAlignHover: false
     property bool ytdlpHover: false
     property bool ytdlpRetriesHover: false
+    property bool sleepInhibitHover: false
 
     function labelFor(options, id) {
         for (const o of options) {
@@ -358,6 +360,37 @@ Item {
                     icon: "add"
                     onPicked: EoxService.setYtdlpRetries(EoxService.ytdlpRetries + 1)
                     onHoveredChanged: root.ytdlpRetriesHover = hovered
+                }
+            }
+        }
+
+        // 8. Prevent system sleep/suspend while playing (screensaver & screen blanking still run)
+        Column {
+            visible: EoxService.enabled
+            spacing: 9
+
+            EditPickHead {
+                title: "PREVENT SLEEP"
+                value: {
+                    if (root.sleepInhibitHover) {
+                        return EoxService.inhibitSleep
+                            ? "Allow system sleep during playback"
+                            : "Block system sleep while playing (screen still blanks)"
+                    }
+                    if (!EoxService.inhibitSleep)
+                        return "Off"
+                    return EoxService.sleepInhibited ? "Active (playing)" : "While playing"
+                }
+            }
+
+            Row {
+                spacing: 8
+
+                EditPickKey {
+                    icon: "coffee"
+                    on: EoxService.inhibitSleep
+                    onPicked: EoxService.setInhibitSleep(!EoxService.inhibitSleep)
+                    onHoveredChanged: root.sleepInhibitHover = hovered
                 }
             }
         }

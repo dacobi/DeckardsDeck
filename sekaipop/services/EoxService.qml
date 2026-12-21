@@ -16,6 +16,9 @@ Singleton {
     id: root
 
     readonly property bool enabled: SettingsService.flag("eox.enabled")
+    readonly property bool inhibitSleep: SettingsService.flag("eox.inhibitSleep")
+    readonly property bool sleepInhibited: sleepInhibitor.running
+    property bool _sleepInhibitReady: false
     readonly property bool ytdlpEnabled: SettingsService.flag("eox.ytdlpEnabled")
     readonly property int ytdlpRetries: {
         const raw = SettingsService.get("eox.ytdlpRetries")
@@ -172,6 +175,10 @@ Singleton {
 
     function setYtdlpRetries(count) {
         SettingsService.set("eox.ytdlpRetries", Math.round(EM.clamp(count, 0, 15)))
+    }
+
+    function setInhibitSleep(value) {
+        SettingsService.set("eox.inhibitSleep", value === true)
     }
 
     function isStreamCached(url, _ver) {
@@ -397,6 +404,31 @@ Singleton {
             if (root.shown)
                 root.close()
         }
+    }
+
+    // Sleep inhibitor: holds a `sleep`-only systemd-inhibit lock while EOX is
+    // actively playing so auto-suspend doesn't cut off music, while leaving
+    // screensaver, lockscreen, and DPMS screen blanking untouched.
+    // On Quickshell hot-reload the shell PID survives, so clear any stale lock
+    // from a prior load before allowing a fresh inhibitor to start.
+    Process {
+        id: sleepInhibitCleanupProc
+        running: true
+        command: ["sh", "-c", "pkill -f 'sekaipop-eox-sleep-inhibi[t]' 2>/dev/null; true"]
+        onExited: root._sleepInhibitReady = true
+    }
+
+    Process {
+        id: sleepInhibitor
+        running: root._sleepInhibitReady && root.enabled && root.inhibitSleep && root.playbackState === "playing"
+        command: [
+            "systemd-inhibit",
+            "--what=sleep",
+            "--who=Echoes Of XMMS",
+            "--why=Audio playback active",
+            "--mode=block",
+            "sh", "-c", "while kill -0 $PPID 2>/dev/null; do sleep 5; done # sekaipop-eox-sleep-inhibit"
+        ]
     }
 
     Process {
