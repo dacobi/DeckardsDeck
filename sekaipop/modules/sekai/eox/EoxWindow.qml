@@ -96,7 +96,7 @@ FloatingWindow {
         }
 
         Keys.onPressed: event => {
-            if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_U && EoxService.ytdlpEnabled) {
+            if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_U) {
                 EoxService.requestUrlBar()
                 event.accepted = true
                 return

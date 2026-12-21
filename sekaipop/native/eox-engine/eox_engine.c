@@ -454,10 +454,12 @@ static void emit_meta_event(
 ) {
     const char *title = (title_override && title_override[0]) ? title_override : dict_get_ci(fmt->metadata, "title");
     if (!title && st) title = dict_get_ci(st->metadata, "title");
+    if (!title) title = dict_get_ci(fmt->metadata, "icy-name");
     const char *artist = (artist_override && artist_override[0]) ? artist_override : dict_get_ci(fmt->metadata, "artist");
     if (!artist && st) artist = dict_get_ci(st->metadata, "artist");
     const char *album = (album_override && album_override[0]) ? album_override : dict_get_ci(fmt->metadata, "album");
     if (!album && st) album = dict_get_ci(st->metadata, "album");
+    if (!album) album = dict_get_ci(fmt->metadata, "icy-genre");
 
     double dur = 0.0;
     if (fmt->duration > 0 && fmt->duration != AV_NOPTS_VALUE)
@@ -470,6 +472,13 @@ static void emit_meta_event(
         br = par->bit_rate / 1000;
     else if (fmt->bit_rate > 0)
         br = fmt->bit_rate / 1000;
+    else {
+        const char *icy_br = dict_get_ci(fmt->metadata, "icy-br");
+        if (icy_br && icy_br[0]) {
+            long long parsed_br = strtoll(icy_br, NULL, 10);
+            if (parsed_br > 0) br = (int64_t)parsed_br;
+        }
+    }
 
     int sr = par ? par->sample_rate : 0;
     int ch = par ? par->ch_layout.nb_channels : 0;
@@ -674,7 +683,102 @@ typedef struct {
     double           time_base;
     double           duration;
     double           pts_sec;
+    bool             is_http;
+    bool             is_live;
+    char             canonical_path[PATH_MAX_LEN];
+    char             last_icy_title[512];
+    char             last_icy_station[512];
 } Decoder;
+
+static void emit_icy_meta(
+    const char *path,
+    const char *stream_title,
+    const char *station,
+    const char *artist,
+    const char *title
+) {
+    pthread_mutex_lock(&g_stdout_mu);
+    fputs("{\"type\":\"icy_meta\",\"path\":", stdout);
+    json_write_escaped(stdout, path ? path : "");
+    fputs(",\"streamTitle\":", stdout);
+    json_write_escaped(stdout, stream_title ? stream_title : "");
+    fputs(",\"station\":", stdout);
+    json_write_escaped(stdout, station ? station : "");
+    fputs(",\"artist\":", stdout);
+    json_write_escaped(stdout, artist ? artist : "");
+    fputs(",\"title\":", stdout);
+    json_write_escaped(stdout, title ? title : "");
+    fputs("}\n", stdout);
+    fflush(stdout);
+    pthread_mutex_unlock(&g_stdout_mu);
+}
+
+static void split_icy_stream_title(const char *raw, char *out_artist, size_t artist_sz, char *out_title, size_t title_sz) {
+    if (out_artist && artist_sz > 0) out_artist[0] = '\0';
+    if (out_title && title_sz > 0) out_title[0] = '\0';
+    if (!raw || !raw[0])
+        return;
+    while (*raw && isspace((unsigned char)*raw)) raw++;
+    size_t len = strlen(raw);
+    while (len > 0 && isspace((unsigned char)raw[len - 1])) len--;
+    if (len == 0)
+        return;
+    const char *sep = strstr(raw, " - ");
+    if (sep && sep > raw && (size_t)(sep - raw) + 3 < len) {
+        size_t alen = (size_t)(sep - raw);
+        while (alen > 0 && isspace((unsigned char)raw[alen - 1])) alen--;
+        if (alen >= artist_sz) alen = artist_sz - 1;
+        memcpy(out_artist, raw, alen);
+        out_artist[alen] = '\0';
+
+        const char *tstart = sep + 3;
+        size_t tlen = len - (size_t)(tstart - raw);
+        while (tlen > 0 && isspace((unsigned char)*tstart)) { tstart++; tlen--; }
+        while (tlen > 0 && isspace((unsigned char)tstart[tlen - 1])) tlen--;
+        if (tlen >= title_sz) tlen = title_sz - 1;
+        memcpy(out_title, tstart, tlen);
+        out_title[tlen] = '\0';
+        return;
+    }
+    if (len >= title_sz) len = title_sz - 1;
+    memcpy(out_title, raw, len);
+    out_title[len] = '\0';
+}
+
+static void check_icy_metadata(Decoder *d, bool force) {
+    if (!d || !d->is_http || !d->fmt)
+        return;
+    const char *stitle = dict_get_ci(d->fmt->metadata, "StreamTitle");
+    const char *station = dict_get_ci(d->fmt->metadata, "icy-name");
+    const char *cur_t = stitle ? stitle : "";
+    const char *cur_s = station ? station : "";
+    bool changed = (strcmp(cur_t, d->last_icy_title) != 0) || (strcmp(cur_s, d->last_icy_station) != 0);
+    if (!changed && !force)
+        return;
+    if (!cur_t[0] && !cur_s[0])
+        return;
+
+    snprintf(d->last_icy_title, sizeof(d->last_icy_title), "%s", cur_t);
+    snprintf(d->last_icy_station, sizeof(d->last_icy_station), "%s", cur_s);
+
+    char artist[512];
+    char title[512];
+    split_icy_stream_title(cur_t, artist, sizeof(artist), title, sizeof(title));
+
+    pthread_mutex_lock(&g_eng.mu);
+    if (title[0]) {
+        snprintf(g_eng.meta_title, sizeof(g_eng.meta_title), "%s", title);
+        snprintf(g_eng.meta_artist, sizeof(g_eng.meta_artist), "%s", artist);
+        if (cur_s[0])
+            snprintf(g_eng.meta_album, sizeof(g_eng.meta_album), "%s", cur_s);
+    } else if (cur_s[0]) {
+        snprintf(g_eng.meta_title, sizeof(g_eng.meta_title), "%s", cur_s);
+    }
+    mpris_mark_locked(false, true, false, false, false, 0.0);
+    pthread_mutex_unlock(&g_eng.mu);
+
+    emit_icy_meta(d->canonical_path, cur_t, cur_s, artist, title);
+}
 
 static void decoder_close(Decoder *d) {
     if (d->frame) av_frame_free(&d->frame);
@@ -709,6 +813,9 @@ static bool decoder_open(Decoder *d, const LoadSpec *spec) {
         av_dict_set(&opts, "reconnect_streamed", "1", 0);
         av_dict_set(&opts, "reconnect_delay_max", "5", 0);
         av_dict_set(&opts, "rw_timeout", "15000000", 0);
+        av_dict_set(&opts, "icy", "1", 0);
+        if (!strstr(spec->headers, "User-Agent:") && !strstr(spec->headers, "user-agent:"))
+            av_dict_set(&opts, "user_agent", "EchoesOfXMMS/1.0", 0);
         if (spec->headers[0])
             av_dict_set(&opts, "headers", spec->headers, 0);
         open_rc = avformat_open_input(&d->fmt, path, NULL, &opts);
@@ -778,13 +885,18 @@ static bool decoder_open(Decoder *d, const LoadSpec *spec) {
     else
         d->duration = 0.0;
     d->pts_sec = 0.0;
+    d->is_http = is_http;
+    d->is_live = is_http && (d->duration <= 0.0);
+    snprintf(d->canonical_path, sizeof(d->canonical_path), "%s", canonical);
 
     const char *title = spec->title[0] ? spec->title : dict_get_ci(d->fmt->metadata, "title");
     if (!title) title = dict_get_ci(st->metadata, "title");
+    if (!title) title = dict_get_ci(d->fmt->metadata, "icy-name");
     const char *artist = spec->artist[0] ? spec->artist : dict_get_ci(d->fmt->metadata, "artist");
     if (!artist) artist = dict_get_ci(st->metadata, "artist");
     const char *album = spec->album[0] ? spec->album : dict_get_ci(d->fmt->metadata, "album");
     if (!album) album = dict_get_ci(st->metadata, "album");
+    if (!album) album = dict_get_ci(d->fmt->metadata, "icy-genre");
 
     char art_url[PATH_MAX_LEN + 64];
     art_url[0] = '\0';
@@ -807,6 +919,8 @@ static bool decoder_open(Decoder *d, const LoadSpec *spec) {
 
     emit_meta_event("track", canonical, d->fmt, st, st->codecpar, art_url,
                     spec->title, spec->artist, spec->album);
+    if (d->is_http)
+        check_icy_metadata(d, true);
     return true;
 }
 
@@ -823,6 +937,7 @@ static void *playback_thread(void *arg) {
     float *pcm_buf = NULL;
     int pcm_cap = 0;
     double last_tick = 0.0;
+    double last_icy_poll = 0.0;
 
     for (;;) {
         pthread_mutex_lock(&g_eng.mu);
@@ -838,9 +953,13 @@ static void *playback_thread(void *arg) {
                     pa = NULL;
                 }
                 if (dec.fmt) {
-                    av_seek_frame(dec.fmt, dec.stream_idx, 0, AVSEEK_FLAG_BACKWARD);
-                    avcodec_flush_buffers(dec.dec);
-                    dec.pts_sec = 0.0;
+                    if (dec.is_live) {
+                        decoder_close(&dec);
+                    } else {
+                        av_seek_frame(dec.fmt, dec.stream_idx, 0, AVSEEK_FLAG_BACKWARD);
+                        avcodec_flush_buffers(dec.dec);
+                        dec.pts_sec = 0.0;
+                    }
                 }
                 viz_init(&viz);
                 emit_state(STATE_STOPPED);
@@ -861,14 +980,18 @@ static void *playback_thread(void *arg) {
                 double target = g_eng.seek_target;
                 g_eng.seek_pending = false;
                 pthread_mutex_unlock(&g_eng.mu);
-                int64_t ts = (int64_t)(target / dec.time_base);
-                av_seek_frame(dec.fmt, dec.stream_idx, ts, AVSEEK_FLAG_BACKWARD);
-                avcodec_flush_buffers(dec.dec);
-                dec.pts_sec = target;
-                viz_emit_tick(&viz, target, dec.duration);
-                pthread_mutex_lock(&g_eng.mu);
-                g_eng.position = target;
-                mpris_mark_locked(false, false, false, false, true, target);
+                if (!dec.is_live && dec.duration > 0.0) {
+                    int64_t ts = (int64_t)(target / dec.time_base);
+                    av_seek_frame(dec.fmt, dec.stream_idx, ts, AVSEEK_FLAG_BACKWARD);
+                    avcodec_flush_buffers(dec.dec);
+                    dec.pts_sec = target;
+                    viz_emit_tick(&viz, target, dec.duration);
+                    pthread_mutex_lock(&g_eng.mu);
+                    g_eng.position = target;
+                    mpris_mark_locked(false, false, false, false, true, target);
+                } else {
+                    pthread_mutex_lock(&g_eng.mu);
+                }
                 continue;
             }
             pthread_cond_wait(&g_eng.cv, &g_eng.mu);
@@ -943,7 +1066,7 @@ static void *playback_thread(void *arg) {
             pthread_mutex_unlock(&g_eng.mu);
         }
 
-        if (need_seek) {
+        if (need_seek && !dec.is_live && dec.duration > 0.0) {
             if (pa) pa_simple_flush(pa, NULL);
             int64_t ts = (int64_t)(seek_to / dec.time_base);
             av_seek_frame(dec.fmt, dec.stream_idx, ts, AVSEEK_FLAG_BACKWARD);
@@ -971,6 +1094,14 @@ static void *playback_thread(void *arg) {
 
         // Read next audio packet
         int rrc = av_read_frame(dec.fmt, dec.pkt);
+        if (dec.is_http) {
+            double now_icy = mono_now_sec();
+            if ((dec.fmt->event_flags & AVFMT_EVENT_FLAG_METADATA_UPDATED) || (now_icy - last_icy_poll >= 0.5)) {
+                dec.fmt->event_flags &= ~AVFMT_EVENT_FLAG_METADATA_UPDATED;
+                last_icy_poll = now_icy;
+                check_icy_metadata(&dec, false);
+            }
+        }
         if (rrc < 0) {
             // EOF reached
             avcodec_send_packet(dec.dec, NULL);

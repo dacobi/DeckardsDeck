@@ -709,6 +709,54 @@ try {
     ok(ebSleepSrc.includes('title: "PREVENT SLEEP"') && ebSleepSrc.includes("EoxService.setInhibitSleep")
         && ebSleepSrc.includes("EoxService.inhibitSleep"),
         "EditEoxBoard exposes PREVENT SLEEP toggle wired to EoxService.setInhibitSleep()");
+
+    // ===== 12. Native internet radio (.m3u/.pls/Icecast/ICY) =====
+    ok(EM.isPlaylistFile("/tmp/cryosleep.m3u") && EM.isPlaylistFile("/tmp/groovesalad.pls"),
+        "isPlaylistFile accepts .m3u, .m3u8, and .pls");
+    const plsText = [
+        "[playlist]",
+        "NumberOfEntries=2",
+        "File1=http://ice1.somafm.com/groovesalad-128-mp3",
+        "Title1=SomaFM: Groove Salad (#1)",
+        "Length1=-1",
+        "File2=http://ice2.somafm.com/groovesalad-128-mp3",
+        "Title2=SomaFM: Groove Salad (#2)",
+        "Length2=-1"
+    ].join("\n");
+    const plsTracks = EM.parsePlaylist(plsText, "/tmp/groovesalad.pls");
+    eq(plsTracks.length, 2, "parsePlaylist parses both PLS radio entries");
+    eq(plsTracks[0].path, "http://ice1.somafm.com/groovesalad-128-mp3", "PLS entry 1 URL preserved");
+    eq(plsTracks[0].title, "SomaFM: Groove Salad (#1)", "PLS entry 1 station title preserved");
+    eq(plsTracks[0].directStream, true, "PLS stream entry flagged directStream");
+    eq(plsTracks[0].isLive, true, "PLS length -1 entry flagged isLive");
+
+    const liveMarquee = EM.displayTitle(
+        { path: "http://streams.echoesofbluemars.org/cryosleep", title: "Echoes of BLUEMARS - Cryosleep", isStream: true, directStream: true, isLive: true, duration: 0 },
+        0, "Somnium", "Robert Rich", "Echoes of BLUEMARS - Cryosleep"
+    );
+    ok(liveMarquee.includes("ROBERT RICH - SOMNIUM") && liveMarquee.includes("ECHOES OF BLUEMARS - CRYOSLEEP") && liveMarquee.includes("[LIVE]"),
+        "displayTitle formats live ICY song + station + [LIVE] tag");
+    const stationOnlyMarquee = EM.displayTitle(
+        { path: "http://streams.echoesofbluemars.org/cryosleep", title: "Echoes of BLUEMARS - Cryosleep", isStream: true, directStream: true, isLive: true, duration: 0 },
+        0
+    );
+    ok(stationOnlyMarquee.includes("ECHOES OF BLUEMARS - CRYOSLEEP") && stationOnlyMarquee.includes("[LIVE]"),
+        "displayTitle shows station name + [LIVE] before StreamTitle arrives");
+
+    const engineC = read("native/eox-engine/eox_engine.c");
+    ok(engineC.includes('"icy", "1"') && engineC.includes("check_icy_metadata") && engineC.includes("emit_icy_meta") && engineC.includes("AVFMT_EVENT_FLAG_METADATA_UPDATED"),
+        "eox_engine.c enables FFmpeg ICY metadata and emits live icy_meta events");
+
+    const ytdlpSh = read("scripts/audio/eox-ytdlp.sh");
+    ok(ytdlpSh.includes("resolve_native_inspect") && ytdlpSh.includes("try_native_resolve") && ytdlpSh.includes("parse_pls_entries") && ytdlpSh.includes("Icy-MetaData"),
+        "eox-ytdlp.sh handles remote .m3u/.pls and direct Icecast/Shoutcast streams natively before yt-dlp");
+
+    ok(esSrc.includes('msg.type === "icy_meta"') && esSrc.includes("liveStreamTitle") && esSrc.includes("tr.directStream === true") && esSrc.includes("EM.parsePlaylist("),
+        "EoxService plays direct streams natively, handles live icy_meta without overwriting station names, and parses PLS playlists");
+
+    const pfRadioSrc = read("modules/sekai/eox/EoxPlaylistFace.qml");
+    ok(pfRadioSrc.includes('rowItem.isLive') && pfRadioSrc.includes('"LIVE"') && !pfRadioSrc.includes('visible: face.urlBarOpen && !face.shaded && EoxService.ytdlpEnabled'),
+        "EoxPlaylistFace always enables +ADD/+URL and renders LIVE duration for live radio streams");
 }
 
 console.log("eox_unit: all " + n + " checks passed");

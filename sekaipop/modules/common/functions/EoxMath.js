@@ -47,7 +47,7 @@ function isAudioFile(path) {
 
 function isPlaylistFile(path) {
     var ext = extOf(path)
-    return ext === "m3u" || ext === "m3u8"
+    return ext === "m3u" || ext === "m3u8" || ext === "pls"
 }
 
 function isStreamUrl(path) {
@@ -94,13 +94,23 @@ function trackLabel(track) {
     return baseNameNoExt(track.path || "")
 }
 
-function displayTitle(track, index) {
+function displayTitle(track, index, liveTitle, liveArtist, liveStation) {
+    var lt = String(liveTitle || "").trim()
+    var la = String(liveArtist || "").trim()
+    var ls = String(liveStation || "").trim()
+    var idx = (index !== undefined && index >= 0) ? (String(index + 1) + ". ") : ""
+    if (lt !== "") {
+        var song = (la !== "" && lt.toLowerCase().indexOf(la.toLowerCase()) < 0) ? (la + " - " + lt) : lt
+        var stationTag = (ls !== "" && song.toLowerCase().indexOf(ls.toLowerCase()) < 0) ? ("  //  " + ls) : ""
+        return idx + song.toUpperCase() + stationTag.toUpperCase() + " [LIVE]"
+    }
     var label = trackLabel(track)
     if (label === "")
         return "EOX // ECHOES OF XMMS — DROP FILES OR CLICK EJECT"
-    var idx = (index !== undefined && index >= 0) ? (String(index + 1) + ". ") : ""
     var dur = num(track && track.duration, 0)
-    var durTag = dur > 0 ? (" (" + formatTime(dur, false, 0) + ")") : ""
+    var durTag = dur > 0
+        ? (" (" + formatTime(dur, false, 0) + ")")
+        : ((track && track.isLive === true) ? " [LIVE]" : "")
     return idx + label.toUpperCase() + durTag
 }
 
@@ -116,6 +126,8 @@ function normalizeTrack(raw) {
             album: "",
             artUrl: "",
             isStream: isStreamUrl(p),
+            directStream: false,
+            isLive: false,
             duration: 0,
             bitrate: 0,
             sampleRate: 0,
@@ -134,6 +146,8 @@ function normalizeTrack(raw) {
         album: String(raw.album || "").trim(),
         artUrl: String(raw.artUrl || "").trim(),
         isStream: raw.isStream === true || isStreamUrl(path),
+        directStream: raw.directStream === true,
+        isLive: raw.isLive === true,
         duration: Math.max(0, num(raw.duration, 0)),
         bitrate: Math.max(0, Math.round(num(raw.bitrate, 0))),
         sampleRate: Math.max(0, Math.round(num(raw.sampleRate, 0))),
@@ -230,6 +244,71 @@ function parseM3u(text, baseDir) {
         pendingDur = 0
     }
     return out.filter(function(x) { return x !== null })
+}
+
+function parsePls(text, baseDir) {
+    var lines = String(text || "").split(/\r?\n/)
+    var base = String(baseDir || "").replace(/\/+$/, "")
+    var files = {}
+    var titles = {}
+    var lengths = {}
+    for (var i = 0; i < lines.length; i++) {
+        var line = lines[i].trim()
+        if (line === "" || line.charAt(0) === "#" || line.charAt(0) === ";" || line.charAt(0) === "[")
+            continue
+        var m = /^(file|title|length)(\d+)\s*=\s*(.*)$/i.exec(line)
+        if (!m)
+            continue
+        var key = m[1].toLowerCase()
+        var idx = parseInt(m[2], 10)
+        var val = m[3].trim()
+        if (key === "file") files[idx] = val
+        else if (key === "title") titles[idx] = val
+        else if (key === "length") lengths[idx] = val
+    }
+    var keys = Object.keys(files).map(function(k) { return parseInt(k, 10) }).sort(function(a, b) { return a - b })
+    var out = []
+    for (var j = 0; j < keys.length; j++) {
+        var id = keys[j]
+        var path = files[id]
+        if (!path)
+            continue
+        if (path.indexOf("file://") === 0) {
+            try { path = decodeURIComponent(path.slice(7)) } catch (e) { path = path.slice(7) }
+        } else if (path.charAt(0) !== "/" && path.indexOf("://") < 0 && base !== "") {
+            path = base + "/" + path
+        }
+        var rawLen = parseFloat(lengths[id])
+        var dur = (isFinite(rawLen) && rawLen > 0) ? rawLen : 0
+        var stream = isStreamUrl(path)
+        var rawTitle = String(titles[id] || "").trim()
+        var artist = ""
+        var title = rawTitle
+        if (!stream) {
+            var sep = rawTitle.indexOf(" - ")
+            if (sep > 0) {
+                artist = rawTitle.slice(0, sep).trim()
+                title = rawTitle.slice(sep + 3).trim()
+            }
+        }
+        out.push(normalizeTrack({
+            path: path,
+            artist: artist,
+            title: title,
+            duration: dur,
+            isStream: stream,
+            directStream: stream,
+            isLive: stream && dur <= 0
+        }))
+    }
+    return out.filter(function(x) { return x !== null })
+}
+
+function parsePlaylist(text, filePath) {
+    var trimmed = String(text || "").trim()
+    if (extOf(filePath) === "pls" || /^\[playlist\]/i.test(trimmed))
+        return parsePls(text, dirName(filePath))
+    return parseM3u(text, dirName(filePath))
 }
 
 function serializeM3u(tracks) {

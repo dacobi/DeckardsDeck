@@ -283,8 +283,10 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: 178
             elide: Text.ElideRight
-            text: EoxService.ytdlpStatus !== "" ? EoxService.ytdlpStatus : EoxService.marqueeTitle
-            color: mt.accentCyan
+            text: EoxService.lastError !== ""
+                ? ("ERR: " + EoxService.lastError.toUpperCase())
+                : (EoxService.ytdlpStatus !== "" ? EoxService.ytdlpStatus : EoxService.marqueeTitle)
+            color: EoxService.lastError !== "" ? "#ff5c7a" : mt.accentCyan
             font.family: mt.monoFontFamily
             font.pixelSize: 10
             font.weight: Font.Bold

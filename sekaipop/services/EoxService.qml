@@ -63,6 +63,9 @@ Singleton {
     property int sampleRate: 0
     property int channels: 2
     property string artUrl: ""
+    property string liveStreamTitle: ""
+    property string liveStreamArtist: ""
+    property string liveStationName: ""
     property var bars: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     property var wave: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     property string lastError: ""
@@ -219,7 +222,7 @@ Singleton {
         for (let offset = 1; offset <= n; offset++) {
             const idx = (base + offset) % n
             const t = list[idx]
-            if (!t || !EM.isStreamUrl(t.path))
+            if (!t || !EM.isStreamUrl(t.path) || t.directStream === true)
                 continue
             if (root.isStreamCached(t.path, root.streamCacheVersion))
                 continue
@@ -277,7 +280,7 @@ Singleton {
     }
 
     function requestUrlBar() {
-        if (!root.enabled || !root.ytdlpEnabled)
+        if (!root.enabled)
             return
         if (!root.shown)
             root.open()
@@ -291,10 +294,6 @@ Singleton {
     function addStreamUrl(rawUrl, autoplay) {
         if (!root.enabled)
             return false
-        if (!root.ytdlpEnabled) {
-            root.lastError = "Enable yt-dlp in Edit Desktop -> EOX"
-            return false
-        }
         const url = String(rawUrl || "").trim()
         if (!EM.isStreamUrl(url)) {
             root.lastError = "Enter a valid http(s):// URL"
@@ -308,7 +307,7 @@ Singleton {
         root._inspectAutoplay = autoplay === true
         root.ytdlpBusy = true
         root.ytdlpStatus = "FETCHING URL METADATA..."
-        ytdlpInspectProc.command = ["bash", root.ytdlpScript, "inspect", url]
+        ytdlpInspectProc.command = ["bash", root.ytdlpScript, "inspect", url, root.ytdlpEnabled ? "1" : "0"]
         ytdlpInspectProc.running = true
         return true
     }
@@ -327,7 +326,7 @@ Singleton {
         root._resolveGotOutput = false
         root.ytdlpBusy = true
         root.ytdlpStatus = (statusLabel && statusLabel !== "") ? statusLabel : "RESOLVING STREAM..."
-        ytdlpResolveProc.command = ["bash", root.ytdlpScript, "resolve", url]
+        ytdlpResolveProc.command = ["bash", root.ytdlpScript, "resolve", url, root.ytdlpEnabled ? "1" : "0"]
         ytdlpResolveProc.running = true
     }
 
@@ -508,7 +507,7 @@ Singleton {
                 const next = root._inspectQueue[0]
                 root._inspectQueue = root._inspectQueue.slice(1)
                 root._inspectAutoplay = next.autoplay === true
-                ytdlpInspectProc.command = ["bash", root.ytdlpScript, "inspect", next.url]
+                ytdlpInspectProc.command = ["bash", root.ytdlpScript, "inspect", next.url, root.ytdlpEnabled ? "1" : "0"]
                 ytdlpInspectProc.running = true
             } else if (!ytdlpResolveProc.running && !streamRetryTimer.running) {
                 root.ytdlpBusy = false
@@ -527,6 +526,23 @@ Singleton {
             const job = root._activeStreamLoad
             if (!job || job.serial !== root._resolveSerial)
                 return
+            if (job.direct === true) {
+                root.ytdlpBusy = true
+                root.ytdlpStatus = "RETRY " + job.attempt + "/" + job.maxRetries + "..."
+                const tr = job.track || ({})
+                root.sendCmd({
+                    cmd: "load",
+                    path: job.url,
+                    sourcePath: job.url,
+                    headers: "",
+                    title: tr.title || "",
+                    artist: tr.artist || "",
+                    album: tr.album || "",
+                    artUrl: tr.artUrl || "",
+                    autoplay: true
+                })
+                return
+            }
             root._startStreamResolve(job.serial, job.url, job.track, "RETRY " + job.attempt + "/" + job.maxRetries + "...")
         }
     }
@@ -545,7 +561,7 @@ Singleton {
                 return
             root._prefetchActiveUrl = cand.url
             root._prefetchActiveTrack = cand.track
-            ytdlpPrefetchProc.command = ["bash", root.ytdlpScript, "resolve", cand.url]
+            ytdlpPrefetchProc.command = ["bash", root.ytdlpScript, "resolve", cand.url, "1"]
             ytdlpPrefetchProc.running = true
         }
     }
@@ -611,6 +627,8 @@ Singleton {
                 }
                 const srcUrl = root._resolveActiveUrl
                 const tr = root._resolveActiveTrack || ({})
+                const isDirect = res.directStream === true
+                const isLive = res.isLive === true
                 const entry = {
                     streamUrl: String(res.streamUrl || ""),
                     headers: String(res.headers || ""),
@@ -619,9 +637,12 @@ Singleton {
                     album: String(res.album || tr.album || ""),
                     duration: Number(res.duration) > 0 ? Number(res.duration) : Number(tr.duration || 0),
                     artUrl: String(res.artUrl || ""),
+                    directStream: isDirect,
+                    isLive: isLive,
                     expiresAt: Date.now() + 7200 * 1000
                 }
-                root._cacheStreamEntry(srcUrl, entry)
+                if (!isDirect)
+                    root._cacheStreamEntry(srcUrl, entry)
 
                 root.patchTrackMeta({
                     path: srcUrl,
@@ -629,7 +650,9 @@ Singleton {
                     artist: entry.artist,
                     album: entry.album,
                     duration: entry.duration,
-                    artUrl: entry.artUrl
+                    artUrl: entry.artUrl,
+                    directStream: isDirect,
+                    isLive: isLive
                 })
                 root.lastError = ""
                 if (entry.artUrl !== "")
@@ -668,7 +691,13 @@ Singleton {
         }
     }
 
-    readonly property string marqueeTitle: EM.displayTitle(root.currentTrack, root.currentIndex)
+    readonly property string marqueeTitle: EM.displayTitle(
+        root.currentTrack,
+        root.currentIndex,
+        root.liveStreamTitle,
+        root.liveStreamArtist,
+        root.liveStationName || (root.currentTrack && root.currentTrack.isLive ? EM.trackLabel(root.currentTrack) : "")
+    )
     readonly property string formattedClock: EM.formatTime(root.position, root.timeRemaining, root.duration)
     readonly property real totalPlaylistDuration: {
         let sum = 0
@@ -829,6 +858,36 @@ Singleton {
             root.patchTrackMeta(msg)
             if (EM.isStreamUrl(trackPath))
                 root._scheduleNextPrefetch(1500)
+        } else if (msg.type === "icy_meta") {
+            const p = String(msg.path || "")
+            if (root.currentTrack && p === root.currentTrack.path) {
+                const st = String(msg.title || msg.streamTitle || "").trim()
+                const sa = String(msg.artist || "").trim()
+                const station = String(msg.station || "").trim()
+                if (st !== "") {
+                    root.liveStreamTitle = st
+                    root.liveStreamArtist = sa
+                }
+                if (station !== "")
+                    root.liveStationName = station
+                const curTitle = String(root.currentTrack.title || "").trim()
+                const looksBare = curTitle === "" || curTitle.indexOf("://") >= 0
+                    || curTitle === EM.baseNameNoExt(root.currentTrack.path)
+                if (station !== "" && looksBare) {
+                    root.patchTrackMeta({
+                        path: p,
+                        title: station,
+                        directStream: true,
+                        isLive: true
+                    })
+                } else if (root.currentTrack.isLive !== true) {
+                    root.patchTrackMeta({
+                        path: p,
+                        directStream: true,
+                        isLive: true
+                    })
+                }
+            }
         } else if (msg.type === "probe_result") {
             root.patchTrackMeta(msg)
         } else if (msg.type === "eof") {
@@ -893,12 +952,15 @@ Singleton {
             const nAlbum = msg.album ? String(msg.album) : t.album
             const nArtUrl = msg.artUrl ? String(msg.artUrl) : (t.artUrl || "")
             const nIsStream = t.isStream === true || EM.isStreamUrl(t.path)
+            const nDirectStream = msg.directStream === true || t.directStream === true
+            const nIsLive = msg.isLive === true || t.isLive === true
             const nDuration = Number(msg.duration) > 0 ? Number(msg.duration) : t.duration
             const nBitrate = Number(msg.bitrate) > 0 ? Math.round(Number(msg.bitrate)) : t.bitrate
             const nSampleRate = Number(msg.sampleRate) > 0 ? Math.round(Number(msg.sampleRate)) : t.sampleRate
             const nChannels = Number(msg.channels) > 0 ? Math.round(Number(msg.channels)) : t.channels
             if (nTitle === t.title && nArtist === t.artist && nAlbum === t.album
                 && nArtUrl === (t.artUrl || "") && nIsStream === (t.isStream === true)
+                && nDirectStream === (t.directStream === true) && nIsLive === (t.isLive === true)
                 && nDuration === t.duration && nBitrate === t.bitrate
                 && nSampleRate === t.sampleRate && nChannels === t.channels) {
                 return t
@@ -911,6 +973,8 @@ Singleton {
                 album: nAlbum,
                 artUrl: nArtUrl,
                 isStream: nIsStream,
+                directStream: nDirectStream,
+                isLive: nIsLive,
                 duration: nDuration,
                 bitrate: nBitrate,
                 sampleRate: nSampleRate,
@@ -942,18 +1006,48 @@ Singleton {
         root.bitrate = Number(tr.bitrate) || 0
         root.sampleRate = Number(tr.sampleRate) || 0
         root.channels = Number(tr.channels) || 2
+        root.liveStreamTitle = ""
+        root.liveStreamArtist = ""
+        root.liveStationName = tr.isLive === true ? String(tr.title || "") : ""
         root.lastError = ""
 
         if (EM.isStreamUrl(tr.path)) {
-            if (!root.ytdlpEnabled) {
-                root._activeStreamLoad = null
-                root.lastError = "Enable yt-dlp in Edit Desktop -> EOX"
-                return
-            }
             if (root._prefetchFailed[tr.path]) {
                 const nextFail = Object.assign({}, root._prefetchFailed)
                 delete nextFail[tr.path]
                 root._prefetchFailed = nextFail
+            }
+            if (tr.directStream === true) {
+                if (ytdlpResolveProc.running) {
+                    root._resolveQueuedJob = null
+                    ytdlpResolveProc.running = false
+                }
+                root._activeStreamLoad = {
+                    serial: serial,
+                    index: idx,
+                    url: tr.path,
+                    track: tr,
+                    attempt: 0,
+                    maxRetries: root.ytdlpRetries,
+                    autoAdvance: isAutoAdvance === true,
+                    direct: true
+                }
+                root.artUrl = tr.artUrl || ""
+                root.ytdlpBusy = true
+                root.ytdlpStatus = "CONNECTING TO STREAM..."
+                root.sendCmd({
+                    cmd: "load",
+                    path: tr.path,
+                    sourcePath: tr.path,
+                    headers: "",
+                    title: tr.title || "",
+                    artist: tr.artist || "",
+                    album: tr.album || "",
+                    artUrl: tr.artUrl || "",
+                    autoplay: true
+                })
+                root.persist()
+                return
             }
             root._activeStreamLoad = {
                 serial: serial,
@@ -962,7 +1056,8 @@ Singleton {
                 track: tr,
                 attempt: 0,
                 maxRetries: root.ytdlpRetries,
-                autoAdvance: isAutoAdvance === true
+                autoAdvance: isAutoAdvance === true,
+                direct: false
             }
             const cached = root._streamCache[tr.path]
             if (cached && cached.streamUrl && cached.expiresAt > Date.now()) {
@@ -1046,6 +1141,9 @@ Singleton {
         }
         root.sendCmd({ cmd: "stop" })
         root.position = 0
+        root.liveStreamTitle = ""
+        root.liveStreamArtist = ""
+        root.liveStationName = ""
     }
 
     function next() {
@@ -2696,7 +2794,7 @@ Singleton {
             else
                 paths.push(p)
         }
-        if (streamUrls.length > 0 && root.ytdlpEnabled) {
+        if (streamUrls.length > 0) {
             for (let s = 0; s < streamUrls.length; s++)
                 root.addStreamUrl(streamUrls[s], root.playlist.length === 0 && paths.length === 0 && s === 0)
         }
@@ -2724,7 +2822,7 @@ Singleton {
                         return
                     const filePath = raw.slice(0, nl).trim()
                     const body = raw.slice(nl + 1)
-                    const tracks = EM.parseM3u(body, EM.dirName(filePath))
+                    const tracks = EM.parsePlaylist(body, filePath)
                     if (tracks.length > 0)
                         root.addTracks(tracks, root._pickAutoplay, forcePlay)
                 } else if (root._pickMode === "files" || root._pickMode === "dir" || root._pickMode === "scan") {

@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
-# Opt-in yt-dlp helper for Echoes Of XMMS (EOX).
+# Opt-in yt-dlp + native internet radio / playlist helper for Echoes Of XMMS (EOX).
 #
 # Subcommands:
-#   eox-ytdlp.sh check          -> JSON { available, path, version }
-#   eox-ytdlp.sh inspect <url>  -> JSON { ok, isPlaylist, playlistTitle, tracks: [...] }
-#   eox-ytdlp.sh resolve <url>  -> JSON { ok, sourceUrl, streamUrl, headers, title, artist, album, duration, artUrl }
+#   eox-ytdlp.sh check                    -> JSON { available, path, version }
+#   eox-ytdlp.sh inspect <url> [0|1]      -> JSON { ok, isPlaylist, playlistTitle, tracks: [...] }
+#   eox-ytdlp.sh resolve <url> [0|1]      -> JSON { ok, sourceUrl, streamUrl, headers, title, artist, album, duration, artUrl, directStream, isLive }
+#
+# Native handling (works even with yt-dlp disabled/uninstalled):
+#   - Remote .m3u/.m3u8 (including headerless classic radio M3U) and .pls playlists
+#   - Direct HTTP/HTTPS audio & Icecast/Shoutcast streams (audio/*, icy-* headers)
+# Web pages (YouTube, SoundCloud, etc.) fall through to yt-dlp when enabled.
 
 set -u
 
@@ -50,12 +55,8 @@ PY
     exit 0
 fi
 
-if [ -z "$YTDLP_PATH" ]; then
-    printf '{"ok":false,"error":"yt-dlp is not installed (enable YT-DLP in Edit Desktop -> EOX)"}\n'
-    exit 0
-fi
-
 URL="${1:-}"
+ALLOW_YTDLP="${2:-1}"
 if [ -z "$URL" ]; then
     printf '{"ok":false,"error":"Missing URL"}\n'
     exit 0
@@ -63,13 +64,290 @@ fi
 
 case "$CMD" in
     inspect)
-        python3 - "$YTDLP_PATH" "$URL" <<'PY'
-import json, subprocess, sys
+        python3 - "$YTDLP_PATH" "$URL" "$ALLOW_YTDLP" <<'PY'
+import http.client, json, re, subprocess, sys, urllib.error, urllib.parse, urllib.request
 
-ytdlp, url = sys.argv[1], sys.argv[2]
+ytdlp, url, allow_ytdlp = sys.argv[1], sys.argv[2], (sys.argv[3] != "0")
+
+AUDIO_EXTS = {
+    ".mp3", ".ogg", ".oga", ".opus", ".flac", ".aac", ".m4a", ".wav",
+    ".wma", ".webm", ".mka", ".aiff", ".aif", ".spx", ".mp2",
+}
+M3U_CTYPES = {
+    "audio/mpegurl", "audio/x-mpegurl", "application/vnd.apple.mpegurl",
+    "application/x-mpegurl", "application/mpegurl",
+}
+PLS_CTYPES = {
+    "audio/x-scpls", "application/pls+xml", "application/x-scpls",
+}
+UA = "EchoesOfXMMS/1.0"
 
 def clean_str(v):
     return str(v).strip() if v is not None else ""
+
+def url_basename(u):
+    try:
+        p = urllib.parse.urlparse(u)
+        seg = urllib.parse.unquote((p.path or "").rstrip("/").rsplit("/", 1)[-1])
+        if seg:
+            return re.sub(r"\.(m3u8?|pls|mp3|ogg|opus|flac|aac|wav|m4a)$", "", seg, flags=re.I)
+        return p.netloc or u
+    except Exception:
+        return u
+
+def url_ext(u):
+    try:
+        path = (urllib.parse.urlparse(u).path or "").lower()
+        dot = path.rfind(".")
+        slash = path.rfind("/")
+        return path[dot:] if dot > slash else ""
+    except Exception:
+        return ""
+
+def parse_int(v, default=0):
+    try:
+        return max(0, int(float(str(v).strip())))
+    except Exception:
+        return default
+
+def probe_stream_headers(target_url, timeout=4.5):
+    """Open a lightweight GET with Icy-MetaData: 1 and inspect response headers only."""
+    req = urllib.request.Request(target_url, headers={"User-Agent": UA, "Icy-MetaData": "1", "Accept": "*/*"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            final_url = resp.geturl() or target_url
+            hdrs = {k.lower(): clean_str(v) for k, v in resp.headers.items()}
+            ctype = hdrs.get("content-type", "").split(";", 1)[0].strip().lower()
+            has_icy = any(k.startswith("icy-") or k.startswith("ice-") for k in hdrs)
+            clen = hdrs.get("content-length", "")
+            ext = url_ext(final_url) or url_ext(target_url)
+
+            if ctype in M3U_CTYPES or (ext in (".m3u", ".m3u8") and ctype not in ("text/html", "application/xhtml+xml")):
+                body = resp.read(256 * 1024).decode("utf-8", errors="replace")
+                return {"kind": "m3u", "url": final_url, "body": body, "headers": hdrs, "ctype": ctype}
+
+            if ctype in PLS_CTYPES or (ext == ".pls" and ctype not in ("text/html", "application/xhtml+xml")):
+                body = resp.read(256 * 1024).decode("utf-8", errors="replace")
+                return {"kind": "pls", "url": final_url, "body": body, "headers": hdrs, "ctype": ctype}
+
+            is_audio = (
+                ctype.startswith("audio/")
+                or ctype in ("application/ogg", "video/ogg")
+                or has_icy
+                or (ext in AUDIO_EXTS and ctype not in ("text/html", "application/xhtml+xml", "application/json"))
+            )
+            if is_audio:
+                is_live = has_icy or (clen == "" or clen == "0")
+                return {
+                    "kind": "audio",
+                    "url": final_url,
+                    "headers": hdrs,
+                    "ctype": ctype,
+                    "title": hdrs.get("icy-name", "") or url_basename(final_url),
+                    "album": hdrs.get("icy-genre", ""),
+                    "bitrate": parse_int(hdrs.get("icy-br", "")),
+                    "isLive": is_live,
+                }
+
+            # Small text/plain body might still be a headerless .m3u or [playlist] .pls
+            if ctype == "text/plain" and (clen == "" or parse_int(clen, 999999) <= 65536):
+                body = resp.read(64 * 1024).decode("utf-8", errors="replace")
+                stripped = body.lstrip()
+                if stripped.lower().startswith("[playlist]"):
+                    return {"kind": "pls", "url": final_url, "body": body, "headers": hdrs, "ctype": ctype}
+                if stripped.startswith("#EXTM3U"):
+                    return {"kind": "m3u", "url": final_url, "body": body, "headers": hdrs, "ctype": ctype}
+                non_empty = [ln.strip() for ln in body.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+                if non_empty and all(re.match(r"^https?://\S+$", ln, re.I) for ln in non_empty[:8]):
+                    return {"kind": "m3u", "url": final_url, "body": body, "headers": hdrs, "ctype": ctype}
+
+            return {"kind": "other", "url": final_url, "ctype": ctype}
+    except http.client.BadStatusLine as exc:
+        # Classic Shoutcast v1 responds with "ICY 200 OK" instead of "HTTP/1.x 200 OK"
+        if "ICY" in str(exc).upper():
+            return {
+                "kind": "audio",
+                "url": target_url,
+                "headers": {},
+                "ctype": "audio/mpeg",
+                "title": url_basename(target_url),
+                "album": "",
+                "bitrate": 0,
+                "isLive": True,
+            }
+        return {"kind": "other", "url": target_url, "ctype": ""}
+    except Exception:
+        return {"kind": "other", "url": target_url, "ctype": ""}
+
+def parse_pls_entries(body, base_url):
+    files = {}
+    titles = {}
+    lengths = {}
+    for raw in body.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or line.startswith(";") or line.startswith("["):
+            continue
+        m = re.match(r"^(file|title|length)(\d+)\s*=\s*(.*)$", line, re.I)
+        if not m:
+            continue
+        k = m.group(1).lower()
+        idx = int(m.group(2))
+        val = m.group(3).strip()
+        if k == "file":
+            files[idx] = urllib.parse.urljoin(base_url, val)
+        elif k == "title":
+            titles[idx] = val
+        elif k == "length":
+            lengths[idx] = val
+    out = []
+    for idx in sorted(files.keys()):
+        u = files[idx]
+        if not re.match(r"^https?://\S+$", u, re.I):
+            continue
+        raw_len = lengths.get(idx, "")
+        try:
+            dur = float(raw_len)
+            dur = dur if dur > 0 else 0.0
+        except Exception:
+            dur = 0.0
+        out.append({"url": u, "title": titles.get(idx, ""), "duration": dur})
+    return out
+
+def parse_m3u_entries(body, base_url):
+    # Detect HLS adaptive/segmented manifests; FFmpeg plays these directly as a single stream
+    for raw in body.splitlines()[:25]:
+        s = raw.strip()
+        if s.startswith(("#EXT-X-TARGETDURATION", "#EXT-X-STREAM-INF", "#EXT-X-VERSION", "#EXT-X-MEDIA-SEQUENCE")):
+            return None
+    out = []
+    pending_title = ""
+    pending_dur = 0.0
+    for raw in body.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("#EXTINF:"):
+            part = line[8:]
+            if "," in part:
+                d_str, t_str = part.split(",", 1)
+                try:
+                    d = float(d_str.strip())
+                    pending_dur = d if d > 0 else 0.0
+                except Exception:
+                    pending_dur = 0.0
+                pending_title = t_str.strip()
+            continue
+        if line.startswith("#"):
+            continue
+        u = urllib.parse.urljoin(base_url, line)
+        if re.match(r"^https?://\S+$", u, re.I):
+            out.append({"url": u, "title": pending_title, "duration": pending_dur})
+        pending_title = ""
+        pending_dur = 0.0
+    return out
+
+def resolve_native_inspect(target_url, depth=0):
+    info = probe_stream_headers(target_url, timeout=8.0 if depth == 0 else 4.5)
+    kind = info.get("kind")
+    if kind == "audio":
+        return {
+            "ok": True,
+            "isPlaylist": False,
+            "playlistTitle": "",
+            "tracks": [{
+                "path": info["url"],
+                "title": info.get("title") or url_basename(info["url"]),
+                "artist": "",
+                "album": info.get("album", ""),
+                "duration": 0.0,
+                "bitrate": info.get("bitrate", 0),
+                "artUrl": "",
+                "isStream": True,
+                "directStream": True,
+                "isLive": info.get("isLive", True),
+            }],
+        }
+    if kind in ("m3u", "pls"):
+        entries = parse_m3u_entries(info["body"], info["url"]) if kind == "m3u" else parse_pls_entries(info["body"], info["url"])
+        if entries is None:
+            # HLS playlist -> let FFmpeg play the .m3u8 URL directly
+            return {
+                "ok": True,
+                "isPlaylist": False,
+                "playlistTitle": "",
+                "tracks": [{
+                    "path": info["url"],
+                    "title": url_basename(info["url"]),
+                    "artist": "",
+                    "album": "",
+                    "duration": 0.0,
+                    "artUrl": "",
+                    "isStream": True,
+                    "directStream": True,
+                    "isLive": True,
+                }],
+            }
+        tracks = []
+        probed_count = 0
+        for e in entries[:200]:
+            eu = e["url"]
+            etitle = clean_str(e.get("title"))
+            edur = float(e.get("duration") or 0.0)
+            ebitrate = 0
+            ealbum = ""
+            elive = edur <= 0.0
+            # Probe first few entries so bare stream URLs in .m3u/.pls get their real station icy-name
+            if probed_count < 6:
+                probed_count += 1
+                sub = probe_stream_headers(eu, timeout=4.5)
+                if sub.get("kind") in ("m3u", "pls") and depth < 2:
+                    nested = resolve_native_inspect(eu, depth + 1)
+                    if nested and nested.get("ok") and nested.get("tracks"):
+                        tracks.extend(nested["tracks"])
+                        continue
+                elif sub.get("kind") == "audio":
+                    eu = sub["url"]
+                    if not etitle and sub.get("title"):
+                        etitle = sub["title"]
+                    ealbum = sub.get("album", "")
+                    ebitrate = sub.get("bitrate", 0)
+                    elive = sub.get("isLive", elive)
+            artist = ""
+            title = etitle or url_basename(eu)
+            if " - " in etitle and not elive:
+                artist, title = [s.strip() for s in etitle.split(" - ", 1)]
+            tracks.append({
+                "path": eu,
+                "title": title,
+                "artist": artist,
+                "album": ealbum,
+                "duration": edur,
+                "bitrate": ebitrate,
+                "artUrl": "",
+                "isStream": True,
+                "directStream": True,
+                "isLive": elive,
+            })
+        if tracks:
+            return {
+                "ok": True,
+                "isPlaylist": len(tracks) > 1,
+                "playlistTitle": url_basename(info["url"]),
+                "tracks": tracks,
+            }
+    return None
+
+native = resolve_native_inspect(url)
+if native is not None:
+    print(json.dumps(native))
+    sys.exit(0)
+
+if not allow_ytdlp:
+    print(json.dumps({"ok": False, "error": "Enable YT-DLP in Edit Desktop -> EOX for web URLs"}))
+    sys.exit(0)
+if not ytdlp:
+    print(json.dumps({"ok": False, "error": "yt-dlp is not installed (enable YT-DLP in Edit Desktop -> EOX)"}))
+    sys.exit(0)
 
 def pick_artist(item, fallback=""):
     for k in ("artist", "creator", "uploader", "channel"):
@@ -203,13 +481,141 @@ PY
         ;;
 
     resolve)
-        python3 - "$YTDLP_PATH" "$URL" <<'PY'
-import hashlib, json, os, subprocess, sys, urllib.parse, urllib.request
+        python3 - "$YTDLP_PATH" "$URL" "$ALLOW_YTDLP" <<'PY'
+import hashlib, http.client, json, os, re, subprocess, sys, urllib.parse, urllib.request
 
-ytdlp, url = sys.argv[1], sys.argv[2]
+ytdlp, url, allow_ytdlp = sys.argv[1], sys.argv[2], (sys.argv[3] != "0")
+UA = "EchoesOfXMMS/1.0"
+AUDIO_EXTS = {
+    ".mp3", ".ogg", ".oga", ".opus", ".flac", ".aac", ".m4a", ".wav",
+    ".wma", ".webm", ".mka", ".aiff", ".aif", ".spx", ".mp2",
+}
+M3U_CTYPES = {
+    "audio/mpegurl", "audio/x-mpegurl", "application/vnd.apple.mpegurl",
+    "application/x-mpegurl", "application/mpegurl",
+}
+PLS_CTYPES = {
+    "audio/x-scpls", "application/pls+xml", "application/x-scpls",
+}
 
 def clean_str(v):
     return str(v).strip() if v is not None else ""
+
+def url_basename(u):
+    try:
+        p = urllib.parse.urlparse(u)
+        seg = urllib.parse.unquote((p.path or "").rstrip("/").rsplit("/", 1)[-1])
+        if seg:
+            return re.sub(r"\.(m3u8?|pls|mp3|ogg|opus|flac|aac|wav|m4a)$", "", seg, flags=re.I)
+        return p.netloc or u
+    except Exception:
+        return u
+
+def url_ext(u):
+    try:
+        path = (urllib.parse.urlparse(u).path or "").lower()
+        dot = path.rfind(".")
+        slash = path.rfind("/")
+        return path[dot:] if dot > slash else ""
+    except Exception:
+        return ""
+
+def try_native_resolve(target_url, depth=0):
+    req = urllib.request.Request(target_url, headers={"User-Agent": UA, "Icy-MetaData": "1", "Accept": "*/*"})
+    try:
+        with urllib.request.urlopen(req, timeout=6.0) as resp:
+            final_url = resp.geturl() or target_url
+            hdrs = {k.lower(): clean_str(v) for k, v in resp.headers.items()}
+            ctype = hdrs.get("content-type", "").split(";", 1)[0].strip().lower()
+            has_icy = any(k.startswith("icy-") or k.startswith("ice-") for k in hdrs)
+            clen = hdrs.get("content-length", "")
+            ext = url_ext(final_url) or url_ext(target_url)
+
+            if depth < 2 and (ctype in M3U_CTYPES or (ext in (".m3u", ".m3u8") and ctype not in ("text/html", "application/xhtml+xml"))):
+                body = resp.read(256 * 1024).decode("utf-8", errors="replace")
+                if any(ln.strip().startswith(("#EXT-X-TARGETDURATION", "#EXT-X-STREAM-INF")) for ln in body.splitlines()[:25]):
+                    return {
+                        "ok": True, "sourceUrl": target_url, "streamUrl": final_url, "headers": "",
+                        "title": url_basename(final_url), "artist": "", "album": "", "duration": 0.0,
+                        "artUrl": "", "directStream": True, "isLive": True,
+                    }
+                for ln in body.splitlines():
+                    s = ln.strip()
+                    if s and not s.startswith("#"):
+                        nxt = urllib.parse.urljoin(final_url, s)
+                        if re.match(r"^https?://\S+$", nxt, re.I):
+                            sub = try_native_resolve(nxt, depth + 1)
+                            if sub:
+                                sub["sourceUrl"] = target_url
+                                return sub
+                            return {
+                                "ok": True, "sourceUrl": target_url, "streamUrl": nxt, "headers": "",
+                                "title": url_basename(nxt), "artist": "", "album": "", "duration": 0.0,
+                                "artUrl": "", "directStream": True, "isLive": True,
+                            }
+                return None
+
+            if depth < 2 and (ctype in PLS_CTYPES or (ext == ".pls" and ctype not in ("text/html", "application/xhtml+xml"))):
+                body = resp.read(256 * 1024).decode("utf-8", errors="replace")
+                for ln in body.splitlines():
+                    m = re.match(r"^file\d+\s*=\s*(.*)$", ln.strip(), re.I)
+                    if m:
+                        nxt = urllib.parse.urljoin(final_url, m.group(1).strip())
+                        if re.match(r"^https?://\S+$", nxt, re.I):
+                            sub = try_native_resolve(nxt, depth + 1)
+                            if sub:
+                                sub["sourceUrl"] = target_url
+                                return sub
+                            return {
+                                "ok": True, "sourceUrl": target_url, "streamUrl": nxt, "headers": "",
+                                "title": url_basename(nxt), "artist": "", "album": "", "duration": 0.0,
+                                "artUrl": "", "directStream": True, "isLive": True,
+                            }
+                return None
+
+            is_audio = (
+                ctype.startswith("audio/")
+                or ctype in ("application/ogg", "video/ogg")
+                or has_icy
+                or (ext in AUDIO_EXTS and ctype not in ("text/html", "application/xhtml+xml", "application/json"))
+            )
+            if is_audio:
+                return {
+                    "ok": True,
+                    "sourceUrl": target_url,
+                    "streamUrl": final_url,
+                    "headers": "",
+                    "title": hdrs.get("icy-name", "") or url_basename(final_url),
+                    "artist": "",
+                    "album": hdrs.get("icy-genre", ""),
+                    "duration": 0.0,
+                    "artUrl": "",
+                    "directStream": True,
+                    "isLive": has_icy or (clen == "" or clen == "0"),
+                }
+            return None
+    except http.client.BadStatusLine as exc:
+        if "ICY" in str(exc).upper():
+            return {
+                "ok": True, "sourceUrl": target_url, "streamUrl": target_url, "headers": "",
+                "title": url_basename(target_url), "artist": "", "album": "", "duration": 0.0,
+                "artUrl": "", "directStream": True, "isLive": True,
+            }
+        return None
+    except Exception:
+        return None
+
+native_res = try_native_resolve(url)
+if native_res is not None:
+    print(json.dumps(native_res))
+    sys.exit(0)
+
+if not allow_ytdlp:
+    print(json.dumps({"ok": False, "error": "Enable YT-DLP in Edit Desktop -> EOX for web URLs"}))
+    sys.exit(0)
+if not ytdlp:
+    print(json.dumps({"ok": False, "error": "yt-dlp is not installed (enable YT-DLP in Edit Desktop -> EOX)"}))
+    sys.exit(0)
 
 def pick_artist(item):
     for k in ("artist", "creator", "uploader", "channel"):

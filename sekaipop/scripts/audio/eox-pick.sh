@@ -40,11 +40,11 @@ case "$MODE" in
             zenity --file-selection --multiple --separator=$'\n' \
                 --title="EOX — Select Audio Files" \
                 --filename="$START_DIR/" \
-                --file-filter="Audio & Playlists | *.mp3 *.flac *.ogg *.opus *.wav *.m4a *.aac *.wma *.aiff *.wv *.ape *.mka *.webm *.mod *.xm *.it *.s3m *.m3u *.m3u8" \
+                --file-filter="Audio & Playlists | *.mp3 *.flac *.ogg *.opus *.wav *.m4a *.aac *.wma *.aiff *.wv *.ape *.mka *.webm *.mod *.xm *.it *.s3m *.m3u *.m3u8 *.pls" \
                 --file-filter="All files | *" 2>/dev/null || true
         elif command -v kdialog >/dev/null 2>&1; then
             kdialog --getopenfilename --multiple --separate-output "$START_DIR" \
-                "Audio Files (*.mp3 *.flac *.ogg *.opus *.wav *.m4a *.aac *.m3u *.m3u8);;All Files (*)" \
+                "Audio Files (*.mp3 *.flac *.ogg *.opus *.wav *.m4a *.aac *.m3u *.m3u8 *.pls);;All Files (*)" \
                 --title "EOX — Select Audio Files" 2>/dev/null || true
         fi
         ;;
@@ -69,10 +69,10 @@ case "$MODE" in
             picked=$(zenity --file-selection \
                 --title="EOX — Load Playlist" \
                 --filename="$START_DIR/" \
-                --file-filter="M3U Playlists | *.m3u *.m3u8" 2>/dev/null || true)
+                --file-filter="Playlists | *.m3u *.m3u8 *.pls" 2>/dev/null || true)
         elif command -v kdialog >/dev/null 2>&1; then
             picked=$(kdialog --getopenfilename "$START_DIR" \
-                "M3U Playlists (*.m3u *.m3u8)" \
+                "Playlists (*.m3u *.m3u8 *.pls)" \
                 --title "EOX — Load Playlist" 2>/dev/null || true)
         fi
         if [ -n "$picked" ] && [ -f "$picked" ]; then

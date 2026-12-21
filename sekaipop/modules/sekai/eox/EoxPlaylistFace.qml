@@ -23,7 +23,7 @@ Item {
     readonly property bool resizingDocked: face.docked && !face.shaded && resizeArea.pressed
 
     function openUrlBar() {
-        if (!EoxService.ytdlpEnabled || face.shaded)
+        if (face.shaded)
             return
         face.addMenuOpen = false
         face.urlBarOpen = true
@@ -99,14 +99,8 @@ Item {
 
     Connections {
         target: EoxService
-        function onYtdlpEnabledChanged() {
-            if (!EoxService.ytdlpEnabled) {
-                face.addMenuOpen = false
-                face.urlBarOpen = false
-            }
-        }
         function onUrlBarFocusSeqChanged() {
-            if (face.visible && !face.shaded && EoxService.ytdlpEnabled)
+            if (face.visible && !face.shaded)
                 face.openUrlBar()
         }
     }
@@ -505,7 +499,7 @@ Item {
         x: 10
         y: 32
         width: parent.width - 20
-        height: Math.max(56, parent.height - ((face.urlBarOpen && EoxService.ytdlpEnabled) ? 112 : 78))
+        height: Math.max(56, parent.height - (face.urlBarOpen ? 112 : 78))
         cutTR: 6
         cutBL: 6
         fillColor: Qt.rgba(0.02, 0.04, 0.07, 0.96)
@@ -548,7 +542,9 @@ Item {
                 readonly property bool isCurrent: index === EoxService.currentIndex
                 readonly property bool isSelected: index === face.selectedIndex
                 readonly property bool isStream: rowItem.track?.isStream === true || EM.isStreamUrl(rowItem.track?.path || "")
-                readonly property bool isCachedStream: rowItem.isStream && EoxService.isStreamCached(rowItem.track?.path || "", EoxService.streamCacheVersion)
+                readonly property bool isDirectStream: rowItem.track?.directStream === true
+                readonly property bool isLive: rowItem.track?.isLive === true
+                readonly property bool isCachedStream: rowItem.isStream && (rowItem.isDirectStream || EoxService.isStreamCached(rowItem.track?.path || "", EoxService.streamCacheVersion))
 
                 width: trackList.width
                 height: 24
@@ -618,10 +614,14 @@ Item {
                     anchors.right: parent.right
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
-                    text: Number(rowItem.track?.duration || 0) > 0
-                        ? EM.formatTime(rowItem.track.duration, false, 0)
-                        : "--:--"
-                    color: rowItem.isCurrent ? mt.accentMint : mt.inkSub
+                    text: rowItem.isLive
+                        ? "LIVE"
+                        : (Number(rowItem.track?.duration || 0) > 0
+                            ? EM.formatTime(rowItem.track.duration, false, 0)
+                            : "--:--")
+                    color: rowItem.isLive
+                        ? (rowItem.isCurrent ? mt.accentYellow : Qt.alpha(mt.accentYellow, 0.82))
+                        : (rowItem.isCurrent ? mt.accentMint : mt.inkSub)
                     font.family: mt.monoFontFamily
                     font.pixelSize: 11
                     font.weight: Font.Bold
@@ -645,9 +645,7 @@ Item {
             visible: EoxService.playlist.length === 0
             anchors.centerIn: parent
             horizontalAlignment: Text.AlignHCenter
-            text: EoxService.ytdlpEnabled
-                ? "NO TRACKS LOADED\nDROP AUDIO FILES / URLS HERE OR CLICK +ADD"
-                : "NO TRACKS LOADED\nDROP AUDIO FILES / FOLDERS HERE OR CLICK +FILE"
+            text: "NO TRACKS LOADED\nDROP AUDIO FILES / RADIO URLS HERE OR CLICK +ADD"
             color: Qt.alpha(mt.accentCyan, 0.55)
             font.family: mt.monoFontFamily
             font.pixelSize: 11
@@ -666,10 +664,10 @@ Item {
         }
     }
 
-    // Inline cyberpunk URL input bar (shown via +ADD -> +URL or Ctrl+U when yt-dlp is opted in)
+    // Inline cyberpunk URL input bar (shown via +ADD -> +URL or Ctrl+U)
     CyberBox {
         id: urlBar
-        visible: face.urlBarOpen && !face.shaded && EoxService.ytdlpEnabled
+        visible: face.urlBarOpen && !face.shaded
         x: 10
         anchors.bottom: bottomToolbar.top
         anchors.bottomMargin: 6
@@ -779,7 +777,7 @@ Item {
 
     // Click-outside backdrop to dismiss the +ADD pop-up menu
     MouseArea {
-        visible: face.addMenuOpen && !face.shaded && EoxService.ytdlpEnabled
+        visible: face.addMenuOpen && !face.shaded
         anchors.fill: parent
         z: 19
         onClicked: face.addMenuOpen = false
@@ -788,7 +786,7 @@ Item {
     // Classic XMMS +ADD pop-up menu (+ FILE / + DIR / + URL)
     CyberBox {
         id: addMenuPopup
-        visible: face.addMenuOpen && !face.shaded && EoxService.ytdlpEnabled
+        visible: face.addMenuOpen && !face.shaded
         z: 20
         x: 10
         anchors.bottom: bottomToolbar.top
@@ -850,17 +848,6 @@ Item {
         spacing: 5
 
         PlBtn {
-            visible: !EoxService.ytdlpEnabled
-            width: 52; height: 26; label: "+FILE"; accent: true
-            onClicked: EoxService.pickFiles(false)
-        }
-        PlBtn {
-            visible: !EoxService.ytdlpEnabled
-            width: 48; height: 26; label: "+DIR"
-            onClicked: EoxService.pickFolder(false)
-        }
-        PlBtn {
-            visible: EoxService.ytdlpEnabled
             width: 62; height: 26
             label: face.addMenuOpen ? "+ADD \u25b4" : "+ADD \u25be"
             accent: true
