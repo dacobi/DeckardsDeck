@@ -40,6 +40,9 @@ class ClipEvent:
     duration: float
     path: str
     name: str
+    # Optional audio-only splice ranges [(start_s, end_s), ...] with crossfade (s)
+    segments: tuple[tuple[float, float], ...] = ()
+    crossfade: float = 0.0
 
 
 @dataclass
@@ -230,7 +233,7 @@ def build_timeline(
     newline(0.02)
 
     # ------------------------------------------------------------------
-    # 3a. Play hack1.mp4 instead of synthesized red glitch/hacking text
+    # 3a. Scripted Hack 1 CRT fault burst synced to hack1.mp4 audio (0.81s)
     # ------------------------------------------------------------------
     t = int(round(t * FPS_ALIGN)) / FPS_ALIGN
     hack1_dur = probe_clip_duration(hack1_path, 0.81)
@@ -241,15 +244,15 @@ def build_timeline(
     # ------------------------------------------------------------------
     # 3b. Return to pre-hack1 CRT text -> RED CAPS "INTRUSION ATTEMPT DETECTED"
     # ------------------------------------------------------------------
-    t += 0.16
+    t += 0.14
     tl.t_intrusion_start = t
     emit_effect("ice_alert", duration=0.28, intensity=0.95)
-    emit_text("INTRUSION ATTEMPT DETECTED", cps=165.0, style="error", sound="tick")
-    newline(0.18)
-    newline(0.06)
+    emit_text("INTRUSION ATTEMPT DETECTED", cps=175.0, style="error", sound="tick")
+    newline(0.16)
+    newline(0.05)
 
     # ------------------------------------------------------------------
-    # 3c. Green defense escalation log from morescript.txt
+    # 3c. Condensed ALL-CAPS Tessier-Ashpool defense log (morescript.txt)
     # ------------------------------------------------------------------
     tl.t_morescript_start = t
     if morescript_path and os.path.isfile(morescript_path):
@@ -261,53 +264,63 @@ def build_timeline(
     status_re = re.compile(r"^(.*?)(\.{3,})(\s*\[[^\]]+\]\s*)$")
     prev_blank = True
     for raw_line in more_lines:
-        line = raw_line.rstrip().replace("\u2014", "--").replace("\u2013", "-")
+        line = raw_line.rstrip().replace("\u2014", "--").replace("\u2013", "-").upper()
         if line == "":
-            newline(0.08)
+            newline(0.07)
             prev_blank = True
             continue
         m = status_re.match(line)
         if m:
+            st_tag = m.group(3).strip()
+            is_alert = "ALERT" in st_tag or "FAIL" in st_tag
             emit_status_line(
                 m.group(1),
                 m.group(2),
                 m.group(3),
-                cps=245.0,
-                dot_cps=380.0,
-                pre_status_pause=0.07,
-                post_pause=0.04,
-                status_style="bright",
-                seek=False,
-                ok_sound="status_ok",
+                cps=225.0,
+                dot_cps=340.0,
+                pre_status_pause=0.08,
+                post_pause=0.05,
+                status_style="error" if is_alert else "bright",
+                seek=prev_blank,
+                ok_sound="err_alarm" if is_alert else "status_ok",
             )
         else:
-            if prev_blank:
-                emit_effect("seek_click", duration=0.05, intensity=0.6)
-            # Clean word-wrap at 80 columns so words never split mid-token on the CRT
-            chunks: List[str] = []
-            rem = line
-            cont_indent = "         " if rem.startswith("[") else "  "
-            while len(rem) > 80:
-                cut = rem.rfind(" ", 0, 81)
-                if cut <= len(cont_indent):
-                    cut = 80
-                chunks.append(rem[:cut].rstrip())
-                rem = cont_indent + rem[cut:].lstrip()
-            chunks.append(rem)
-            for ci, chunk in enumerate(chunks):
-                emit_text(chunk, cps=245.0, style="normal", sound="tick", tick_stride=3)
-                newline(0.02 if ci < len(chunks) - 1 else 0.055)
+            if line.startswith("CRITICAL:"):
+                line_style = "error"
+                emit_effect("ice_alert", duration=0.18, intensity=0.80)
+            elif line.startswith("WARNING:") or line.startswith("WATCHDOG:"):
+                line_style = "amber"
+                emit_effect("seek_click", duration=0.06, intensity=0.75)
+            else:
+                line_style = "normal"
+                if prev_blank:
+                    emit_effect("seek_click", duration=0.05, intensity=0.6)
+            emit_text(line, cps=215.0, style=line_style, sound="tick", tick_stride=2)
+            newline(0.07)
         prev_blank = False
 
-    t += 0.24
+    t += 0.20
 
     # ------------------------------------------------------------------
-    # 3d. Play hack2.mp4 at the end of morescript.txt
+    # 3d. Scripted Hack 2 5-beat exploit climax synced to spliced hack2.mp4 audio (~5.00s)
+    #     Keeps 0.00-2.62s (initial hit + first peak) crossfaded (0.12s) into 7.59-10.09s (surge + final slam)
     # ------------------------------------------------------------------
     t = int(round(t * FPS_ALIGN)) / FPS_ALIGN
-    hack2_dur = probe_clip_duration(hack2_path, 10.09)
+    hack2_full = probe_clip_duration(hack2_path, 10.09)
+    if hack2_full >= 9.5:
+        h2_segs = ((0.00, 2.62), (max(2.62, hack2_full - 2.50), hack2_full))
+        h2_xfade = 0.12
+        raw_dur = sum(b - a for a, b in h2_segs) - h2_xfade * (len(h2_segs) - 1)
+        hack2_dur = max(1, int(round(raw_dur * FPS_ALIGN))) / FPS_ALIGN
+    else:
+        h2_segs = ()
+        h2_xfade = 0.0
+        hack2_dur = hack2_full
     tl.t_hack2_start = t
-    tl.clip_events.append(ClipEvent(t=t, duration=hack2_dur, path=hack2_path, name="hack2"))
+    tl.clip_events.append(
+        ClipEvent(t=t, duration=hack2_dur, path=hack2_path, name="hack2", segments=h2_segs, crossfade=h2_xfade)
+    )
     t += hack2_dur
 
     # ------------------------------------------------------------------

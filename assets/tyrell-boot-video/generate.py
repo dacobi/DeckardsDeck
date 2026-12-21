@@ -109,12 +109,15 @@ def main() -> int:
         os.makedirs(preview_dir, exist_ok=True)
         preview_times = {
             "01_bios_pre_hack1": max(0.5, tl.t_hack1_start - 0.10),
-            "02_hack1_clip": tl.t_hack1_start + 0.35,
+            "02_hack1_fault": tl.t_hack1_start + 0.35,
             "03_intrusion_morescript": tl.t_morescript_start + 1.80,
-            "04_morescript_end": max(tl.t_morescript_start, tl.t_hack2_start - 0.12),
-            "05_hack2_clip": tl.t_hack2_start + 3.00,
-            "06_takeover_clean": tl.t_takeover_start + 0.35,
-            "07_xfree86_root": tl.t_xfree86_start + 0.50,
+            "04_morescript_end": max(tl.t_morescript_start, tl.t_hack2_start - 0.10),
+            "05_hack2_beat1_dump": tl.t_hack2_start + 0.80,
+            "06_hack2_beat2_shatter": tl.t_hack2_start + 1.85,
+            "07_hack2_beat3_hijack": tl.t_hack2_start + 3.20,
+            "08_hack2_beat4_surge": tl.t_hack2_start + 4.35,
+            "09_takeover_clean": tl.t_takeover_start + 0.35,
+            "10_xfree86_root": tl.t_xfree86_start + 0.50,
         }
 
     # 4. Launch ffmpeg and stream raw 1920x1080 @ 60fps RGB24 frames directly

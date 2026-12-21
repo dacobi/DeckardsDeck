@@ -133,8 +133,13 @@ def _synth_ambience(n_samples: int, tl: Timeline, rng: np.random.Generator) -> n
     return stereo
 
 
-def _load_clip_audio(path: str, max_duration: float) -> tuple[np.ndarray, np.ndarray]:
-    """Decode stereo 48 kHz float audio from an external clip and match loudness."""
+def _load_clip_audio(
+    path: str,
+    max_duration: float,
+    segments: tuple[tuple[float, float], ...] = (),
+    crossfade: float = 0.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Decode stereo 48 kHz float audio from an external clip, optionally splicing segments."""
     if not path or not os.path.isfile(path):
         empty = np.zeros(0, dtype=np.float64)
         return empty, empty
@@ -164,7 +169,32 @@ def _load_clip_audio(path: str, max_duration: float) -> tuple[np.ndarray, np.nda
     if frames == 0:
         empty = np.zeros(0, dtype=np.float64)
         return empty, empty
-    stereo = arr[: frames * 2].reshape((frames, 2)).copy()
+    full_stereo = arr[: frames * 2].reshape((frames, 2)).copy()
+
+    if segments:
+        chunks = []
+        for s0, s1 in segments:
+            i0 = max(0, min(len(full_stereo), int(round(s0 * SAMPLE_RATE))))
+            i1 = max(i0, min(len(full_stereo), int(round(s1 * SAMPLE_RATE))))
+            if i1 > i0:
+                chunks.append(full_stereo[i0:i1].copy())
+        if not chunks:
+            empty = np.zeros(0, dtype=np.float64)
+            return empty, empty
+        xf_n = max(0, int(round(crossfade * SAMPLE_RATE)))
+        stereo = chunks[0]
+        for nxt in chunks[1:]:
+            ov = min(xf_n, len(stereo) // 2, len(nxt) // 2)
+            if ov > 4:
+                # Equal-power cosine crossfade so spliced audio has zero click or volume dip
+                theta = np.linspace(0.0, math.pi * 0.5, ov)[:, None]
+                blended = stereo[-ov:] * np.cos(theta) + nxt[:ov] * np.sin(theta)
+                stereo = np.concatenate([stereo[:-ov], blended, nxt[ov:]], axis=0)
+            else:
+                stereo = np.concatenate([stereo, nxt], axis=0)
+    else:
+        stereo = full_stereo
+
     max_frames = int(round(max_duration * SAMPLE_RATE))
     if max_frames > 0 and len(stereo) > max_frames:
         stereo = stereo[:max_frames]
@@ -173,16 +203,36 @@ def _load_clip_audio(path: str, max_duration: float) -> tuple[np.ndarray, np.nda
     peak = float(np.max(np.abs(stereo)))
     if peak > 1e-5:
         target = 10.0 ** (-3.5 / 20.0)
-        gain = min(10.0 ** (15.0 / 20.0), target / peak)
+        gain = min(target / peak, 10.0 ** (15.0 / 20.0))
         stereo *= gain
 
-    # Short 20 ms fade-in / fade-out for seamless zero-click splices
-    fade_n = min(int(0.020 * SAMPLE_RATE), len(stereo) // 4)
+    # Short 12ms outer edge fades so splice transitions never click
+    fade_n = min(int(0.012 * SAMPLE_RATE), len(stereo) // 4)
     if fade_n > 1:
         stereo[:fade_n] *= np.linspace(0.0, 1.0, fade_n)[:, None]
         stereo[-fade_n:] *= np.linspace(1.0, 0.0, fade_n)[:, None]
 
     return stereo[:, 0], stereo[:, 1]
+
+
+def extract_clip_envelope(ev: ClipEvent, fps: int = 60) -> np.ndarray:
+    """Return a per-frame normalized [0..1] RMS energy envelope for a ClipEvent's audio."""
+    n_frames = max(1, int(math.ceil(ev.duration * fps)))
+    cl, cr = _load_clip_audio(ev.path, ev.duration, segments=ev.segments, crossfade=ev.crossfade)
+    if len(cl) == 0:
+        return np.full(n_frames, 0.5, dtype=np.float32)
+    mono = 0.5 * (cl + cr)
+    env = np.zeros(n_frames, dtype=np.float32)
+    spf = SAMPLE_RATE / float(fps)
+    for fi in range(n_frames):
+        i0 = int(fi * spf)
+        i1 = min(len(mono), max(i0 + 1, int((fi + 1) * spf)))
+        if i0 < len(mono):
+            env[fi] = float(np.sqrt(np.mean(mono[i0:i1] ** 2)))
+    peak = float(np.max(env))
+    if peak > 1e-6:
+        env = np.clip(env / peak, 0.0, 1.0)
+    return env
 
 
 def _synth_crt_power_on(rng: np.random.Generator) -> np.ndarray:
@@ -528,7 +578,7 @@ def synthesize_audio(tl: Timeline, wav_path: str) -> dict[str, float]:
 
     # 3. Spliced external video clips' stereo audio tracks
     for ev in tl.clip_events:
-        cl, cr = _load_clip_audio(ev.path, ev.duration)
+        cl, cr = _load_clip_audio(ev.path, ev.duration, segments=ev.segments, crossfade=ev.crossfade)
         if len(cl) > 0:
             _mix_stereo(buf, ev.t, cl, cr, gain=1.0)
 

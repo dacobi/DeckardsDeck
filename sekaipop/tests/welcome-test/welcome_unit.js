@@ -442,7 +442,7 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
     ok(/WelcomePageTwo/.test(page) && /pageTwo\.startSequence\(\)/.test(page) && /pageTwo\.stopAll\(\)/.test(page), "WelcomePage mounts WelcomePageTwo and manages its startSequence/stopAll lifecycle")
 
     // ---- Page 2 interactive Defaults cyberpad, confirm popup & black/green Baseline terminal ----
-    ok(WT.PAGE2_DEFAULTS_DELAY_MS === 2500 && WT.PAGE2_XROOT_START_MS === 37136 && WT.PAGE2_XROOT_ARM_MS === 1000 && WT.PAGE2_XROOT_DEFAULTS_DELAY_MS === 1500 && WT.PAGE2_XROOT_GRACE_MS === 1000 && WT.PAGE2_XROOT_MOUSE_DEADZONE_PX === 120 && WT.PAGE2_TERMINAL_GUARD_MS >= 300, "Page 2 opens Defaults after 2.5s default delay, or 1.5s + 1.0s grace after 1.0s Fake-X entry grace and 120px mouse dead zone")
+    ok(WT.PAGE2_DEFAULTS_DELAY_MS === 2500 && WT.PAGE2_XROOT_START_MS === 26619 && WT.PAGE2_XROOT_ARM_MS === 1000 && WT.PAGE2_XROOT_DEFAULTS_DELAY_MS === 1500 && WT.PAGE2_XROOT_GRACE_MS === 1000 && WT.PAGE2_XROOT_MOUSE_DEADZONE_PX === 120 && WT.PAGE2_TERMINAL_GUARD_MS >= 300, "Page 2 opens Defaults after 2.5s default delay, or 1.5s + 1.0s grace after 1.0s Fake-X entry grace and 120px mouse dead zone")
     ok(/inFakeXRoot/.test(p2) && /fakeXRootArmed/.test(p2) && /WT\.PAGE2_XROOT_ARM_MS/.test(p2) && /interruptFakeXRoot/.test(p2) && /WT\.PAGE2_XROOT_GRACE_MS/.test(p2) && /WT\.PAGE2_XROOT_DEFAULTS_DELAY_MS/.test(p2) && /WT\.PAGE2_XROOT_MOUSE_DEADZONE_PX/.test(p2), "WelcomePageTwo enforces 1.0s Fake-X entry grace, 120px mouse dead zone, and 1.5s delay + 1.0s grace period")
     ok(/pageTwo\.inFakeXRoot/.test(page), "WelcomePage yields pointer events to WelcomePageTwo during fake X root window")
     const summary = WT.buildDefaultsSummaryLines({
