@@ -174,24 +174,42 @@ vec4 evalEmberLayer(
     float row = floor(px.y / cellSize.y);
     vec2 cellUv = fract(px / cellSize);
 
-    // Pre-sample titleFieldTex once so each falling drop wave can independently
-    // flip a 50/50 coin to either splash on Line 1 ("DECKARDS") or fall straight
-    // over Line 1's letters and splash onto any letter it touches on Line 2 ("DECK").
+    // Pre-sample titleFieldTex once so each falling drop wave independently flips:
+    //   - 50/50 passLine1 on Line 1 ("DECKARDS"): splash & stop forever, OR pass visibly over
+    //   - 50/50 passLine2 on Line 2 ("DECK"):     splash & stop forever, OR pass visibly over
+    // Also samples the bottom row of titleFieldTex below letterRect so a blocked drop
+    // NEVER teleports back into existence below "DECK" or below the Tyrell letter.
     bool checkTitle = false;
+    bool belowLetter = false;
     bool inLine1Zone = true;
+    bool shadowL1 = false;
+    bool shadowL2 = false;
     vec4 fPx = vec4(1.0, 0.0, 1.0, 0.0);
     vec4 fCell = vec4(1.0, 0.0, 1.0, 0.0);
     if (interactWithTitle && ubuf.letterRect.z > 1.0 && ubuf.letterRect.w > 1.0) {
         vec2 luv = (px - ubuf.letterRect.xy) / ubuf.letterRect.zw;
-        if (luv.x >= 0.001 && luv.x <= 0.999 && luv.y >= 0.001 && luv.y <= 0.999) {
-            checkTitle = true;
-            inLine1Zone = (luv.y < ubuf.lineSplitUv);
-            fPx = texture(titleFieldTex, luv);
-            vec2 cellCenter = (vec2(col, row) + vec2(0.5)) * cellSize;
-            fCell = sampleFieldAtPx(cellCenter);
-            // Line 2 interior/shadow blocks every drop unconditionally
-            if (!inLine1Zone && (fPx.a > 0.16 || fPx.b < 0.25)) {
-                return vec4(0.0);
+        if (luv.x >= 0.001 && luv.x <= 0.999) {
+            if (luv.y >= 0.001 && luv.y <= 0.999) {
+                checkTitle = true;
+                inLine1Zone = (luv.y < ubuf.lineSplitUv);
+                fPx = texture(titleFieldTex, luv);
+                vec2 cellCenter = (vec2(col, row) + vec2(0.5)) * cellSize;
+                fCell = sampleFieldAtPx(cellCenter);
+                if (inLine1Zone) {
+                    shadowL1 = (fPx.a > 0.16) || (fPx.b < 0.84);
+                } else {
+                    vec4 gapF = texture(titleFieldTex, vec2(luv.x, clamp(ubuf.lineSplitUv - 0.004, 0.002, 0.998)));
+                    shadowL1 = (gapF.a > 0.16) || (gapF.b < 0.84);
+                    shadowL2 = (fPx.a > 0.16) || (fPx.b < 0.50);
+                }
+            } else if (luv.y > 0.999) {
+                // Below the bottom edge of the Tyrell letter: carry both line shadows down to screen bottom
+                checkTitle = true;
+                belowLetter = true;
+                inLine1Zone = false;
+                vec4 botF = texture(titleFieldTex, vec2(luv.x, 0.996));
+                shadowL1 = (botF.b < 0.17) || (botF.b > 0.50 && botF.b < 0.84);
+                shadowL2 = (botF.b < 0.50);
             }
         }
     }
@@ -222,24 +240,25 @@ vec4 evalEmberLayer(
 
         if (dist >= 0.0 && dist < trailLen) {
             bool passLine1 = hash21(vec2(col * 17.3 + layerSeed * 43.1, cycle * 29.7 + wf * 11.3)) < 0.5;
+            bool passLine2 = hash21(vec2(col * 23.9 + layerSeed * 67.3, cycle * 37.1 + wf * 19.7)) < 0.5;
             bool blocked = false;
             float wFlare = 0.0;
 
             if (checkTitle) {
                 if (inLine1Zone) {
-                    if (!passLine1) {
-                        if (fPx.a > 0.16 || fPx.b < 0.75) {
-                            blocked = true;
-                        } else if (fCell.g > 0.15 || fPx.g > 0.20) {
-                            wFlare = clamp(max(fCell.g, fPx.g) * 1.15, 0.0, 1.0);
-                        }
-                    }
-                    // When passLine1 is true, the drop falls visibly over Line 1 letters without stopping!
-                } else {
-                    if (fPx.b < 0.75 && !passLine1) {
-                        // Shadowed by Line 1 and this drop stopped on Line 1 -> never teleports underneath
+                    if (shadowL1 && !passLine1) {
                         blocked = true;
-                    } else if (fCell.g > 0.15 || fPx.g > 0.20) {
+                    } else if (!passLine1 && (fCell.g > 0.15 || fPx.g > 0.20)) {
+                        wFlare = clamp(max(fCell.g, fPx.g) * 1.15, 0.0, 1.0);
+                    }
+                } else {
+                    if (shadowL1 && !passLine1) {
+                        // Stopped on Line 1 ("DECKARDS") -> never teleports underneath
+                        blocked = true;
+                    } else if (shadowL2 && !passLine2) {
+                        // Stopped on Line 2 ("DECK") -> never teleports underneath or below letter
+                        blocked = true;
+                    } else if (!belowLetter && !passLine2 && (fCell.g > 0.15 || fPx.g > 0.20)) {
                         wFlare = clamp(max(fCell.g, fPx.g) * 1.15, 0.0, 1.0);
                     }
                 }
@@ -320,7 +339,7 @@ void main() {
         float fgCol  = floor(px.x / fgCell.x);
         float midRow = floor(px.y / midCell.y);
         float fgRow  = floor(px.y / fgCell.y);
-        bool reqPass = (letterUv.y >= ubuf.lineSplitUv) && (skyOpen < 0.75);
+        bool reqPass = (letterUv.y >= ubuf.lineSplitUv) && (skyOpen < 0.84);
         float midImp = columnImpactAtRow(midCol, midRow, ubuf.resolution.y / midCell.y, 13.5, 2.0, reqPass);
         float fgImp  = columnImpactAtRow(fgCol,  fgRow,  ubuf.resolution.y / fgCell.y,  20.5, 3.0, reqPass);
         colHeat = clamp(max(fgImp, midImp * 0.85), 0.0, 1.0) * ubuf.rainMix;
@@ -344,18 +363,6 @@ void main() {
 
         outRgb = paperCol;
         outA = 1.0;
-
-        // Far-layer ember rain softly visible over unshadowed open parchment (never teleporting under Line 1)
-        if (ubuf.rainMix > 0.005 && titleAlpha < 0.25 && skyOpen > 0.75) {
-            vec4 farL = evalEmberLayer(px, vec2(13.0, 16.0) * scale, 9.0, 1.0, 0.30 * ubuf.rainMix, 0.18, false);
-            float fa = farL.a * 0.55;
-            outRgb = farL.rgb * 0.78 + outRgb * (1.0 - fa);
-        }
-    } else if (ubuf.rainMix > 0.005) {
-        // Outside the letterhead: far-layer glowing ember rain over pure black + charcoal ghost
-        vec4 farL = evalEmberLayer(px, vec2(13.0, 16.0) * scale, 9.0, 1.0, 0.44 * ubuf.rainMix, 0.22, false);
-        outRgb = farL.rgb;
-        outA   = farL.a * 0.85;
     }
 
     // 2. Direct-rendered ALMOST-OPAQUE BLACK / DARK-GRAY CHARCOAL "DECKARDS DECK"
@@ -455,9 +462,15 @@ void main() {
         }
     }
 
-    // 4. Midground & Foreground glowing ember-shaded Matrix rain layers
-    //    (clipped cleanly against DECKARDS DECK charcoal interiors & letter holes!)
+    // 4. Far, Midground & Foreground glowing ember-shaded Matrix rain layers
+    //    (all drawn AFTER charcoal letters so 50/50 pass-over drops visibly fall over
+    //     both DECKARDS and DECK instead of hiding behind the letters and reappearing!)
     if (ubuf.rainMix > 0.005) {
+        vec4 farL = evalEmberLayer(px, vec2(13.0, 16.0) * scale, 9.0, 1.0, (inLetter ? 0.30 : 0.44) * ubuf.rainMix, inLetter ? 0.18 : 0.22, true);
+        float farA = clamp(farL.a * (inLetter ? 0.55 : 0.85), 0.0, 1.0);
+        outRgb = farL.rgb * (inLetter ? 0.78 : 1.0) + outRgb * (1.0 - farA);
+        outA   = clamp(farA + outA * (1.0 - farA), 0.0, 1.0);
+
         vec4 midL = evalEmberLayer(px, vec2(18.0, 22.0) * scale, 13.5, 2.0, 0.72 * ubuf.rainMix, 0.34, true);
         vec4 fgL  = evalEmberLayer(px, vec2(24.0, 28.0) * scale, 20.5, 3.0, 0.96 * ubuf.rainMix, 0.50, true);
 
