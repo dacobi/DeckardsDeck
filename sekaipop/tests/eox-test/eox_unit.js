@@ -753,6 +753,8 @@ try {
 
     ok(esSrc.includes('msg.type === "icy_meta"') && esSrc.includes("liveStreamTitle") && esSrc.includes("tr.directStream === true") && esSrc.includes("EM.parsePlaylist("),
         "EoxService plays direct streams natively, handles live icy_meta without overwriting station names, and parses PLS playlists");
+    ok(esSrc.includes("function bringToFocusedMonitor(") && esSrc.includes("function _focusedMonitorRect(") && esSrc.includes("function _placeMainOnMonitor("),
+        "EoxService brings already-open or cross-monitor EOX to the currently focused monitor on open()");
 
     const pfRadioSrc = read("modules/sekai/eox/EoxPlaylistFace.qml");
     ok(pfRadioSrc.includes('rowItem.isLive') && pfRadioSrc.includes('"LIVE"') && !pfRadioSrc.includes('visible: face.urlBarOpen && !face.shaded && EoxService.ytdlpEnabled'),

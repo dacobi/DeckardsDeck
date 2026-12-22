@@ -1536,6 +1536,171 @@ Singleton {
         root._setSlot(other, root._makeSlotCfg(false, false))
     }
 
+    function _monitorRect(m) {
+        if (!m)
+            return null
+        const sc = Math.max(0.25, Number(m.scale || 1))
+        return {
+            name: String(m.name || ""),
+            x: Math.round(Number(m.x || 0)),
+            y: Math.round(Number(m.y || 0)),
+            w: Math.round(Number(m.width || 0) / sc),
+            h: Math.round(Number(m.height || 0) / sc),
+            ws: Number(m.activeWorkspace?.id || -1)
+        }
+    }
+
+    function _focusedMonitorRect() {
+        const fm = Hyprland.focusedMonitor
+        if (fm)
+            return root._monitorRect(fm)
+        const mons = Hyprland.monitors?.values ?? []
+        for (let i = 0; i < mons.length; i++) {
+            if (mons[i] && mons[i].focused)
+                return root._monitorRect(mons[i])
+        }
+        return mons.length > 0 ? root._monitorRect(mons[0]) : null
+    }
+
+    function _monitorForPos(x, y) {
+        const mons = Hyprland.monitors?.values ?? []
+        const px = Number(x) + 40
+        const py = Number(y) + 20
+        for (let i = 0; i < mons.length; i++) {
+            const r = root._monitorRect(mons[i])
+            if (r && px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h)
+                return r
+        }
+        return null
+    }
+
+    function _isPosOnMonitor(x, y, mon) {
+        if (!mon)
+            return false
+        const px = Number(x) + 40
+        const py = Number(y) + 20
+        return px >= mon.x && px < mon.x + mon.w && py >= mon.y && py < mon.y + mon.h
+    }
+
+    function _placeMainOnMonitor(srcPos, mon) {
+        if (!mon)
+            return srcPos ? { x: Math.round(srcPos.x), y: Math.round(srcPos.y), ws: -1 } : null
+        const factor = root.lastUiFactor > 0 ? root.lastUiFactor : 1.0
+        const winW = Math.round(460 * factor)
+        const winH = Math.round((root.shadeMode ? 36 : 196) * factor)
+        const maxX = Math.max(mon.x, mon.x + mon.w - winW)
+        const maxY = Math.max(mon.y, mon.y + mon.h - winH)
+        let tx = Math.round(mon.x + (mon.w - winW) / 2)
+        let ty = Math.round(mon.y + (root.shadeMode ? 0 : Math.min(96, Math.max(24, (mon.h - winH) * 0.12))))
+        if (srcPos) {
+            const srcMon = root._monitorForPos(srcPos.x, srcPos.y)
+            if (srcMon && srcMon.w > 0 && srcMon.h > 0) {
+                const relX = Number(srcPos.x) - srcMon.x
+                const relY = Number(srcPos.y) - srcMon.y
+                tx = Math.round(EM.clamp(mon.x + relX, mon.x, maxX))
+                ty = (root.shadeMode && relY <= 8)
+                    ? mon.y
+                    : Math.round(EM.clamp(mon.y + relY, mon.y, maxY))
+            }
+        }
+        return { x: tx, y: ty, ws: mon.ws }
+    }
+
+    function _placeFreePlOnMonitor(srcPlPos, srcMainPos, dstMainPos, mon) {
+        if (!mon)
+            return srcPlPos ? { x: Math.round(srcPlPos.x), y: Math.round(srcPlPos.y), ws: -1 } : null
+        const factor = root.lastUiFactor > 0 ? root.lastUiFactor : 1.0
+        const plW = Math.round(root.playlistW * factor)
+        const plH = Math.round(root.effectivePlaylistH * factor)
+        const maxX = Math.max(mon.x, mon.x + mon.w - plW)
+        const maxY = Math.max(mon.y, mon.y + mon.h - plH)
+        let tx = dstMainPos ? dstMainPos.x : Math.round(mon.x + (mon.w - plW) / 2)
+        let ty = dstMainPos ? (dstMainPos.y + Math.round((root.shadeMode ? 36 : 196) * factor) + 28) : (mon.y + 240)
+        if (srcPlPos && srcMainPos && dstMainPos) {
+            tx = dstMainPos.x + Math.round(Number(srcPlPos.x) - Number(srcMainPos.x))
+            ty = dstMainPos.y + Math.round(Number(srcPlPos.y) - Number(srcMainPos.y))
+        } else if (srcPlPos) {
+            const srcMon = root._monitorForPos(srcPlPos.x, srcPlPos.y)
+            if (srcMon) {
+                tx = mon.x + Math.round(Number(srcPlPos.x) - srcMon.x)
+                ty = mon.y + Math.round(Number(srcPlPos.y) - srcMon.y)
+            }
+        }
+        return {
+            x: Math.round(EM.clamp(tx, mon.x, maxX)),
+            y: Math.round(EM.clamp(ty, mon.y, maxY)),
+            ws: mon.ws
+        }
+    }
+
+    function _moveWinCrossMonitor(win, x, y, targetWs, isPinned) {
+        if (!win || !win.addr)
+            return
+        const pinCmd = root.usingLua
+            ? "hl.dsp.window.pin({ window = \"address:" + win.addr + "\" })"
+            : "pin address:" + win.addr
+        if (isPinned)
+            Hyprland.dispatch(pinCmd)
+        root._moveWinExact(win, x, y, targetWs)
+        if (isPinned)
+            Hyprland.dispatch(pinCmd)
+    }
+
+    function bringToFocusedMonitor() {
+        if (!root.shown) {
+            root.setShown(true)
+            return
+        }
+        Hyprland.refreshMonitors()
+        Hyprland.refreshToplevels()
+        const main = root.liveMainClient || root._findEoxWindow("Echoes Of XMMS")
+        if (!main || !main.addr) {
+            root.refreshLiveClients()
+            bringRetryTimer.restart()
+            return
+        }
+        const mon = root._focusedMonitorRect()
+        if (mon) {
+            const onMon = root._isPosOnMonitor(main.x, main.y, mon)
+            const dst = onMon
+                ? { x: Math.round(main.x), y: Math.round(main.y), ws: mon.ws }
+                : root._placeMainOnMonitor(main, mon)
+            const needMove = !onMon || (mon.ws > 0 && main.ws !== mon.ws)
+            if (needMove && dst) {
+                root._suppressSnapUntil = Date.now() + 600
+                root._moveWinCrossMonitor(main, dst.x, dst.y, mon.ws, root.alwaysOnTop)
+                root._pinMainAt(main.addr, dst.x, dst.y)
+                root.savedMainPos = { x: dst.x, y: dst.y, ws: mon.ws }
+                if (root.playlistOpen && root.dockSide === "free") {
+                    const pl = root.livePlClient || root._findEoxWindow("EOX Playlist")
+                    if (pl && pl.addr) {
+                        const plDst = root._placeFreePlOnMonitor(pl, main, dst, mon)
+                        root._moveWinCrossMonitor(pl, plDst.x, plDst.y, mon.ws, root.alwaysOnTop)
+                        root.savedFreePlPos = { x: plDst.x, y: plDst.y, ws: mon.ws }
+                    }
+                }
+                root.persist()
+                root.refreshLiveClients()
+            }
+        }
+        Hyprland.dispatch(root.usingLua
+            ? "hl.dsp.focus({ window = \"address:" + main.addr + "\" })"
+            : "focuswindow address:" + main.addr)
+    }
+
+    Timer {
+        id: bringRetryTimer
+        interval: 120
+        repeat: false
+        onTriggered: {
+            if (!root.shown)
+                return
+            const main = root.liveMainClient || root._findEoxWindow("Echoes Of XMMS")
+            if (main && main.addr)
+                root.bringToFocusedMonitor()
+        }
+    }
+
     function _isPosOnAnyMonitor(x, y) {
         const mons = Hyprland.monitors?.values ?? []
         if (mons.length === 0)
@@ -1618,13 +1783,25 @@ Singleton {
         revealFreePlTimer.stop()
         revealFreePlFallback.stop()
 
+        const focusedMon = restoreWorkspace === true ? null : root._focusedMonitorRect()
+
         let wantMainPos = null
         if (root.savedMainPos && root._isPosOnAnyMonitor(root.savedMainPos.x, root.savedMainPos.y)) {
-            wantMainPos = {
-                x: Math.round(root.savedMainPos.x),
-                y: Math.round(root.savedMainPos.y),
-                ws: restoreWorkspace === true ? Number(root.savedMainPos.ws || -1) : -1
+            if (focusedMon && !root._isPosOnMonitor(root.savedMainPos.x, root.savedMainPos.y, focusedMon)) {
+                const mapped = root._placeMainOnMonitor(root.savedMainPos, focusedMon)
+                if (mapped)
+                    wantMainPos = { x: mapped.x, y: mapped.y, ws: -1 }
+            } else {
+                wantMainPos = {
+                    x: Math.round(root.savedMainPos.x),
+                    y: Math.round(root.savedMainPos.y),
+                    ws: restoreWorkspace === true ? Number(root.savedMainPos.ws || -1) : -1
+                }
             }
+        } else if (focusedMon) {
+            const mapped = root._placeMainOnMonitor(null, focusedMon)
+            if (mapped)
+                wantMainPos = { x: mapped.x, y: mapped.y, ws: -1 }
         }
 
         if (wantMainPos) {
@@ -1639,10 +1816,16 @@ Singleton {
         if (root.playlistOpen && root.dockSide === "free") {
             let wantPlPos = null
             if (root.savedFreePlPos && root._isPosOnAnyMonitor(root.savedFreePlPos.x, root.savedFreePlPos.y)) {
-                wantPlPos = {
-                    x: Math.round(root.savedFreePlPos.x),
-                    y: Math.round(root.savedFreePlPos.y),
-                    ws: restoreWorkspace === true ? Number(root.savedFreePlPos.ws || -1) : -1
+                if (focusedMon && !root._isPosOnMonitor(root.savedFreePlPos.x, root.savedFreePlPos.y, focusedMon)) {
+                    const mappedPl = root._placeFreePlOnMonitor(root.savedFreePlPos, root.savedMainPos, wantMainPos, focusedMon)
+                    if (mappedPl)
+                        wantPlPos = { x: mappedPl.x, y: mappedPl.y, ws: -1 }
+                } else {
+                    wantPlPos = {
+                        x: Math.round(root.savedFreePlPos.x),
+                        y: Math.round(root.savedFreePlPos.y),
+                        ws: restoreWorkspace === true ? Number(root.savedFreePlPos.ws || -1) : -1
+                    }
                 }
             }
             if (wantPlPos) {
@@ -2892,6 +3075,10 @@ Singleton {
     }
 
     function open() {
+        if (root.shown) {
+            root.bringToFocusedMonitor()
+            return
+        }
         root.setShown(true)
     }
 
