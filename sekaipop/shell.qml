@@ -17,6 +17,7 @@ import qs.modules.sekai.editMode
 import qs.modules.sekai.eox
 import qs.modules.sekai.framing
 import qs.modules.sekai.keyboard
+import qs.modules.sekai.launcher
 import qs.modules.sekai.launcherBar
 import qs.modules.sekai.lock
 import qs.modules.sekai.onScreenDisplay
@@ -313,13 +314,14 @@ ShellRoot {
         }
     }
 
-    // Bare Super tap launches the Cyberpunk Rofi app launcher.
+    // Bare Super tap toggles the native GPU Cyberpunk Launcher.
     GlobalShortcut {
         appid: "quickshell"
         name: "searchToggleRelease"
-        onPressed: {
+        description: "Shell: Toggle search"
+        onReleased: {
             if (!WelcomeService.active && LockState.phase === "idle")
-                shellRoot.launchRofi("apps")
+                cyberLauncher.toggleMode("apps", null)
         }
     }
 
@@ -394,7 +396,7 @@ ShellRoot {
                 const b = shellRoot.barForFocusedScreen()
                 if (b) b.toggleControlCenter(true)
             } else if (k === "apps") {
-                shellRoot.launchRofi("apps")
+                cyberLauncher.toggleMode("apps", null)
             } else if (k === "settings") {
                 settingsEntry.toggleSettings(settingsEntry.focusedScreen())
             } else if (k === "wallpapers") {
@@ -409,23 +411,29 @@ ShellRoot {
     IpcHandler {
         target: "launcherphone"
 
-        function toggle(): void { shellRoot.launchRofi("apps") }
-        function show(): void { shellRoot.launchRofi("apps") }
-        function open(): void { shellRoot.launchRofi("apps") }
-        function hide(): void { Quickshell.execDetached(["pkill", "-x", "rofi"]) }
-        function close(): void { hide() }
-        function mode(name: string): void { shellRoot.launchRofi(name || "apps") }
-        function toggleMode(name: string): void { shellRoot.launchRofi(name || "apps") }
+        function toggle(): void { cyberLauncher.toggleMode("apps", null) }
+        function show(): void { cyberLauncher.openMode("apps", null) }
+        function open(): void { cyberLauncher.openMode("apps", null) }
+        function hide(): void { cyberLauncher.close() }
+        function close(): void { cyberLauncher.close() }
+        function mode(name: string): void { cyberLauncher.openMode(name || "apps", null) }
+        function toggleMode(name: string): void { cyberLauncher.toggleMode(name || "apps", null) }
     }
 
     IpcHandler {
         target: "applauncher"
 
-        function toggle(): void { shellRoot.launchRofi("apps") }
-        function show(): void { shellRoot.launchRofi("apps") }
-        function open(): void { shellRoot.launchRofi("apps") }
-        function hide(): void { Quickshell.execDetached(["pkill", "-x", "rofi"]) }
-        function close(): void { hide() }
+        function toggle(): void { cyberLauncher.toggleMode("apps", null) }
+        function show(): void { cyberLauncher.openMode("apps", null) }
+        function open(): void { cyberLauncher.openMode("apps", null) }
+        function hide(): void { cyberLauncher.close() }
+        function close(): void { cyberLauncher.close() }
+    }
+
+    // Native GPU-accelerated Blade Noir Cyberpunk Launcher (APPS, RUN, TERM, WINS, CLIP, EMOJI).
+    CyberLauncher {
+        id: cyberLauncher
+        appSource: appState
     }
 
     // The Overview + App Launcher, one surface (see Overview.qml's
@@ -739,6 +747,7 @@ ShellRoot {
         }
         Dock {
             notificationSource: notificationState
+            launcher: cyberLauncher
             overviewBoard: overview
         }
     }

@@ -198,6 +198,7 @@ fuzzel_status() {
 rofi_file="$cfg/rofi/sekaipop-colors.rasi"
 rofi_theme="$cfg/rofi/sekaipop-cyberpunk.rasi"
 rofi_frame_svg="$cfg/rofi/sekaipop-frame.svg"
+rofi_frame_png="$cfg/rofi/sekaipop-frame.png"
 rofi_theme_src="$here/rofi-cyberpunk.rasi"
 rofi_conf="$cfg/rofi/config.rasi"
 rofi_apply() {
@@ -224,20 +225,8 @@ rofi_apply() {
         echo "    on-selected:    $rofi_on_sel;"
         echo "}"
     } > "$rofi_file" || return 1
-    # 720x472 transparent SVG with sharp 90-deg TL/BR and 45-deg TR (24px) & BL (20px) cyberpunk cuts
-    cat > "$rofi_frame_svg" <<EOF
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="472" viewBox="0 0 720 472">
-  <polygon points="1,1 695,1 719,25 719,471 21,471 1,451"
-           fill="$rofi_hud" fill-opacity="0.93"
-           stroke="$col_accent" stroke-width="2" stroke-linejoin="miter"/>
-  <polyline points="687,5 693,5 715,27 715,33"
-            fill="none" stroke="$rofi_yellow" stroke-width="1.5" stroke-opacity="0.85"/>
-  <polyline points="5,439 5,449 23,467 33,467"
-            fill="none" stroke="$rofi_frame" stroke-width="1.5" stroke-opacity="0.85"/>
-  <rect x="0" y="0" width="22" height="3" fill="$col_accent"/>
-  <rect x="656" y="468" width="64" height="4" fill="$col_accent"/>
-</svg>
-EOF
+    # Clean up legacy async SVG/PNG frame files (theme now renders synchronously on Frame 1).
+    rm -f "$rofi_frame_svg" "$rofi_frame_png"
     if [ -f "$rofi_theme_src" ]; then
         cp "$rofi_theme_src" "$rofi_theme" || return 1
     fi
@@ -252,7 +241,7 @@ EOF
     fi
     return 0
 }
-rofi_revert() { block_remove "$rofi_conf"; rm -f "$rofi_file" "$rofi_theme" "$rofi_frame_svg"; return 0; }
+rofi_revert() { block_remove "$rofi_conf"; rm -f "$rofi_file" "$rofi_theme" "$rofi_frame_svg" "$rofi_frame_png"; return 0; }
 rofi_status() {
     if grep -qF "sekaipop: managed block" "$rofi_conf" 2>/dev/null; then echo on
     elif have rofi || [ -d "$cfg/rofi" ]; then echo off

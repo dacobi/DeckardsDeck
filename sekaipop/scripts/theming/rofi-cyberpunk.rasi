@@ -1,25 +1,27 @@
 /*
  * Deckard's Deck // Blade Noir Cyberpunk Theme for Rofi 2.x
- * Uses a live palette-synced 45-degree TR/BL chamfered SVG frame (sekaipop-frame.svg)
- * and palette tokens (sekaipop-colors.rasi) written by AppThemeService.
+ * Pure synchronous Cairo styling (zero async background-image url() fetches)
+ * backed by live palette tokens (sekaipop-colors.rasi) written by AppThemeService.
  */
 
 @import "sekaipop-colors.rasi"
 
 configuration {
-    modi:                "drun,run,window";
-    show-icons:          true;
-    display-drun:        "APPS";
-    display-run:         "RUN";
-    display-term:        "TERM";
-    display-window:      "WINS";
-    drun-display-format: "{name}";
-    window-format:       "{w} · {c} · {t}";
+    modi:                   "drun,run,window";
+    show-icons:             true;
+    drun-use-desktop-cache: true;
+    click-to-exit:          false;
+    display-drun:           "APPS";
+    display-run:            "RUN";
+    display-term:           "TERM";
+    display-window:         "WINS";
+    drun-display-format:    "{name}";
+    window-format:          "{w} · {c} · {t}";
     run-shell-command:   "{terminal} -e sh -lc '{cmd}; printf \"\\n[exit %s] Press any key to close...\" \"$?\"; read -r -n 1 _ 2>/dev/null || read -r _'";
     hover-select:        true;
     me-select-entry:     "";
     me-accept-entry:     "MousePrimary";
-    font:                "JetBrainsMono Nerd Font 11";
+    font:                "BlexMono Nerd Font 11";
 }
 
 * {
@@ -43,18 +45,19 @@ configuration {
     spacing:          0px;
 }
 
-/* True transparent 45-deg TR (24px) & BL (20px) cyberpunk cut-corner window */
+/* Instant Frame-1 synchronous cyberpunk HUD window: sharp 0px corners,
+ * asymmetric weighted neon border (2px top/left/right, 4px bottom) and solid HUD backdrop. */
 window {
     transparency:     "real";
     location:         center;
     anchor:           center;
     width:            720px;
     height:           472px;
-    border:           0px;
+    border:           2px 2px 4px 2px solid;
+    border-color:     @acc-primary;
     border-radius:    0px;
-    background-color: transparent;
-    background-image: url("sekaipop-frame.svg", none);
-    padding:          10px 12px 10px 12px;
+    background-color: @bg-main;
+    padding:          10px 14px 10px 14px;
 }
 
 mainbox {
@@ -65,11 +68,10 @@ mainbox {
     children:         [ "inputbar", "message", "listview", "mode-switcher" ];
 }
 
-/* Inset right padding clears the 24px top-right chamfer cleanly */
 inputbar {
     enabled:          true;
     spacing:          10px;
-    padding:          10px 26px 12px 10px;
+    padding:          10px 10px 12px 10px;
     border:           0px 0px 2px 0px solid;
     border-color:     @acc-frame;
     background-color: transparent;
@@ -82,11 +84,11 @@ textbox-prompt-colon {
     expand:           false;
     str:              "DECK //";
     padding:          4px 8px;
-    border:           1px solid;
+    border:           1px 1px 1px 3px solid;
     border-color:     @acc-primary;
     background-color: @bg-surface;
     text-color:       @acc-primary;
-    font:             "JetBrainsMono Nerd Font Bold 10";
+    font:             "BlexMono Nerd Font Bold 10";
     vertical-align:   0.5;
 }
 
@@ -95,7 +97,7 @@ prompt {
     padding:          4px 6px 4px 0px;
     background-color: transparent;
     text-color:       @acc-yellow;
-    font:             "JetBrainsMono Nerd Font Bold 11";
+    font:             "BlexMono Nerd Font Bold 11";
     vertical-align:   0.5;
 }
 
@@ -116,7 +118,7 @@ num-filtered-rows {
     expand:           false;
     background-color: transparent;
     text-color:       @acc-primary;
-    font:             "JetBrainsMono Nerd Font Bold 9";
+    font:             "BlexMono Nerd Font Bold 9";
     vertical-align:   0.5;
 }
 
@@ -126,7 +128,7 @@ textbox-slash {
     str:              "/";
     background-color: transparent;
     text-color:       @fg-muted;
-    font:             "JetBrainsMono Nerd Font 9";
+    font:             "BlexMono Nerd Font 9";
     vertical-align:   0.5;
 }
 
@@ -135,7 +137,7 @@ num-rows {
     expand:           false;
     background-color: transparent;
     text-color:       @fg-muted;
-    font:             "JetBrainsMono Nerd Font 9";
+    font:             "BlexMono Nerd Font 9";
     vertical-align:   0.5;
 }
 
@@ -150,7 +152,7 @@ message {
 textbox {
     background-color: transparent;
     text-color:       @acc-yellow;
-    font:             "JetBrainsMono Nerd Font 9";
+    font:             "BlexMono Nerd Font 9";
     vertical-align:   0.5;
     horizontal-align: 0.0;
 }
@@ -247,11 +249,10 @@ element-text {
     horizontal-align: 0.0;
 }
 
-/* Inset left padding clears the 20px bottom-left chamfer cleanly */
 mode-switcher {
     enabled:          true;
     spacing:          8px;
-    padding:          8px 6px 4px 20px;
+    padding:          8px 6px 4px 6px;
     border:           1px 0px 0px 0px solid;
     border-color:     @acc-frame;
     background-color: transparent;
@@ -264,7 +265,7 @@ button {
     border-radius:    0px;
     background-color: @bg-surface;
     text-color:       @fg-muted;
-    font:             "JetBrainsMono Nerd Font Bold 9";
+    font:             "BlexMono Nerd Font Bold 9";
     cursor:           pointer;
 }
 

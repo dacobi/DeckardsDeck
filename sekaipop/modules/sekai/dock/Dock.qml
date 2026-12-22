@@ -1232,9 +1232,12 @@ PanelWindow {
     }
 
     // ===== clicking a key =====
-    // Search: launches the cyberpunk Rofi app launcher.
+    // Search: opens the native GPU Cyberpunk Launcher (falls back to Rofi wrapper if unbound).
     function searchOpen() {
-        Quickshell.execDetached(["sh", Directories.script("launcher/rofi-launch.sh"), "apps"])
+        if (dockWindow.launcher && dockWindow.launcher.toggleMode)
+            dockWindow.launcher.toggleMode("apps", dockWindow.screen)
+        else
+            Quickshell.execDetached(["sh", Directories.script("launcher/rofi-launch.sh"), "apps"])
     }
 
     // Files: the file manager (Settings -> `dock.filesCommand`, `xdg-open ~` by default).
@@ -2231,7 +2234,10 @@ PanelWindow {
                     onCloseRequested: dockWindow.toolOpen = ""
                     onMoreRequested: {
                         dockWindow.toolOpen = ""
-                        Quickshell.execDetached(["sh", Directories.script("launcher/rofi-launch.sh"), "clip"])
+                        if (dockWindow.launcher && dockWindow.launcher.openMode)
+                            dockWindow.launcher.openMode("clip", dockWindow.screen)
+                        else
+                            Quickshell.execDetached(["sh", Directories.script("launcher/rofi-launch.sh"), "clip"])
                     }
                 }
 

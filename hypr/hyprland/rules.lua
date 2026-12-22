@@ -118,7 +118,7 @@ hl.layer_rule({ name = "sekaipop-no-anim", match = { namespace = "^sekaipop-" },
 --   hl.layer_rule({ match = { namespace = "^sekaipop-notifications$" }, blur = true, ignore_alpha = 0.3 })
 
 -- Launchers need to be FAST (Rofi, GTK4 layer-shell apps, pickers)
-hl.layer_rule({ match = { namespace = "rofi" }, no_anim = true})
-hl.layer_rule({ match = { namespace = "gtk4-layer-shell" }, no_anim = true})
-hl.layer_rule({ match = { namespace = "hyprpicker" }, no_anim = true})
-hl.layer_rule({ match = { namespace = "selection" }, no_anim = true})
+hl.layer_rule({ name = "rofi-no-anim", match = { namespace = "^rofi$" }, no_anim = true })
+hl.layer_rule({ name = "gtk4-layer-no-anim", match = { namespace = "^gtk4-layer-shell$" }, no_anim = true })
+hl.layer_rule({ name = "hyprpicker-no-anim", match = { namespace = "^hyprpicker$" }, no_anim = true })
+hl.layer_rule({ name = "selection-no-anim", match = { namespace = "^selection$" }, no_anim = true })
