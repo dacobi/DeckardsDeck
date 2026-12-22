@@ -102,7 +102,15 @@ ok(/\{ id: "launcherbar", title: "Launcher", icon: "apps", thumb: "edgebar" \}/.
 ok(/EdgeBarThumb/.test(slotSrc) && /EdgeBarThumb/.test(editGhostSrc) && /thumb: modelData\.thumb/.test(traySrc) && /CyberStripe/.test(thumbSrc), "Edit Desktop shelf & drag ghost render static EdgeBarThumb preview");
 ok(/id\.indexOf\("launcherbar:"\) === 0/.test(editSrc) && /LBM\.nearestEdge\(/.test(editSrc), "EditMode handles multi-instance launcherbar:<id> and nearest-edge drop");
 ok(/id: "launcherbar", service: LauncherBarService, skip: \["apps", "items"\]/.test(presetSrc), "PresetWidgets registers launcherbar with skip: ['apps', 'items']");
-ok(/return LauncherBarService\.ids/.test(shellSrc) && /LauncherBar \{/.test(shellSrc) && /AppDragGhost \{\}/.test(shellSrc), "shell.qml spawns multi-instance LauncherBar Variants over LauncherBarService.ids");
+ok(/LauncherBarService\.slots/.test(shellSrc) && /LauncherBar \{/.test(shellSrc) && /AppDragGhost \{\}/.test(shellSrc), "shell.qml spawns multi-instance LauncherBar Variants over live monitor-matched LauncherBarService.slots");
+ok(/function isScreenConnected\(/.test(svcSrc) && /!root\.isScreenConnected\(r\.screen\)/.test(svcSrc), "LauncherBarService skips Clip sync for disconnected monitors during DPMS wake");
+ok(/launcherWin\.modelData\.screen/.test(barSrc), "LauncherBar binds PanelWindow.screen directly from its Variants modelData slot");
+ok(/function liveAxisCoord\(/.test(barSrc) && /liveBaseY/.test(barSrc) && /id:\s*trayViewport/.test(barSrc) && /clip:\s*launcherWin\.sizeAnimating/.test(barSrc),
+    "LauncherBar anchors far-edge/bottom unshrink smoothly to live pillBox size and clips emerging icons to trayViewport during animation");
+ok(/actionSlotVisible:\s*!launcherWin\.iconsHidden/.test(barSrc) && /launcherWin\.addRevealed = false/.test(barSrc),
+    "LauncherBar hides '+' immediately on Anchor Strip collapse alongside normal icons");
+ok(/Echoes Of XMMS/.test(barSrc) && /isWindowBoundToApp\(/.test(barSrc) && /ownsWindowAddress\(/.test(svcSrc) && /learnedClassMap/.test(svcSrc) && /windowClaims/.test(svcSrc),
+    "LauncherBarService and LauncherBar track EOX and dynamic window-launch correlation for Wine/Flatpak apps");
 ok(/WlrLayershell\.namespace: "sekaipop-app-drag-ghost"/.test(ghostSrc), "AppDragGhost uses overlay layer namespace");
 
 console.log("launcherbar_unit: all " + n + " checks passed");

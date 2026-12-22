@@ -25,9 +25,11 @@ PanelWindow {
 
     readonly property var mt: Theme.of(screen)
 
-    // The Launcher instance ID from Variants (LauncherBarService.ids).
-    required property string modelData
-    readonly property string launcherId: launcherWin.modelData
+    // The Launcher slot ({ id, screen }) from Variants (LauncherBarService.slots).
+    required property var modelData
+    readonly property string launcherId: typeof launcherWin.modelData === "string"
+        ? launcherWin.modelData
+        : String(launcherWin.modelData?.id || "")
     readonly property string widgetId: "launcherbar:" + launcherWin.launcherId
     readonly property var rec: LauncherBarService.byId[launcherWin.launcherId] ?? null
 
@@ -35,7 +37,9 @@ PanelWindow {
     property var quickPanel: null
 
     readonly property string wantedScreen: launcherWin.rec ? launcherWin.rec.screen : ""
-    screen: Quickshell.screens.find(s => s.name === launcherWin.wantedScreen) ?? DesktopMonitors.fallbackScreen
+    screen: (launcherWin.modelData && typeof launcherWin.modelData === "object" && launcherWin.modelData.screen)
+        ? launcherWin.modelData.screen
+        : (Quickshell.screens.find(s => s.name === launcherWin.wantedScreen) ?? DesktopMonitors.fallbackScreen)
     readonly property string screenName: launcherWin.screen ? launcherWin.screen.name : ""
 
     // ===== Workspace Clip live attachment =====
@@ -162,14 +166,29 @@ PanelWindow {
     readonly property bool shrinkHoverCharging: launcherWin.iconsHidden && launcherWin.autoShrink && launcherWin.shrinkHoverOpen
         && launcherWin.shrinkHoverDelayMs > 0 && launcherWin.anchorHovered && !launcherWin.anchorMenuOpen
 
-    // The "+" / "X" dynamic slot immediately adjacent to the Anchor Strip (never shown while locked).
-    readonly property bool actionSlotVisible: !launcherWin.locked && (launcherWin.addRevealed || launcherWin.pickingHere || launcherWin.dragRemoveZoneOpen)
+    // Palette-derived darker base fill shared with WorkspaceClip when snapped to a Clip.
+    readonly property color clipBaseFill: {
+        const wd = (mt.pal && mt.pal.wallDark) ? Qt.color(mt.pal.wallDark) : mt.surface
+        const tinted = Qt.tint(wd, Qt.rgba(mt.colBorder.r, mt.colBorder.g, mt.colBorder.b, 0.38))
+        return mt.darker ? Qt.darker(tinted, 1.18) : tinted
+    }
+
+    // The "+" / "X" dynamic slot (never shown while locked or while icons are collapsed/hidden).
+    readonly property bool actionSlotVisible: !launcherWin.iconsHidden && !launcherWin.locked
+        && (launcherWin.addRevealed || launcherWin.pickingHere || launcherWin.dragRemoveZoneOpen)
     readonly property bool actionSlotIsRemove: launcherWin.dragRemoveZoneOpen
 
     function setCollapsed(nextCollapsed) {
         if (!launcherWin.rec || !launcherWin.canShrink)
             return
         const val = nextCollapsed === true
+        if (val) {
+            addRevealTimer.stop()
+            addGraceTimer.stop()
+            chargeAnim.stop()
+            launcherWin.anchorCharge = 0
+            launcherWin.addRevealed = false
+        }
         if (launcherWin.collapsed === val)
             return
         LauncherBarService.updateLauncher(launcherWin.launcherId, { collapsed: val }, true)
@@ -397,6 +416,9 @@ PanelWindow {
     readonly property bool usingLua: Hyprland.usingLua !== false
 
     function toplevelClass(t) {
+        const title = String(t?.title || "")
+        if (title === "Echoes Of XMMS" || title === "EOX Playlist")
+            return EoxService.isLiveWindow(t) ? "eox" : ""
         return t.wayland?.appId
             || t.lastIpcObject?.class
             || t.lastIpcObject?.initialClass
@@ -425,6 +447,8 @@ PanelWindow {
 
     readonly property var runningMaps: {
         const rev = LauncherBarService.ownershipRev
+        const _eoxShown = EoxService.shown
+        const _eoxLive = EoxService.liveClientAddrs
         const all = {}
         let focused = ""
         for (const t of Hyprland.toplevels.values) {
@@ -448,38 +472,53 @@ PanelWindow {
         let combined = null
         let isFocused = false
         for (const cls in all) {
-            if (LauncherBarService.ownerLauncherForClass(cls) !== launcherWin.launcherId)
-                continue
-            if (!LauncherBarService.matchesWindowClass(cls, app))
-                continue
             const info = all[cls]
-            if (!combined) {
-                combined = {
-                    address: info.address,
-                    workspaceId: info.workspaceId,
-                    count: info.count,
-                    minCount: info.minCount,
-                    min: info.min,
-                    toplevel: info.toplevel,
-                    wins: info.wins.slice()
-                }
-            } else {
-                combined.count += info.count
-                combined.minCount += info.minCount
-                combined.wins = combined.wins.concat(info.wins)
-                if (combined.min && !info.min) {
-                    combined.address = info.address
-                    combined.workspaceId = info.workspaceId
-                    combined.min = info.min
-                    combined.toplevel = info.toplevel
+            const classOwnedHere = LauncherBarService.ownerLauncherForClass(cls) === launcherWin.launcherId
+                && LauncherBarService.matchesWindowClass(cls, app)
+            const matchedWins = []
+            for (let i = 0; i < info.wins.length; i++) {
+                const w = info.wins[i]
+                const addrOwner = LauncherBarService.ownerForWindowAddress(w.address)
+                const boundHere = LauncherBarService.isWindowBoundToApp(w.address, cls, launcherWin.launcherId, app.id)
+                if (boundHere) {
+                    matchedWins.push(w)
+                } else if (classOwnedHere && (!addrOwner || (addrOwner.launcherId === launcherWin.launcherId && addrOwner.appId === app.id))) {
+                    matchedWins.push(w)
                 }
             }
-            if (focusedCls === cls) {
-                isFocused = true
-                combined.address = info.address
-                combined.workspaceId = info.workspaceId
-                combined.min = info.min
-                combined.toplevel = info.toplevel
+            if (matchedWins.length === 0)
+                continue
+            for (let i = 0; i < matchedWins.length; i++) {
+                const w = matchedWins[i]
+                if (!combined) {
+                    combined = {
+                        address: w.address,
+                        workspaceId: w.workspaceId,
+                        count: 1,
+                        minCount: w.min ? 1 : 0,
+                        min: w.min,
+                        toplevel: w.toplevel,
+                        wins: [w]
+                    }
+                } else {
+                    combined.count += 1
+                    if (w.min)
+                        combined.minCount += 1
+                    combined.wins.push(w)
+                    if (w.active || (combined.min && !w.min)) {
+                        combined.address = w.address
+                        combined.workspaceId = w.workspaceId
+                        combined.min = w.min
+                        combined.toplevel = w.toplevel
+                    }
+                }
+                if (w.active || (focusedCls === cls && matchedWins.length === info.wins.length)) {
+                    isFocused = true
+                    combined.address = w.address
+                    combined.workspaceId = w.workspaceId
+                    combined.min = w.min
+                    combined.toplevel = w.toplevel
+                }
             }
         }
         if (combined)
@@ -807,6 +846,37 @@ PanelWindow {
         ? launcherWin.snappedOrigin.y
         : (launcherWin.edgeVertical ? launcherWin.clampedEdgeOffset : launcherWin.edgeFixedY)
 
+    // Live animated dimensions & far-edge-anchored origin so shrinking/unshrinking
+    // keeps the Anchor Strip glued to its docked edge and expands icons outward from it.
+    readonly property real livePillLen: launcherWin.vertical ? pillBox.height : pillBox.width
+    readonly property bool sizeAnimating: Math.abs(launcherWin.livePillLen - launcherWin.pillLength) > 0.5
+    readonly property real liveAlongEdgeSpan: launcherWin.edgeVertical ? pillBox.height : pillBox.width
+    readonly property real liveClampedEdgeOffset: {
+        if (launcherWin.stretchEdge)
+            return 0
+        if (launcherWin.scaledEdgeOffset < 0)
+            return LBM.clampEdgeOffset(-1, launcherWin.liveAlongEdgeSpan, launcherWin.edgeLen)
+        const startOff = launcherWin.pinFarEdge
+            ? (launcherWin.scaledEdgeOffset - launcherWin.liveAlongEdgeSpan)
+            : launcherWin.scaledEdgeOffset
+        return LBM.clampEdgeOffset(startOff, launcherWin.liveAlongEdgeSpan, launcherWin.edgeLen)
+    }
+    readonly property real liveEdgeFixedX: launcherWin.position === "left"
+        ? launcherWin.edgeMargin
+        : (launcherWin.position === "right" ? launcherWin.screenW - pillBox.width - launcherWin.edgeMargin : 0)
+    readonly property real liveEdgeFixedY: launcherWin.position === "top"
+        ? launcherWin.edgeMargin
+        : (launcherWin.position === "bottom" ? launcherWin.screenH - pillBox.height - launcherWin.edgeMargin : 0)
+    readonly property var liveSnappedOrigin: launcherWin.snapGeo
+        ? LBM.clipSnappedOrigin(launcherWin.snapGeo, pillBox.width, pillBox.height)
+        : null
+    readonly property real liveBaseX: launcherWin.liveSnappedOrigin
+        ? launcherWin.liveSnappedOrigin.x
+        : (launcherWin.edgeVertical ? launcherWin.liveEdgeFixedX : launcherWin.liveClampedEdgeOffset)
+    readonly property real liveBaseY: launcherWin.liveSnappedOrigin
+        ? launcherWin.liveSnappedOrigin.y
+        : (launcherWin.edgeVertical ? launcherWin.liveClampedEdgeOffset : launcherWin.liveEdgeFixedY)
+
     readonly property real slideDist: (launcherWin.edgeVertical ? launcherWin.pillW : launcherWin.pillH) + launcherWin.edgeMargin + 12
     readonly property real slideDx: launcherWin.position === "left" ? -launcherWin.slideDist * launcherWin.hideSlide
         : (launcherWin.position === "right" ? launcherWin.slideDist * launcherWin.hideSlide : 0)
@@ -825,6 +895,12 @@ PanelWindow {
     function axisCoord(distFromAnchor, itemLen) {
         return launcherWin.anchorAtEnd
             ? (launcherWin.pillLength - distFromAnchor - itemLen)
+            : distFromAnchor
+    }
+
+    function liveAxisCoord(distFromAnchor, itemLen) {
+        return launcherWin.anchorAtEnd
+            ? (launcherWin.livePillLen - distFromAnchor - itemLen)
             : distFromAnchor
     }
 
@@ -1060,16 +1136,16 @@ PanelWindow {
         launcherWin.commitEdgeMove()
     }
 
-    // Sync pillBox position with baseX/baseY when not being dragged in Edit Desktop.
+    // Sync pillBox position with liveBaseX/liveBaseY when not being dragged in Edit Desktop.
     function syncPillPosition() {
         if (chrome.gripped || deskDrag.drag.active || launcherWin.editDragging)
             return
-        pillBox.x = launcherWin.baseX + launcherWin.slideDx
-        pillBox.y = launcherWin.baseY + launcherWin.slideDy
+        pillBox.x = launcherWin.liveBaseX + launcherWin.slideDx
+        pillBox.y = launcherWin.liveBaseY + launcherWin.slideDy
     }
 
-    onBaseXChanged: launcherWin.syncPillPosition()
-    onBaseYChanged: launcherWin.syncPillPosition()
+    onLiveBaseXChanged: launcherWin.syncPillPosition()
+    onLiveBaseYChanged: launcherWin.syncPillPosition()
     onSlideDxChanged: launcherWin.syncPillPosition()
     onSlideDyChanged: launcherWin.syncPillPosition()
 
@@ -1444,9 +1520,10 @@ PanelWindow {
                 }
 
                 // Background body (standard Pill for Float/Capsule/Classic; transparent dotted smoked glass for Bar mode).
-                readonly property real appTraySpan: Math.max(0, launcherWin.pillLength - launcherWin.anchorLength - launcherWin.anchorGap + 4)
+                readonly property real appTraySpan: Math.max(0, launcherWin.livePillLen - launcherWin.anchorLength - launcherWin.anchorGap + 4)
                 readonly property url hudDotTile: Directories.asset("images/hud-dot-tile.png")
                 readonly property bool barGlassOn: launcherWin.fullBar && mt.edgy
+                readonly property color bodyBaseFill: launcherWin.snappedToClip ? launcherWin.clipBaseFill : mt.hudSurface
 
                 Pill {
                     id: bodyPill
@@ -1457,7 +1534,7 @@ PanelWindow {
                     cornerRadius: launcherWin.fullBar ? 0 : (mt.edgy ? mt.radiusInner : mt.radiusOuter)
                     ringWidth: launcherWin.capKeys ? mt.capRing : (mt.edgy ? 2 : 5)
                     fillColor: launcherWin.capKeys ? mt.capBody
-                        : (mt.edgy ? mt.hudSurface : mt.barFill)
+                        : (mt.edgy ? pillBox.bodyBaseFill : mt.barFill)
                     ringColorTop: launcherWin.dragRemove ? ScrapbookTheme.tapeCoral
                         : ((launcherWin.externalDragOver || dropArea.containsDrag) ? mt.accentCyan
                             : (launcherWin.capKeys ? mt.capRim : (mt.edgy ? mt.hudBorder : mt.ringWhite)))
@@ -1468,14 +1545,14 @@ PanelWindow {
 
                 CyberBox {
                     id: barGlassBody
-                    x: launcherWin.vertical ? 0 : launcherWin.axisCoord(launcherWin.anchorLength + launcherWin.anchorGap - 4, pillBox.appTraySpan)
-                    y: launcherWin.vertical ? launcherWin.axisCoord(launcherWin.anchorLength + launcherWin.anchorGap - 4, pillBox.appTraySpan) : 0
+                    x: launcherWin.vertical ? 0 : launcherWin.liveAxisCoord(launcherWin.anchorLength + launcherWin.anchorGap - 4, pillBox.appTraySpan)
+                    y: launcherWin.vertical ? launcherWin.liveAxisCoord(launcherWin.anchorLength + launcherWin.anchorGap - 4, pillBox.appTraySpan) : 0
                     width: launcherWin.vertical ? pillBox.width : pillBox.appTraySpan
                     height: launcherWin.vertical ? pillBox.appTraySpan : pillBox.height
                     visible: pillBox.barGlassOn && launcherWin.look !== "transparent" && !launcherWin.iconsHidden && (launcherWin.hasAnySlots || launcherWin.stretchEdge) && pillBox.appTraySpan > 8
                     cutTR: 10
                     cutBL: 8
-                    fillColor: Qt.alpha(mt.hudSurface, 0.56)
+                    fillColor: Qt.alpha(pillBox.bodyBaseFill, launcherWin.snappedToClip ? 0.64 : 0.56)
                     borderWidth: 1.5
                     borderColor: launcherWin.dragRemove ? ScrapbookTheme.tapeCoral
                         : ((launcherWin.externalDragOver || dropArea.containsDrag || launcherWin.freeDragging) ? mt.accentCyan
@@ -1512,8 +1589,8 @@ PanelWindow {
                 Item {
                     id: anchorStrip
                     z: 12
-                    x: launcherWin.vertical ? 0 : launcherWin.axisCoord(0, launcherWin.anchorLength)
-                    y: launcherWin.vertical ? launcherWin.axisCoord(0, launcherWin.anchorLength) : 0
+                    x: launcherWin.vertical ? 0 : launcherWin.liveAxisCoord(0, launcherWin.anchorLength)
+                    y: launcherWin.vertical ? launcherWin.liveAxisCoord(0, launcherWin.anchorLength) : 0
                     width: launcherWin.vertical ? pillBox.width : launcherWin.anchorLength
                     height: launcherWin.vertical ? launcherWin.anchorLength : pillBox.height
 
@@ -1530,8 +1607,8 @@ PanelWindow {
                         color: (launcherWin.dragRemove || launcherWin.dragChargingRemove)
                             ? Qt.rgba(0.95, 0.25, 0.35, launcherWin.dragRemove ? 0.35 : 0.22)
                             : ((launcherWin.anchorHovered || launcherWin.anchorMenuOpen || launcherWin.pickingHere)
-                                ? Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.26)
-                                : Qt.darker(mt.hudSurface, 1.3))
+                                ? Qt.tint(pillBox.bodyBaseFill, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.24))
+                                : Qt.darker(pillBox.bodyBaseFill, launcherWin.snappedToClip ? 1.16 : 1.3))
                         border.width: 2
                         border.color: anchorStrip.accentCol
                         antialiasing: true
@@ -1621,21 +1698,36 @@ PanelWindow {
                     }
                 }
 
+                // Clip emerging/retreating icons to the live tray bounds only while animating
+                // shrink/unshrink so icons emerge cleanly from the Anchor Strip without ever
+                // clipping BarTip tooltips or drop-shadows at rest.
+                Item {
+                    id: trayViewport
+                    z: 5
+                    anchors.fill: parent
+                    clip: launcherWin.sizeAnimating
+
                 // ===== DYNAMIC "+" ADD / "X" REMOVE FIELD (immediately beside Anchor Strip) =====
                 Item {
                     id: actionSlot
                     z: 10
                     visible: launcherWin.actionSlotVisible
-                    x: launcherWin.vertical ? launcherWin.padAcross : launcherWin.axisCoord(launcherWin.actionStartOffset, launcherWin.keySize)
-                    y: launcherWin.vertical ? launcherWin.axisCoord(launcherWin.actionStartOffset, launcherWin.keySize) : launcherWin.padAcross
+                    x: launcherWin.vertical ? launcherWin.padAcross : launcherWin.liveAxisCoord(launcherWin.actionStartOffset, launcherWin.keySize)
+                    y: launcherWin.vertical ? launcherWin.liveAxisCoord(launcherWin.actionStartOffset, launcherWin.keySize) : launcherWin.padAcross
                     width: launcherWin.keySize
                     height: launcherWin.keySize
                     scale: launcherWin.actionSlotVisible ? (launcherWin.actionSlotIsRemove ? 1.08 : 1.0) : 0.4
                     opacity: launcherWin.actionSlotVisible ? 1.0 : 0.0
                     transformOrigin: Item.Center
 
-                    Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack; easing.overshoot: 1.8 } }
-                    Behavior on opacity { NumberAnimation { duration: 120 } }
+                    Behavior on scale {
+                        enabled: !launcherWin.iconsHidden
+                        NumberAnimation { duration: 150; easing.type: Easing.OutBack; easing.overshoot: 1.8 }
+                    }
+                    Behavior on opacity {
+                        enabled: !launcherWin.iconsHidden
+                        NumberAnimation { duration: 120 }
+                    }
 
                     Pill {
                         anchors.fill: parent
@@ -1702,7 +1794,7 @@ PanelWindow {
                 Rectangle {
                     id: insertSlotIndicator
                     visible: launcherWin.hasInsertGap
-                    readonly property real slotPos: launcherWin.axisCoord(launcherWin.slotOffset(Math.max(0, launcherWin.externalInsertIdx)), launcherWin.keySize)
+                    readonly property real slotPos: launcherWin.liveAxisCoord(launcherWin.slotOffset(Math.max(0, launcherWin.externalInsertIdx)), launcherWin.keySize)
                     x: launcherWin.vertical ? launcherWin.padAcross : slotPos
                     y: launcherWin.vertical ? slotPos : launcherWin.padAcross
                     width: launcherWin.keySize
@@ -1730,8 +1822,8 @@ PanelWindow {
 
                         readonly property bool isDragged: launcherWin.dragging && launcherWin.dragIdx === keySlot.index
                         readonly property int vSlot: launcherWin.visualSlotForIndex(keySlot.index)
-                        readonly property real restOffset: launcherWin.axisCoord(launcherWin.slotOffset(keySlot.vSlot), launcherWin.keySize)
-                        readonly property real dragOffset: Math.max(0, Math.min(launcherWin.pillLength - launcherWin.keySize,
+                        readonly property real restOffset: launcherWin.liveAxisCoord(launcherWin.slotOffset(keySlot.vSlot), launcherWin.keySize)
+                        readonly property real dragOffset: Math.max(0, Math.min(launcherWin.livePillLen - launcherWin.keySize,
                             launcherWin.dragAlong - launcherWin.keySize / 2))
                         readonly property real activeOffset: keySlot.isDragged ? keySlot.dragOffset : keySlot.restOffset
 
@@ -1744,15 +1836,16 @@ PanelWindow {
                         opacity: launcherWin.iconsHidden ? 0 : 1
 
                         Behavior on opacity {
+                            enabled: !launcherWin.iconsHidden
                             NumberAnimation { duration: 140 }
                         }
 
                         Behavior on x {
-                            enabled: !keySlot.isDragged
+                            enabled: !keySlot.isDragged && !launcherWin.iconsHidden && !launcherWin.sizeAnimating && (launcherWin.dragging || launcherWin.hasInsertGap)
                             NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
                         }
                         Behavior on y {
-                            enabled: !keySlot.isDragged
+                            enabled: !keySlot.isDragged && !launcherWin.iconsHidden && !launcherWin.sizeAnimating && (launcherWin.dragging || launcherWin.hasInsertGap)
                             NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
                         }
 
@@ -1948,6 +2041,7 @@ PanelWindow {
                         }
                     }
                 }
+                } // end trayViewport
 
                 // ===== Edit Desktop chrome (placeable along edge, selectable, right-click erasable) =====
                 EditChrome {

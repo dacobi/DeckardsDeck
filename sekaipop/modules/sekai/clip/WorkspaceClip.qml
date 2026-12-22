@@ -249,6 +249,8 @@ PanelWindow {
         const _origins = DockService.origins
         const _eoxShown = EoxService.shown
         const _eoxLive = EoxService.liveClientAddrs
+        const _lbRev = LauncherBarService.ownershipRev
+        const _lbShown = LauncherBarService.shown
         const _split = ClipService.splitCombined
         const _mode = WorkspaceSyncService.mode
         const _ws = clipWin.myPhysicalWs
@@ -263,6 +265,10 @@ PanelWindow {
                 continue
             const cls = clipWin.toplevelClass(t)
             if (cls === "")
+                continue
+            // Any app owned by an active Launcher (or launched from a Launcher icon)
+            // keeps its running-app indicator in that Launcher and is never sucked up by Clip.
+            if (LauncherBarService.ownsRunningClass(cls) || LauncherBarService.ownsWindowAddress(t.address))
                 continue
             const min = DockService.isMinimized(t)
             const wsId = min ? (DockService.origins[t.address] ?? clipWin.myPhysicalWs) : (t.workspace?.id ?? clipWin.myPhysicalWs)
@@ -1323,6 +1329,14 @@ PanelWindow {
 
                 HoverHandler { id: stripHover }
 
+                // Palette-derived darker base fill so Clip follows the active theme palette
+                // instead of always rendering obsidian black.
+                readonly property color clipBaseFill: {
+                    const wd = (mt.pal && mt.pal.wallDark) ? Qt.color(mt.pal.wallDark) : mt.surface
+                    const tinted = Qt.tint(wd, Qt.rgba(mt.colBorder.r, mt.colBorder.g, mt.colBorder.b, 0.38))
+                    return mt.darker ? Qt.darker(tinted, 1.18) : tinted
+                }
+
                 // Background tray behind open-app slots (extends cleanly beside the chamfered
                 // square Anchor so the Anchor's 45° cut corners stay unobstructed and crisp).
                 readonly property real appTraySpan: Math.max(0, clipWin.pillLength - clipWin.anchorLength - clipWin.anchorGap + 4)
@@ -1344,7 +1358,7 @@ PanelWindow {
                     cornerRadius: clipWin.fullBar ? 0 : (mt.edgy ? mt.radiusInner : mt.radiusOuter)
                     ringWidth: clipWin.capKeys ? mt.capRing : (mt.edgy ? 2 : 5)
                     fillColor: clipWin.capKeys ? mt.capBody
-                        : (mt.edgy ? mt.hudSurface : mt.barFill)
+                        : (mt.edgy ? pillBox.clipBaseFill : mt.barFill)
                     ringColorTop: clipWin.freeDragging
                         ? (clipWin.hoveredCorner !== "" ? mt.accentCyan : mt.accentAmber)
                         : (clipWin.capKeys ? mt.capRim : (mt.edgy ? mt.hudBorder : mt.ringWhite))
@@ -1377,7 +1391,7 @@ PanelWindow {
                     visible: pillBox.barGlassOn && pillBox.bodyVisible
                     cutTR: 10
                     cutBL: 8
-                    fillColor: Qt.alpha(mt.hudSurface, 0.56)
+                    fillColor: Qt.alpha(pillBox.clipBaseFill, 0.64)
                     borderWidth: 1.5
                     borderColor: clipWin.freeDragging
                         ? (clipWin.hoveredCorner !== "" ? mt.accentCyan : mt.accentAmber)
@@ -1456,8 +1470,8 @@ PanelWindow {
                     readonly property color accentCol: clipWin.freeDragging
                         ? (clipWin.hoveredCorner !== "" ? mt.accentCyan : mt.accentAmber)
                         : ((clipWin.anchorHovered || clipWin.anchorMenuOpen) ? mt.accentCyan : mt.hudBorder)
-                    readonly property color anchorRestFill: Qt.darker(mt.hudSurface, 1.3)
-                    readonly property color anchorHoverFill: Qt.tint(mt.hudSurface, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.22))
+                    readonly property color anchorRestFill: Qt.darker(pillBox.clipBaseFill, 1.16)
+                    readonly property color anchorHoverFill: Qt.tint(pillBox.clipBaseFill, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.24))
                     readonly property color anchorFillCol: anchorStrip.anchorCenterHot
                         ? anchorStrip.anchorHoverFill
                         : anchorStrip.anchorRestFill
@@ -2117,7 +2131,7 @@ PanelWindow {
                 visible: chrome.selected && !clipWin.freeDragging
                 cornerRadius: mt.edgy ? 6 : 12
                 ringWidth: 3
-                fillColor: mt.edgy ? mt.hudSurface : mt.surface
+                fillColor: mt.edgy ? pillBox.clipBaseFill : mt.surface
                 ringColorTop: mt.accentMint
                 ringColorBottom: mt.accentCyan
                 width: alignRow.implicitWidth + 18

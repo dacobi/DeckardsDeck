@@ -741,7 +741,33 @@ ShellRoot {
                 return []
             if (!LauncherBarService.shown && !EditMode.active)
                 return []
-            return LauncherBarService.ids
+            const out = []
+            const slots = LauncherBarService.slots
+            for (let i = 0; i < slots.length; i++) {
+                const slot = slots[i]
+                if (!slot || !slot.id)
+                    continue
+                let scr = null
+                if (slot.screen !== "") {
+                    for (let j = 0; j < Quickshell.screens.length; j++) {
+                        const s = Quickshell.screens[j]
+                        if (s && s.name === slot.screen) {
+                            scr = s
+                            break
+                        }
+                    }
+                    // Hold monitor-assigned Launchers while their monitor is offline
+                    // (e.g. slow DPMS wake) instead of migrating them onto another screen.
+                    if (!scr)
+                        continue
+                } else {
+                    scr = DesktopMonitors.fallbackScreen
+                    if (!scr)
+                        continue
+                }
+                out.push({ id: slot.id, screen: scr })
+            }
+            return out
         }
         LauncherBar {
             quickPanel: panel

@@ -1562,6 +1562,19 @@ Singleton {
         return mons.length > 0 ? root._monitorRect(mons[0]) : null
     }
 
+    function _monitorByName(name) {
+        const want = String(name || "").trim()
+        if (want === "")
+            return null
+        const mons = Hyprland.monitors?.values ?? []
+        for (let i = 0; i < mons.length; i++) {
+            const m = mons[i]
+            if (m && String(m.name || "") === want)
+                return root._monitorRect(m)
+        }
+        return null
+    }
+
     function _monitorForPos(x, y) {
         const mons = Hyprland.monitors?.values ?? []
         const px = Number(x) + 40
@@ -1670,13 +1683,13 @@ Singleton {
                 root._suppressSnapUntil = Date.now() + 600
                 root._moveWinCrossMonitor(main, dst.x, dst.y, mon.ws, root.alwaysOnTop)
                 root._pinMainAt(main.addr, dst.x, dst.y)
-                root.savedMainPos = { x: dst.x, y: dst.y, ws: mon.ws }
+                root.savedMainPos = { x: dst.x, y: dst.y, ws: mon.ws, mon: mon.name }
                 if (root.playlistOpen && root.dockSide === "free") {
                     const pl = root.livePlClient || root._findEoxWindow("EOX Playlist")
                     if (pl && pl.addr) {
                         const plDst = root._placeFreePlOnMonitor(pl, main, dst, mon)
                         root._moveWinCrossMonitor(pl, plDst.x, plDst.y, mon.ws, root.alwaysOnTop)
-                        root.savedFreePlPos = { x: plDst.x, y: plDst.y, ws: mon.ws }
+                        root.savedFreePlPos = { x: plDst.x, y: plDst.y, ws: mon.ws, mon: mon.name }
                     }
                 }
                 root.persist()
@@ -1722,29 +1735,104 @@ Singleton {
         return false
     }
 
+    property double _monitorTransitionUntil: 0
+
+    function restoreToHomeMonitor() {
+        if (!root.shown || root.swappingWindow)
+            return
+        Hyprland.refreshMonitors()
+        const saved = root.savedMainPos
+        if (!saved || !saved.mon)
+            return
+        const homeMon = root._monitorByName(saved.mon)
+        if (!homeMon)
+            return
+        const main = root.liveMainClient || root._findEoxWindow("Echoes Of XMMS")
+        if (!main || !main.addr) {
+            root.refreshLiveClients()
+            return
+        }
+        if (!root._isPosOnMonitor(main.x, main.y, homeMon)) {
+            const dst = root._isPosOnMonitor(saved.x, saved.y, homeMon)
+                ? { x: Math.round(saved.x), y: Math.round(saved.y), ws: homeMon.ws }
+                : root._placeMainOnMonitor(saved, homeMon)
+            if (dst) {
+                root._suppressSnapUntil = Date.now() + 800
+                root._moveWinCrossMonitor(main, dst.x, dst.y, homeMon.ws, root.alwaysOnTop)
+                root._pinMainAt(main.addr, dst.x, dst.y)
+            }
+        }
+        if (root.playlistOpen && root.dockSide === "free") {
+            const pl = root.livePlClient || root._findEoxWindow("EOX Playlist")
+            const savedPl = root.savedFreePlPos
+            if (pl && pl.addr) {
+                const plMon = (savedPl && savedPl.mon && root._monitorByName(savedPl.mon)) || homeMon
+                if (plMon && !root._isPosOnMonitor(pl.x, pl.y, plMon)) {
+                    const plDst = (savedPl && root._isPosOnMonitor(savedPl.x, savedPl.y, plMon))
+                        ? { x: Math.round(savedPl.x), y: Math.round(savedPl.y), ws: plMon.ws }
+                        : root._placeFreePlOnMonitor(savedPl || pl, saved, saved, plMon)
+                    if (plDst)
+                        root._moveWinCrossMonitor(pl, plDst.x, plDst.y, plMon.ws, root.alwaysOnTop)
+                }
+            }
+        }
+        root.refreshLiveClients()
+    }
+
+    Timer {
+        id: monitorReturnTimer
+        interval: 450
+        repeat: false
+        onTriggered: {
+            root.refreshLiveClients()
+            monitorReturnApplyTimer.restart()
+        }
+    }
+
+    Timer {
+        id: monitorReturnApplyTimer
+        interval: 150
+        repeat: false
+        onTriggered: root.restoreToHomeMonitor()
+    }
+
     function _recordMainClientPos(mainWin) {
         if (!mainWin)
+            return
+        if (Date.now() < root._monitorTransitionUntil)
+            return
+        const prev = root.savedMainPos
+        // If our remembered home monitor is currently offline (e.g. slow DPMS wake),
+        // do NOT overwrite savedMainPos with the fallback monitor Hyprland evacuated us to.
+        if (prev && prev.mon && prev.mon !== "" && !root._monitorByName(prev.mon))
             return
         const ax = Math.round(mainWin.x)
         const ay = Math.round(mainWin.y)
         const ws = Number(mainWin.ws || -1)
-        const prev = root.savedMainPos
-        if (prev && Math.abs(prev.x - ax) <= 1 && Math.abs(prev.y - ay) <= 1 && prev.ws === ws)
+        const curMon = root._monitorForPos(ax, ay)
+        const monName = curMon ? curMon.name : (prev ? String(prev.mon || "") : "")
+        if (prev && Math.abs(prev.x - ax) <= 1 && Math.abs(prev.y - ay) <= 1 && prev.ws === ws && String(prev.mon || "") === monName)
             return
-        root.savedMainPos = { x: ax, y: ay, ws: ws }
+        root.savedMainPos = { x: ax, y: ay, ws: ws, mon: monName }
         root.persist()
     }
 
     function _recordFreePlClientPos(plWin) {
         if (!plWin)
             return
+        if (Date.now() < root._monitorTransitionUntil)
+            return
+        const prev = root.savedFreePlPos
+        if (prev && prev.mon && prev.mon !== "" && !root._monitorByName(prev.mon))
+            return
         const px = Math.round(plWin.x)
         const py = Math.round(plWin.y)
         const ws = Number(plWin.ws || -1)
-        const prev = root.savedFreePlPos
-        if (prev && Math.abs(prev.x - px) <= 1 && Math.abs(prev.y - py) <= 1 && prev.ws === ws)
+        const curMon = root._monitorForPos(px, py)
+        const monName = curMon ? curMon.name : (prev ? String(prev.mon || "") : "")
+        if (prev && Math.abs(prev.x - px) <= 1 && Math.abs(prev.y - py) <= 1 && prev.ws === ws && String(prev.mon || "") === monName)
             return
-        root.savedFreePlPos = { x: px, y: py, ws: ws }
+        root.savedFreePlPos = { x: px, y: py, ws: ws, mon: monName }
         root.persist()
     }
 
@@ -2353,6 +2441,18 @@ Singleton {
     Connections {
         target: Hyprland
         function onRawEvent(event) {
+            if (event.name === "monitorremoved") {
+                root._monitorTransitionUntil = Date.now() + 2500
+                Hyprland.refreshMonitors()
+                return
+            }
+            if (event.name === "monitoradded" || event.name === "monitoraddedv2") {
+                root._monitorTransitionUntil = Date.now() + 2500
+                Hyprland.refreshMonitors()
+                if (root.shown && root.savedMainPos && root.savedMainPos.mon)
+                    monitorReturnTimer.restart()
+                return
+            }
             if (event.name === "closewindow") {
                 const closedAddr = DockService.hexAddr(String(event.data ?? "").trim())
                 if (closedAddr !== "" && root.liveClientAddrs[closedAddr]) {
@@ -3105,9 +3205,11 @@ Singleton {
             mainX: root.savedMainPos ? root.savedMainPos.x : null,
             mainY: root.savedMainPos ? root.savedMainPos.y : null,
             mainWs: root.savedMainPos ? root.savedMainPos.ws : -1,
+            mainMonitor: root.savedMainPos ? String(root.savedMainPos.mon || "") : "",
             freePlX: root.savedFreePlPos ? root.savedFreePlPos.x : null,
             freePlY: root.savedFreePlPos ? root.savedFreePlPos.y : null,
             freePlWs: root.savedFreePlPos ? root.savedFreePlPos.ws : -1,
+            freePlMonitor: root.savedFreePlPos ? String(root.savedFreePlPos.mon || "") : "",
             shadeMode: root.shadeMode,
             playlistShadeMode: root.playlistShadeMode,
             doubleSize: root.doubleSize,
@@ -3136,10 +3238,10 @@ Singleton {
         root.playlistW = st.playlistW
         root.playlistH = st.playlistH
         root.savedMainPos = (st.mainX !== null && st.mainY !== null)
-            ? { x: st.mainX, y: st.mainY, ws: st.mainWs }
+            ? { x: st.mainX, y: st.mainY, ws: st.mainWs, mon: st.mainMonitor }
             : null
         root.savedFreePlPos = (st.freePlX !== null && st.freePlY !== null)
-            ? { x: st.freePlX, y: st.freePlY, ws: st.freePlWs }
+            ? { x: st.freePlX, y: st.freePlY, ws: st.freePlWs, mon: st.freePlMonitor }
             : null
         root.shadeMode = st.shadeMode
         root.playlistShadeMode = st.playlistShadeMode

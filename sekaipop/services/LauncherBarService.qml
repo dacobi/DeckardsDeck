@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import qs.modules.common
 import "../modules/common/functions/LauncherBarMath.js" as LBM
 
@@ -18,10 +19,13 @@ Singleton {
     property bool shown: false
 
     // Multi-instance records (same pattern as ImageService.qml):
-    // `ids` is only reassigned on structural add/remove so Variants keeps live windows.
+    // `ids` is only reassigned on structural add/remove; `slots` ({ id, screen })
+    // updates only on add/remove or monitor reassignment so shell.qml Variants
+    // keeps live windows across edits and cleanly unmounts/remounts per monitor.
     property var items: []
     property var byId: ({})
     property var ids: []
+    property var slots: []
     readonly property int count: root.items.length
 
     // Bumped whenever apps, shown state, or launch claims change so Dock.qml
@@ -31,6 +35,13 @@ Singleton {
     // Maps normalized window/app class key -> launcherId when an app is launched
     // from a specific Launcher (breaks ties when the same app lives in 2+ Launchers).
     property var launchClaims: ({})
+
+    // Runtime window-launch correlation so ANY app launched from a Launcher icon
+    // (including Flatpak / Wine / mismatched-WM_CLASS apps) stays bound to that
+    // Launcher icon and is never sucked up by WorkspaceClip or Dock.
+    property var windowClaims: ({})       // hexAddr -> { launcherId, appId, cls }
+    property var learnedClassMap: ({})    // normClassKey(cls) -> { launcherId, appId }
+    property var _pendingLaunches: []     // [{ launcherId, appId, item, startedAt, knownAddrs }]
 
     // Non-empty while the Cyberdeck Apps screen was opened from a Launcher's "+" button:
     // clicking an app in Cyberdeck adds it to this Launcher and closes Cyberdeck instead of launching.
@@ -70,6 +81,29 @@ Singleton {
         return root.byId[id] ?? null
     }
 
+    function _slotsChanged(list) {
+        if (list.length !== root.slots.length)
+            return true
+        for (let i = 0; i < list.length; i++) {
+            const cur = root.slots[i]
+            const nxt = list[i]
+            if (!cur || !nxt || cur.id !== nxt.id || cur.screen !== String(nxt.screen || ""))
+                return true
+        }
+        return false
+    }
+
+    function isScreenConnected(screenName) {
+        const name = String(screenName || "")
+        if (name === "")
+            return Quickshell.screens.length > 0
+        for (const s of Quickshell.screens) {
+            if (s && s.name === name)
+                return true
+        }
+        return false
+    }
+
     function commit(list, structural) {
         const map = {}
         for (const r of list)
@@ -78,6 +112,8 @@ Singleton {
         root.byId = map
         if (structural)
             root.ids = list.map(r => r.id)
+        if (structural || root._slotsChanged(list))
+            root.slots = list.map(r => ({ id: r.id, screen: String(r.screen || "") }))
         root.ownershipRev++
     }
 
@@ -164,6 +200,7 @@ Singleton {
                 nextClaims[k] = root.launchClaims[k]
         }
         root.launchClaims = nextClaims
+        root._dropOwnershipFor(id, "")
         if (next.length === 0)
             root.shown = false
         root.commit(next, true)
@@ -305,6 +342,10 @@ Singleton {
         const nextList = root.items.map(r => {
             if (!r || !r.clipAttached)
                 return r
+            // Never overwrite a monitor-assigned launcher's Clip attachment while
+            // its monitor is temporarily disconnected (e.g. slow DPMS wake).
+            if (r.screen && r.screen !== "" && !root.isScreenConnected(r.screen))
+                return r
             const home = EditMode.homeScreen(r.screen)
             const inh = root.clipInheritPatch(home, r.clipEdge)
             const candidate = LBM.normalize(Object.assign({}, r, inh, { id: r.id, clipAttached: true }))
@@ -425,6 +466,9 @@ Singleton {
         const r = root.byId[launcherId]
         if (!r || r.locked || index < 0 || index >= r.apps.length)
             return false
+        const removed = r.apps[index]
+        if (removed && removed.id)
+            root._dropOwnershipFor(launcherId, removed.id)
         const nextApps = root.copy(r.apps)
         nextApps.splice(index, 1)
         return root.updateLauncher(launcherId, { apps: nextApps }, true)
@@ -473,6 +517,9 @@ Singleton {
                 }
                 return r
             })
+            root.windowClaims = ({})
+            root.learnedClassMap = ({})
+            root._pendingLaunches = []
             if (changed) {
                 root.commit(next, false)
                 root.saveNow()
@@ -482,6 +529,7 @@ Singleton {
         const r = root.byId[launcherId]
         if (!r || r.apps.length === 0)
             return
+        root._dropOwnershipFor(launcherId, "")
         root.updateLauncher(launcherId, { apps: [] }, true)
     }
 
@@ -490,6 +538,47 @@ Singleton {
     }
 
     // ===== launching & running-app ownership =====
+    function _hasLiveApp(launcherId, appId) {
+        if (!root.shown || GameModeService.enabled || !launcherId || !appId)
+            return false
+        const rec = root.byId[launcherId]
+        if (!rec || !Array.isArray(rec.apps))
+            return false
+        for (let i = 0; i < rec.apps.length; i++) {
+            if (rec.apps[i] && rec.apps[i].id === appId)
+                return true
+        }
+        return false
+    }
+
+    function _dropOwnershipFor(launcherId, appId) {
+        const lid = String(launcherId || "")
+        const aid = String(appId || "")
+        let dirty = false
+        const nextWin = {}
+        for (const k in root.windowClaims) {
+            const c = root.windowClaims[k]
+            if (c && c.launcherId === lid && (aid === "" || c.appId === aid))
+                dirty = true
+            else
+                nextWin[k] = c
+        }
+        const nextLearned = {}
+        for (const k in root.learnedClassMap) {
+            const c = root.learnedClassMap[k]
+            if (c && c.launcherId === lid && (aid === "" || c.appId === aid))
+                dirty = true
+            else
+                nextLearned[k] = c
+        }
+        root._pendingLaunches = root._pendingLaunches.filter(p => !(p.launcherId === lid && (aid === "" || p.appId === aid)))
+        if (dirty) {
+            root.windowClaims = nextWin
+            root.learnedClassMap = nextLearned
+            root.ownershipRev++
+        }
+    }
+
     function claimLaunch(launcherId, item) {
         if (!launcherId || !item)
             return
@@ -500,7 +589,96 @@ Singleton {
                 next[toks[i]] = launcherId
         }
         root.launchClaims = next
+        const now = Date.now()
+        const knownAddrs = {}
+        const tls = Hyprland.toplevels?.values ?? []
+        for (let i = 0; i < tls.length; i++) {
+            const hx = DockService.hexAddr(tls[i]?.address)
+            if (hx !== "")
+                knownAddrs[hx] = true
+        }
+        const pruned = root._pendingLaunches.filter(p => (now - p.startedAt) < 15000)
+        pruned.push({
+            launcherId: launcherId,
+            appId: String(item.id || ""),
+            item: item,
+            startedAt: now,
+            knownAddrs: knownAddrs
+        })
+        root._pendingLaunches = pruned
         root.ownershipRev++
+    }
+
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            if (event.name === "closewindow") {
+                const closed = DockService.hexAddr(String(event.data ?? "").trim())
+                if (closed !== "" && root.windowClaims[closed]) {
+                    const next = Object.assign({}, root.windowClaims)
+                    delete next[closed]
+                    root.windowClaims = next
+                    root.ownershipRev++
+                }
+                return
+            }
+            if (event.name !== "openwindow" || root._pendingLaunches.length === 0)
+                return
+            const raw = String(event.data ?? "")
+            const c1 = raw.indexOf(",")
+            const c2 = c1 >= 0 ? raw.indexOf(",", c1 + 1) : -1
+            const c3 = c2 >= 0 ? raw.indexOf(",", c2 + 1) : -1
+            if (c3 < 0)
+                return
+            const addr = DockService.hexAddr(raw.slice(0, c1))
+            if (addr === "")
+                return
+            const rawCls = raw.slice(c2 + 1, c3).trim()
+            const title = raw.slice(c3 + 1).trim()
+            const effCls = (title === "Echoes Of XMMS" || title === "EOX Playlist") ? "eox" : rawCls
+            const now = Date.now()
+            const active = root._pendingLaunches.filter(p => (now - p.startedAt) < 15000)
+            root._pendingLaunches = active
+            if (active.length === 0)
+                return
+
+            const desktopId = root.resolvedDesktopIdForClass(effCls)
+            let matched = null
+            // 1. Prefer an exact class/desktop match among recent launcher clicks.
+            for (let i = active.length - 1; i >= 0; i--) {
+                const p = active[i]
+                if (!p.knownAddrs[addr] && LBM.matchesApp(effCls, p.item, desktopId)) {
+                    matched = p
+                    break
+                }
+            }
+            // 2. Fallback: correlate newly opened mismatched-class app (e.g. Wine / Flatpak)
+            //    to the most recent Launcher click, ignoring Quickshell's own shell surfaces.
+            if (!matched && effCls !== "" && LBM.normClassKey(effCls) !== "org.quickshell") {
+                const staticOwner = root._staticOwnerLauncherForClass(effCls, desktopId)
+                for (let i = active.length - 1; i >= 0; i--) {
+                    const p = active[i]
+                    if (!p.knownAddrs[addr] && (staticOwner === "" || staticOwner === p.launcherId)) {
+                        matched = p
+                        break
+                    }
+                }
+            }
+            if (!matched || !root._hasLiveApp(matched.launcherId, matched.appId))
+                return
+
+            const nextWin = Object.assign({}, root.windowClaims)
+            nextWin[addr] = { launcherId: matched.launcherId, appId: matched.appId, cls: effCls }
+            root.windowClaims = nextWin
+
+            const clsKey = LBM.normClassKey(effCls)
+            if (clsKey !== "" && clsKey !== "org.quickshell") {
+                const nextLearned = Object.assign({}, root.learnedClassMap)
+                nextLearned[clsKey] = { launcherId: matched.launcherId, appId: matched.appId }
+                root.learnedClassMap = nextLearned
+            }
+            root.ownershipRev++
+        }
     }
 
     // Launch an app entry from a specific Launcher bar.
@@ -545,15 +723,13 @@ Singleton {
         return ""
     }
 
-    // Returns the ID of the active Launcher that owns running window class `cls`,
-    // or "" if no active Launcher contains a matching app (so Dock handles it normally).
-    function ownerLauncherForClass(cls) {
+    function _staticOwnerLauncherForClass(cls, desktopId) {
         if (!cls || !root.shown || GameModeService.enabled || root.items.length === 0)
             return ""
-        const desktopId = root.resolvedDesktopIdForClass(cls)
+        const did = desktopId !== undefined ? desktopId : root.resolvedDesktopIdForClass(cls)
         const winToks = LBM.classTokens(cls)
-        if (desktopId !== "") {
-            for (const t of LBM.classTokens(desktopId)) {
+        if (did !== "") {
+            for (const t of LBM.classTokens(did)) {
                 if (winToks.indexOf(t) < 0)
                     winToks.push(t)
             }
@@ -564,7 +740,7 @@ Singleton {
             if (claimedId && root.byId[claimedId]) {
                 const rec = root.byId[claimedId]
                 for (let j = 0; j < rec.apps.length; j++) {
-                    if (LBM.matchesApp(cls, rec.apps[j], desktopId))
+                    if (LBM.matchesApp(cls, rec.apps[j], did))
                         return claimedId
                 }
             }
@@ -575,17 +751,64 @@ Singleton {
             if (!rec || !Array.isArray(rec.apps))
                 continue
             for (let j = 0; j < rec.apps.length; j++) {
-                if (LBM.matchesApp(cls, rec.apps[j], desktopId))
+                if (LBM.matchesApp(cls, rec.apps[j], did))
                     return rec.id
             }
         }
         return ""
     }
 
-    // Consumed by Dock.qml to suppress open-app icons owned by an active Launcher.
+    // Returns the ID of the active Launcher that owns running window class `cls`,
+    // or "" if no active Launcher contains a matching app (so Clip/Dock handle it normally).
+    function ownerLauncherForClass(cls) {
+        if (!cls || !root.shown || GameModeService.enabled || root.items.length === 0)
+            return ""
+        const clsKey = LBM.normClassKey(cls)
+        const learned = clsKey !== "" ? root.learnedClassMap[clsKey] : null
+        if (learned && root._hasLiveApp(learned.launcherId, learned.appId))
+            return learned.launcherId
+        return root._staticOwnerLauncherForClass(cls)
+    }
+
+    // Consumed by Dock.qml and WorkspaceClip.qml to suppress open-app icons owned by an active Launcher.
     function ownsRunningClass(cls) {
         const rev = root.ownershipRev
         return root.ownerLauncherForClass(cls) !== ""
+    }
+
+    function ownsWindowAddress(addr) {
+        const rev = root.ownershipRev
+        const hex = DockService.hexAddr(addr)
+        if (hex === "")
+            return false
+        const c = root.windowClaims[hex]
+        return !!(c && root._hasLiveApp(c.launcherId, c.appId))
+    }
+
+    function ownerForWindowAddress(addr) {
+        const rev = root.ownershipRev
+        const hex = DockService.hexAddr(addr)
+        if (hex === "")
+            return null
+        const c = root.windowClaims[hex]
+        return (c && root._hasLiveApp(c.launcherId, c.appId)) ? c : null
+    }
+
+    function isWindowBoundToApp(addr, cls, launcherId, appId) {
+        const rev = root.ownershipRev
+        const hex = DockService.hexAddr(addr)
+        if (hex !== "") {
+            const c = root.windowClaims[hex]
+            if (c && c.launcherId === launcherId && c.appId === appId && root._hasLiveApp(launcherId, appId))
+                return true
+        }
+        const clsKey = LBM.normClassKey(cls)
+        if (clsKey !== "") {
+            const learned = root.learnedClassMap[clsKey]
+            if (learned && learned.launcherId === launcherId && learned.appId === appId && root._hasLiveApp(launcherId, appId))
+                return true
+        }
+        return false
     }
 
     function matchesWindowClass(cls, app) {

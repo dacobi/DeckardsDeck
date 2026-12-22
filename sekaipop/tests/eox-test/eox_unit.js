@@ -755,6 +755,13 @@ try {
         "EoxService plays direct streams natively, handles live icy_meta without overwriting station names, and parses PLS playlists");
     ok(esSrc.includes("function bringToFocusedMonitor(") && esSrc.includes("function _focusedMonitorRect(") && esSrc.includes("function _placeMainOnMonitor("),
         "EoxService brings already-open or cross-monitor EOX to the currently focused monitor on open()");
+    ok(esSrc.includes("function restoreToHomeMonitor(") && esSrc.includes("function _monitorByName(")
+        && esSrc.includes('event.name === "monitorremoved"') && esSrc.includes('event.name === "monitoradded"')
+        && esSrc.includes("_monitorTransitionUntil"),
+        "EoxService remembers home monitor across DPMS disconnect and auto-returns on monitoradded");
+    const normMon = EM.normalizeState({ mainX: 4379, mainY: 560, mainWs: 21, mainMonitor: "DP-3", freePlMonitor: "DP-3" });
+    eq(normMon.mainMonitor, "DP-3", "normalizeState preserves mainMonitor");
+    eq(normMon.freePlMonitor, "DP-3", "normalizeState preserves freePlMonitor");
 
     const pfRadioSrc = read("modules/sekai/eox/EoxPlaylistFace.qml");
     ok(pfRadioSrc.includes('rowItem.isLive') && pfRadioSrc.includes('"LIVE"') && !pfRadioSrc.includes('visible: face.urlBarOpen && !face.shaded && EoxService.ytdlpEnabled'),
