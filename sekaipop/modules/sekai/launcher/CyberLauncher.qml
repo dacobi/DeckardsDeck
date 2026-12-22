@@ -972,7 +972,8 @@ Scope {
                                                 sourceSize.width: 76
                                                 sourceSize.height: 76
                                                 fillMode: Image.PreserveAspectFit
-                                                asynchronous: true
+                                                // Keep image://icon/ loads on the GUI thread: KDE's KIconLoader is not thread-safe.
+                                                asynchronous: false
                                                 smooth: true
                                                 visible: status === Image.Ready
                                             }
@@ -1046,7 +1047,8 @@ Scope {
                                                 sourceSize.width: 52
                                                 sourceSize.height: 52
                                                 fillMode: Image.PreserveAspectFit
-                                                asynchronous: true
+                                                // Keep image://icon/ loads on the GUI thread: KDE's KIconLoader is not thread-safe.
+                                                asynchronous: false
                                                 smooth: true
                                             }
 

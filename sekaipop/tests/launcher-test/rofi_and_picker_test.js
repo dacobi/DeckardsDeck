@@ -69,6 +69,7 @@ ok(/WlrLayershell\.namespace:\s*"sekaipop-launcher"/.test(cyber) && /cutTR:\s*24
 ok(/label:\s*"APPS"/.test(cyber) && /label:\s*"RUN"/.test(cyber) && /label:\s*"TERM"/.test(cyber) && /label:\s*"WINS"/.test(cyber) && /label:\s*"CLIP"/.test(cyber) && /label:\s*"EMOJI"/.test(cyber), "CyberLauncher supports APPS, RUN, TERM, WINS, CLIP, and EMOJI modes");
 ok(/property string appsView:\s*"list"/.test(cyber) && /"grid_view"/.test(cyber) && /"view_list"/.test(cyber), "CyberLauncher defaults to 2-column list with Grid/List view toggle for APPS");
 ok(/cliphist decode \| wl-copy/.test(cyber) && /emojis\.txt/.test(cyber) && /DockService\.focusAddress/.test(cyber), "CyberLauncher wires cliphist, emoji copy, and Hyprland window focusing via DockService");
+ok(!/asynchronous:\s*true/.test(cyber), "CyberLauncher keeps image://icon/ loads synchronous to avoid KIconLoader thread-safety crashes");
 
 const shell = read("shell.qml");
 ok(/import qs\.modules\.sekai\.launcher\b/.test(shell) && /CyberLauncher\s*\{[\s\S]*?id:\s*cyberLauncher/.test(shell), "shell.qml instantiates resident CyberLauncher");
