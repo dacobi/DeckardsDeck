@@ -20,7 +20,7 @@ local function shell(keys, call, description, more)
 end
 
 --##! Shell
--- A bare Super tap: the shell's one GlobalShortcut (Apps screen of the phone).
+-- A bare Super tap: the shell's one GlobalShortcut (launches Cyberpunk Rofi apps).
 -- release = true is what makes it a tap: Hyprland skips a release bind when another bind
 -- ran while Super was held. Without it, Hyprland 0.57 sends the shortcut's release after
 -- SUPER + N, SUPER + W and every other Super bind, and each of them opened Apps too (issue #99).
@@ -28,7 +28,7 @@ hl.bind("SUPER + SUPER_L", hl.dsp.global("quickshell:searchToggleRelease"), { re
 hl.bind("SUPER + SUPER_R", hl.dsp.global("quickshell:searchToggleRelease"), { release = true, description = "Shell (more): Apps" })
 
 shell("SUPER + A", "launcherphone toggle", "Toggle apps")
-shell("SUPER + N", "quickpanel toggle", "Toggle quick panel")
+shell("SUPER + N", "quickpanel toggle", "Toggle control center")
 shell("SUPER + Tab", "overview toggle", "Toggle overview")
 shell("SUPER + I", "settings toggle", "Toggle settings")
 shell("SUPER + Slash", "cheatsheet toggle", "Toggle cheatsheet")
@@ -80,10 +80,7 @@ hl.bind("SUPER + SHIFT + ALT + R", hl.dsp.exec_cmd(ipcCall .. "region recordSoun
 --# Color picker
 hl.bind("SUPER + SHIFT + C", hl.dsp.exec_cmd("hyprpicker -a"),
     { description = "Utilities: Pick color #RRGGBB >> clipboard" })
---# Clipboard history and emoji are cards of the phone's Apps screen (the same ones you get by typing
---# "clip " / "emoji " in its search). These open Apps with the card already up, over IPC, so there is
---# no typing and no timing involved; press the key again to put the phone away.
---# Also available: `launcherphone mode calc|color|web` (open) and `toggleMode ...` (open / close).
+--# Clipboard history and emoji open Cyberpunk Rofi dmenu pickers (copying selection via wl-copy).
 hl.bind("SUPER + V", hl.dsp.exec_cmd(ipcCall .. "launcherphone toggleMode clip"),
     { description = "Utilities: Clipboard history" })
 hl.bind("SUPER + Period", hl.dsp.exec_cmd(ipcCall .. "launcherphone toggleMode emoji"),

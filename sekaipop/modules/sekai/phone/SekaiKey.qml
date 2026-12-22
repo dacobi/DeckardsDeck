@@ -183,25 +183,12 @@ Item {
             gradient: root.litGradient
         }
 
-        // The same shear the plate itself is drawn with (see Slant.qml), about
-        // the plate's middle line.
+        // Pure flat 2D content container (no 3D/shear Matrix4x4).
         Item {
             id: inner
 
             width: root.capW
             height: root.capH
-
-            transform: Matrix4x4 {
-                matrix: root.leanContent
-                    ? Qt.matrix4x4(1, -root.skew, 0, root.skew * root.capH / 2,
-                                   0, 1, 0, 0,
-                                   0, 0, 1, 0,
-                                   0, 0, 0, 1)
-                    : Qt.matrix4x4(1, 0, 0, 0,
-                                   0, 1, 0, 0,
-                                   0, 0, 1, 0,
-                                   0, 0, 0, 1)
-            }
         }
     }
 }

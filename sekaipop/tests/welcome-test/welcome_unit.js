@@ -447,11 +447,11 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
     ok(/inFakeXRoot/.test(p2) && /fakeXRootArmed/.test(p2) && /WT\.PAGE2_XROOT_ARM_MS/.test(p2) && /interruptFakeXRoot/.test(p2) && /WT\.PAGE2_XROOT_GRACE_MS/.test(p2) && /WT\.PAGE2_XROOT_DEFAULTS_DELAY_MS/.test(p2) && /WT\.PAGE2_XROOT_MOUSE_DEADZONE_PX/.test(p2), "WelcomePageTwo enforces 1.0s Fake-X entry grace, 120px mouse dead zone, and 1.5s delay + 1.0s grace period")
     ok(/pageTwo\.inFakeXRoot/.test(page), "WelcomePage yields pointer events to WelcomePageTwo during fake X root window")
     const summary = WT.buildDefaultsSummaryLines({
-        use24h: true, secondLayout: "dk", use25D: true, themeName: "LAPD 2019",
+        use24h: true, secondLayout: "dk", themeName: "LAPD 2019",
         useClip: true, windowCorners: "cyberpunk", matrixScreensaver: true,
         idleScreensaver: 3, idleLock: 5, idleScreenOff: 10, idleSleep: 15, sleepAction: "suspend"
     })
-    ok(summary.length === 8 && summary.some(l => /24-HOUR/.test(l)) && summary.some(l => /EN \+ DK/.test(l)) && summary.some(l => /2\.5D CYBERDECK/.test(l)) && summary.some(l => /CYBERPUNK CUT/.test(l)) && summary.some(l => /MATRIX RAIN/.test(l)), "buildDefaultsSummaryLines formats all applied defaults cleanly for Baseline terminal")
+    ok(summary.length === 7 && summary.some(l => /24-HOUR/.test(l)) && summary.some(l => /EN \+ DK/.test(l)) && !summary.some(l => /2\.5D/.test(l)) && summary.some(l => /CYBERPUNK CUT/.test(l)) && summary.some(l => /MATRIX RAIN/.test(l)), "buildDefaultsSummaryLines formats all applied defaults cleanly for Baseline terminal")
 
     const defPageRaw = read("modules/sekai/settings/SettingsPageDefaults.qml")
     const defStageRaw = read("modules/sekai/settings/SettingsDefaultsStage.qml")
@@ -461,11 +461,11 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
         ok(cnt("{") === cnt("}") && cnt("(") === cnt(")") && cnt("[") === cnt("]"), label + ": brackets balance")
     }
     ok(!/SearchPill/.test(defStageRaw) && !/SekaiNavKey/.test(defStageRaw) && /text: "DEFAULTS"/.test(defStageRaw), "SettingsDefaultsStage has single 'DEFAULTS' page without Search or Menu widgets")
-    ok(!/root\.straightK\s*=/.test(defStageRaw), "SettingsDefaultsStage never imperatively breaks its straightK 2.5D/2D binding")
+    ok(!/PhoneBody/.test(defStageRaw) && /property real flipAngle:/.test(defStageRaw) && /rotation: root\.flipAngle \+ root\.wob/.test(defStageRaw), "SettingsDefaultsStage uses flat 2D cyberpunk frame with 2D flip-turn animation (no 2.5D PhoneBody)")
     ok(/DONE CONFIGURING DEFAULTS\?/.test(defStageRaw) && /APPLY/.test(defStageRaw) && /CANCEL/.test(defStageRaw), "SettingsDefaultsStage includes Apply (default) / Cancel confirmation popup")
     ok(/BASELINE CALIBRATION COMPLETE/.test(defStageRaw) && /qs -c sekaipop ipc call/.test(defStageRaw) && /ENTER DESKTOP/.test(defStageRaw), "SettingsDefaultsStage includes black/green Baseline terminal with qs IPC examples and Enter Desktop button")
-    ok(["time.use24h", "KeyboardLayoutService", "quick.flat", "settings.flat", "ThemeService.groups", "matugen", "clip.visible", "setWindowCornerStyle", "screensaver.enabled", "idle.lock", "idle.screenOff", "idle.sleep"].every(k => defPageRaw.indexOf(k) >= 0), "SettingsPageDefaults wires all requested default settings")
-    ok(/function initFromCurrent/.test(defPageRaw) && /!SettingsService\.flag\("settings\.flat"\)/.test(defPageRaw) && /KeyboardLayoutService\.secondLayout/.test(defPageRaw) && /function markTouched/.test(defPageRaw) && /function revertUnapplied/.test(defPageRaw) && /function restoreRecommendedDefaults/.test(defPageRaw) && /SettingsService\.defaults/.test(defPageRaw), "SettingsPageDefaults reads live state on open, tracks dirty keys on Apply, rolls back unapplied theme previews, and restores from SettingsService.defaults")
+    ok(["time.use24h", "KeyboardLayoutService", "ThemeService.groups", "matugen", "clip.visible", "setWindowCornerStyle", "screensaver.enabled", "idle.lock", "idle.screenOff", "idle.sleep"].every(k => defPageRaw.indexOf(k) >= 0) && !/quick\.flat|settings\.flat|use25D/.test(defPageRaw), "SettingsPageDefaults wires all requested default settings without 2.5D pose toggles")
+    ok(/function initFromCurrent/.test(defPageRaw) && /KeyboardLayoutService\.secondLayout/.test(defPageRaw) && /function markTouched/.test(defPageRaw) && /function revertUnapplied/.test(defPageRaw) && /function restoreRecommendedDefaults/.test(defPageRaw) && /SettingsService\.defaults/.test(defPageRaw), "SettingsPageDefaults reads live state on open, tracks dirty keys on Apply, rolls back unapplied theme previews, and restores from SettingsService.defaults")
     ok(/label: "None"/.test(defPageRaw) && /label: "Use wallpaper colors"/.test(defPageRaw) && !/\(realtime\)/i.test(defPageRaw), "SettingsPageDefaults uses None for empty secondary language and omits (realtime) from wallpaper colors label")
     const advIdx = defPageRaw.indexOf('title: "Advanced settings"')
     const appsIdx = defPageRaw.indexOf('title: "Default apps"')
@@ -481,13 +481,13 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
     ok(/property bool defaultsPageActive: false/.test(audioSvcRaw) && /root\.defaultsPageActive/.test(audioSvcRaw), "AudioService tracks defaultsPageActive inside anyActive")
     ok(/initFromCurrent\(root\.isFirstRun\)/.test(defStageRaw) && /revertUnapplied\(\)/.test(defStageRaw), "SettingsDefaultsStage initializes from current live state and reverts unapplied theme previews on close/abort")
     const ssRaw = read("services/SettingsService.qml")
-    ok(/"time\.use24h": true/.test(ssRaw) && /"quick\.flat": false/.test(ssRaw) && /"settings\.flat": false/.test(ssRaw) && /"clip\.visible": true/.test(ssRaw) && /"window\.corners": "cyberpunk"/.test(ssRaw), "SettingsService shipped defaults own 24H, 2.5D pose, Clip ON, and Cyberpunk Cut window corners")
+    ok(/"time\.use24h": true/.test(ssRaw) && !/"quick\.flat"/.test(ssRaw) && !/"settings\.flat"/.test(ssRaw) && /"clip\.visible": true/.test(ssRaw) && /"window\.corners": "cyberpunk"/.test(ssRaw), "SettingsService shipped defaults own 24H, Clip ON, Cyberpunk Cut window corners, and omit retired 2.5D keys")
     const clockRaw = read("services/ClockService.qml")
     ok(/property bool use24h: true/.test(clockRaw) && /s\.use24h !== false/.test(clockRaw), "ClockService default use24h agrees with SettingsService.defaults")
     const scrRaw = read("modules/sekai/welcome/WelcomeScreen.qml")
     ok(/SettingsDefaultsStage/.test(scrRaw) && /defaultsOverlayComponent/.test(scrRaw) && /isFirstRun: WelcomeService\.automatic/.test(scrRaw) && /defaultsOverlayComponent/.test(p2), "WelcomeScreen injects SettingsDefaultsStage and isFirstRun into WelcomePageTwo while keeping WelcomePage/WelcomePageTwo service-free")
-    const qpRaw = read("modules/sekai/quickPanel/QuickPanel.qml")
-    ok(/target: WelcomeService/.test(qpRaw) && /!WelcomeService\.active/.test(qpRaw) && /visible: root\.hotEdge && !WelcomeService\.active/.test(qpRaw) && /visible: \(shown \|\| keepAlive\) && !WelcomeService\.active/.test(qpRaw), "QuickPanel hard-closes and suppresses its Overlay window, hot edge, and focus grab whenever WelcomeService.active is true")
+    const soRaw = read("modules/sekai/settings/SettingsOverlay.qml")
+    ok(/target: WelcomeService/.test(soRaw) && /!WelcomeService\.active/.test(soRaw), "SettingsOverlay hard-closes and suppresses its Overlay window and focus grab whenever WelcomeService.active is true")
     ok(/id: wallpaperTriggerArea[\s\S]{0,360}acceptedButtons: Qt\.AllButtons[\s\S]{0,360}onPressed:[\s\S]{0,420}root\.openDefaultsPanel\(\)/.test(p2), "WelcomePageTwo interrupts fake-X-root or opens Defaults on mouse press after grace/arm")
     ok(/cursorShape:\s*root\.inFakeXRoot \? Qt\.BlankCursor : Qt\.ArrowCursor/.test(p2) && /id: xRootCursor/.test(p2) && /signal fakeXRootEntered/.test(p2), "WelcomePageTwo hides OS cursor, renders live XC_X_cursor, and emits fakeXRootEntered on Fake X11 Root")
     ok(/signal fakeXRootEntered/.test(page) && /onFakeXRootEntered:/.test(scrRaw) && /warpCursorToScreenLocal/.test(scrRaw), "WelcomePage and WelcomeScreen warp the real cursor to Fake X11 center on entry")

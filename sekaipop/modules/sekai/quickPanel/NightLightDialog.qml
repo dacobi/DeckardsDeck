@@ -59,10 +59,9 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        anchors.margins: mt.phoneScreenInset
-        radius: mt.phoneCornerRadius - mt.phoneScreenInset
+        radius: mt.quickRadiusOuter
         color: mt.scrim
-        opacity: root.open ? 0.55 : 0
+        opacity: root.open ? 0.62 : 0
         Behavior on opacity {
             NumberAnimation {
                 duration: 220
@@ -77,25 +76,15 @@ Item {
     }
 
     Rectangle {
-        x: 40 + (mt.quickFlat ? 0 : 5)
-        y: 200 + 4
-        width: 575
-        height: card.height
-        radius: mt.quickEdgy ? mt.quickRadiusOuter : 41
-        color: mt.pLineShadow
-        antialiasing: true
-    }
-
-    Rectangle {
         id: card
-        x: 40
-        y: 200
+        anchors.centerIn: parent
         width: 575
         height: 470
-        radius: mt.quickEdgy ? mt.quickRadiusOuter : 41
-        color: mt.quickEdgy ? mt.hudSurface : mt.pSurface
-        border.width: mt.quickEdgy ? 2 : 3
-        border.color: mt.quickEdgy ? mt.accentFrame : mt.pLine
+        scale: Math.min(1, (parent.width - 20) / 575, (parent.height - 16) / 470)
+        radius: mt.quickRadiusOuter
+        color: mt.hudSurface
+        border.width: 2
+        border.color: mt.accentFrame
         clip: true
 
         MouseArea { anchors.fill: parent }

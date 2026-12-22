@@ -51,10 +51,10 @@ QtObject {
     readonly property int quickRadiusOuter: 3
     readonly property int quickRadiusInner: 2
 
-    // Rotate-out Settings Panel style & 2D/2.5D pose — always Cyberpunk.
+    // Settings Panel style — always flat 2D Cyberpunk.
     readonly property string settingsStyle: "cyberpunk"
     readonly property bool settingsEdgy: true
-    readonly property bool settingsFlat: SettingsService.flag("settings.flat") || GameModeService.enabled
+    readonly property bool settingsFlat: true
     readonly property int settingsCornerRadius: 6
     readonly property int settingsRadiusOuter: 3
     readonly property int settingsRadiusInner: 2
@@ -242,11 +242,8 @@ QtObject {
     readonly property real cardStagger: 0
     readonly property real badgeTilt: 0
 
-    // The Quick Panel phone in its flat (2D) look: Settings -> Quick -> Quick Panel phone, and
-    // always while Game Mode is on (GameModeService.qml), whatever that says.
-    // The phone faces straight on with no side wall, and its buttons, cards and dialogs drop
-    // their hard shadow straight down (like the bar's pills) instead of down and to the right.
-    readonly property bool quickFlat: SettingsService.flag("quick.flat") || GameModeService.enabled
+    // Control Center / Quick widgets — always flat 2D (zero 2.5D tilt/extrusion).
+    readonly property bool quickFlat: true
 
     // A standing bar (on the left or right edge): how wide the bar body
     // is, and how wide its pills are. The pills are a bit narrower than

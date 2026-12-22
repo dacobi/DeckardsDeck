@@ -1232,15 +1232,9 @@ PanelWindow {
     }
 
     // ===== clicking a key =====
-    // Search: the Apps screen of the Quick Panel's phone (the old launcher phone's
-    // Home moved there); the Overview if there is no panel.
+    // Search: launches the cyberpunk Rofi app launcher.
     function searchOpen() {
-        if (dockWindow.launcher && dockWindow.launcher.toggleAppsOn)
-            dockWindow.launcher.toggleAppsOn(dockWindow.screen)
-        else if (dockWindow.launcher)
-            dockWindow.launcher.toggleOn(dockWindow.screen)
-        else if (dockWindow.overviewBoard)
-            dockWindow.overviewBoard.toggleOn(dockWindow.screen)
+        Quickshell.execDetached(["sh", Directories.script("launcher/rofi-launch.sh"), "apps"])
     }
 
     // Files: the file manager (Settings -> `dock.filesCommand`, `xdg-open ~` by default).
@@ -1731,11 +1725,8 @@ PanelWindow {
         id: hotZone
         readonly property bool on: dockWindow.autoHideOn && !dockWindow.editing
         // Real pixels: how far the resting pill is from the window's edge, and how thick it is.
-             // Only a bottom dock with the Quick Panel's hot edge on keeps the strip off the edge;
-        // on any other edge the strip starts right at the screen edge, so the dock comes out
-        // when the pointer hits the edge, not 2-3 cm before it.
-        readonly property real gap: (dockWindow.position === "bottom" && SettingsService.flag("panel.hotEdge"))
-          ? Math.round(dockWindow.innerGap * dockWindow.uiScale) : 0
+             // Strip starts right at the screen edge so the dock comes out cleanly when hovered.
+        readonly property real gap: 0
         // How deep the strip is: the pill's thickness at 100 % (the default), less when
         // Settings -> Desktop -> Dock -> "Reveal zone" is lowered, so a pointer working
         // near the edge (a chat box, a toolbar) does not bring the dock up. The strip
@@ -2240,7 +2231,7 @@ PanelWindow {
                     onCloseRequested: dockWindow.toolOpen = ""
                     onMoreRequested: {
                         dockWindow.toolOpen = ""
-                        dockWindow.searchOpen()
+                        Quickshell.execDetached(["sh", Directories.script("launcher/rofi-launch.sh"), "clip"])
                     }
                 }
 

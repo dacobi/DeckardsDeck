@@ -33,8 +33,13 @@ PanelWindow {
     readonly property string widgetId: "launcherbar:" + launcherWin.launcherId
     readonly property var rec: LauncherBarService.byId[launcherWin.launcherId] ?? null
 
-    // QuickPanel reference from shell.qml so "+" opens the Apps screen.
-    property var quickPanel: null
+    // AppSource reference from shell.qml so "+" opens the compact 2D cyberpunk App Picker.
+    property var appSource: null
+    property bool appPickerOpen: false
+    onAppPickerOpenChanged: {
+        launcherWin.updateAutoShrink()
+        launcherWin.updateAnchorHover()
+    }
 
     readonly property string wantedScreen: launcherWin.rec ? launcherWin.rec.screen : ""
     screen: (launcherWin.modelData && typeof launcherWin.modelData === "object" && launcherWin.modelData.screen)
@@ -149,7 +154,8 @@ PanelWindow {
     property bool addRevealed: false
     readonly property bool anchorHovered: anchorHover.hovered
     readonly property bool actionHovered: actionHover.hovered
-    readonly property bool pickingHere: LauncherBarService.pickingLauncherId === launcherWin.launcherId
+    readonly property bool pickingHere: launcherWin.appPickerOpen
+        || LauncherBarService.pickingLauncherId === launcherWin.launcherId
     property real anchorCharge: 0
 
     // Internal drag (reorder or hold on anchor strip for hover delay -> X to remove)
@@ -230,7 +236,7 @@ PanelWindow {
         onTriggered: {
             if (launcherWin.canShrink && launcherWin.autoShrink && !launcherWin.collapsed
                     && !launcherWin.barPointerInside && !launcherWin.anchorMenuOpen
-                    && !launcherWin.appMenuOpen && !launcherWin.editing)
+                    && !launcherWin.appMenuOpen && !launcherWin.pickingHere && !launcherWin.editing)
                 launcherWin.setCollapsed(true)
         }
     }
@@ -301,7 +307,7 @@ PanelWindow {
             }
         } else {
             shrinkExpandTimer.stop()
-            if (launcherWin.barPointerInside || launcherWin.anchorMenuOpen || launcherWin.appMenuOpen)
+            if (launcherWin.barPointerInside || launcherWin.anchorMenuOpen || launcherWin.appMenuOpen || launcherWin.pickingHere)
                 autoShrinkTimer.stop()
             else
                 autoShrinkTimer.restart()
@@ -1766,7 +1772,7 @@ PanelWindow {
                         z: -1
                         shown: actionHover.hovered && !launcherWin.dragging && !launcherWin.actionSlotIsRemove
                         pressed: actionArea.pressed
-                        text: "Open Apps to drag icons here"
+                        text: "Add app to launcher"
                         barPosition: launcherWin.position
                     }
 
@@ -1778,15 +1784,20 @@ PanelWindow {
                         cursorShape: Qt.PointingHandCursor
 
                         onClicked: {
-                            if (!launcherWin.quickPanel)
-                                return
-                            if (launcherWin.quickPanel.openAppsForLauncher)
-                                launcherWin.quickPanel.openAppsForLauncher(launcherWin.screen, launcherWin.launcherId)
-                            else if (launcherWin.quickPanel.openAppsOn)
-                                launcherWin.quickPanel.openAppsOn(launcherWin.screen)
-                            else if (launcherWin.quickPanel.openLauncher)
-                                launcherWin.quickPanel.openLauncher()
+                            launcherWin.appPickerOpen = !launcherWin.appPickerOpen
                         }
+                    }
+
+                    LauncherAppPicker {
+                        id: appPicker
+                        open: launcherWin.appPickerOpen
+                        parentWindow: launcherWin
+                        anchorItem: actionSlot
+                        appSource: launcherWin.appSource
+                        launcherId: launcherWin.launcherId
+                        position: launcherWin.position
+                        onAppPicked: appObj => LauncherBarService.addApp(launcherWin.launcherId, appObj)
+                        onCloseRequested: launcherWin.appPickerOpen = false
                     }
                 }
 

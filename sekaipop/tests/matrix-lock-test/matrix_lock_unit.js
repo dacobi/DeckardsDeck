@@ -238,8 +238,8 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     const unlockCard = read("modules/sekai/lock/LockUnlockCard.qml");
     assert.ok(/label: "SWITCH"[\s\S]{0,80}root\.context\.switchUser\(\)/.test(unlockCard), "LockUnlockCard power rail has SWITCH user button");
 
-    const powerMenu = read("modules/sekai/quickPanel/PowerMenu.qml");
-    assert.ok(/signal switchUserRequested\(\)/.test(powerMenu) && /"Switch user"/.test(powerMenu), "PowerMenu includes Switch user pill");
+    const powerStrip = read("modules/sekai/bar/PowerStrip.qml");
+    assert.ok(/signal switchUserRequested\(\)/.test(powerStrip) && /"Switch user"/.test(powerStrip), "PowerStrip includes Switch user button");
 
     const quickSource = read("services/QuickSource.qml");
     assert.ok(/function switchUser\(\)/.test(quickSource)
@@ -258,9 +258,10 @@ ok("QML wiring: MatrixRainCanvas, LockState, LockRing, LockContext, LockMatrixSu
     assert.ok(/LockState\.startScreensaver\(true\)/.test(settings), "Settings has screensaver preview action");
     assert.ok(!/Lockscreen style/.test(settings), "Legacy Gacha/Calendar style picker removed from Settings");
 
-    const quickPanel = read("modules/sekai/quickPanel/QuickPanel.qml");
-    assert.ok(/grabWanted:[\s\S]{0,180}LockState\.phase === "idle"/.test(quickPanel), "QuickPanel never holds focus grab during screensaver or lock");
-    assert.ok(/target: LockState[\s\S]{0,260}root\.close\(\)/.test(quickPanel), "QuickPanel closes immediately when screensaver or lock engages");
+    const sekaiPopup = read("modules/sekai/bar/SekaiPopup.qml");
+    const settingsOverlay = read("modules/sekai/settings/SettingsOverlay.qml");
+    assert.ok(/grabWanted:[\s\S]{0,80}LockState\.phase === "idle"/.test(sekaiPopup), "SekaiPopup never holds focus grab during screensaver or lock");
+    assert.ok(/target: LockState[\s\S]{0,160}root\.close\(\)/.test(settingsOverlay), "SettingsOverlay closes immediately when screensaver or lock engages");
 });
 
 ok("logind-watch.sh handles EMITS_INVALIDATION Active, ActiveSession, Lock, and PrepareForSleep", () => {

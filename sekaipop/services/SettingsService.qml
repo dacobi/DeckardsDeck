@@ -15,7 +15,7 @@ import qs.modules.common
 // Reading is a plain function call, so a binding stays live:
 //
 //     visible: SettingsService.flag("bar.weather")
-//     interval: SettingsService.get("panel.hotDwell")
+//     value: SettingsService.get("dock.hotZone")
 //
 // Only what differs from `defaults` is saved (scripts/state/settings-state.sh,
 // ~/.config/sekaipop/settings.json), so adding a new key later never
@@ -71,38 +71,18 @@ Singleton {
         "util.record": true,
         "util.wallpapers": true,
         // ===== General =====
-        // Widget & shell style: "cyberpunk" (angular cyberdeck default) | "sekaipop" (classic curvy look).
+        // Widget & shell style: "cyberpunk" (angular cyberdeck default).
         "appearance.style": "cyberpunk",
-        // Quick Panel (Cyberdeck) style override: "auto" (follows appearance.style) | "cyberpunk" | "sekaipop".
-        "quick.style": "auto",
-        // Rotate-out Settings Panel style override: "auto" (follows appearance.style) | "cyberpunk" | "sekaipop".
-        "settings.style": "auto",
         // Hyprland window corner style default: "round" | "cut" | "cyberpunk" (mirrored with HyprlandSettings).
         "window.corners": "cyberpunk",
-        // Rotate-out Settings Panel drawn flat (2D) instead of the 2.5D tilted landscape pose.
-        "settings.flat": false,
         "time.use24h": true,
         "weather.fahrenheit": false,
-        // How a new notification announces itself: phone (the Quick Panel's phone rises and buzzes; the default) | popups (a stack of cards in the corner).
-        "notify.style": "phone",
-        // The Quick Panel's Notifications tile: false is do-not-disturb (nothing announces itself).
+        // Control Center / Bar Notifications Do Not Disturb: false silences non-error notifications.
         "notify.on": true,
-        // Hold announcements back (no popup / rising phone / buzz) while the focused monitor shows a fullscreen window. Same as do-not-disturb otherwise: they still land in the list, critical ones still break through.
+        // Hold announcements back while the focused monitor shows a fullscreen window; error/critical ones still break through.
         "notify.quietFullscreen": false,
-        "notify.buzz": true,
         // Low-battery notifications at 20 / 15 / 10 / 5 % while running on battery (services/BatteryAlertService.qml). A desktop with no battery never sees them.
         "battery.alerts": true,
-        "panel.hotEdge": true,
-        "panel.hotDwell": 140,
-        // The hot edge raises only the tip of the Quick Panel phone (its clock and date); a click on it brings the whole phone up, and moving the mouse away lowers it. Off = the hot edge opens the whole phone at once.
-        "panel.hotPeek": false,
-        "panel.peek": 76,
-        // The Quick Panel phone drawn flat (2D: no tilt, no side wall, buttons cast their shadow straight down like the bar's pills) instead of the 2.5D pose.
-        "quick.flat": false,
-        // The soft shadow under every phone (Quick Panel, Apps, Wallpapers, Settings). Off = no shadow at all.
-        "quick.phoneShadow": true,
-        // A plain letter typed while the phone is up on Quick starts a search on the Apps screen.
-        "panel.typeToSearch": true,
         // Which window opens when you pick the avatar or banner: auto (kdialog, else zenity, else yad) | kdialog | zenity (the desktop portal's dialog) | yad.
         "files.chooser": "auto",
         // Default applications ("" = Automatic: first installed / system XDG default).
@@ -333,7 +313,7 @@ Singleton {
         "appTheme.vscode": false,
         "appTheme.fish": false,
         "appTheme.prompt": false,      // the fish prompt: capsule pills with a hard shadow, in the theme's colours
-        "appTheme.launcher": false,
+        "appTheme.launcher": true,     // Cyberpunk Rofi theme & fuzzel synced with active palette
         "appTheme.hyprland": true,      // Hyprland's window border colours follow the theme (matugen's, with the Wallpaper theme); on for a first run
         // ===== System colours (GTK / Qt / KDE) =====
         "systemTheme.sync": true,

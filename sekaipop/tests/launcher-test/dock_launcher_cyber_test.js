@@ -30,36 +30,15 @@ const stackIdx = dock.indexOf("// The stack:")
 const stackSection = dock.slice(stackIdx, dock.indexOf("Loader {", stackIdx))
 assert.ok(!/rotation:/.test(stackSection), "Dock multi-window stack cards have no rotation")
 
-// 3. LauncherFace cyberpunk styling
-const face = readRaw("modules/sekai/launcher/LauncherFace.qml")
-assert.ok(/readonly property bool edgy:\s*mt\.quickEdgy/.test(face), "LauncherFace tracks mt.quickEdgy")
-assert.ok(/readonly property bool classicPanel:\s*!edgy/.test(face), "LauncherFace sets classicPanel: !edgy")
-assert.ok(/Directories\.asset\("images\/hud-dot-tile\.png"\)/.test(face), "LauncherFace loads hud-dot-tile.png")
-assert.ok(/CyberBox\s*\{\s*id:\s*pill/.test(face), "Search bar uses CyberBox")
-assert.ok(/CyberBox\s*\{\s*id:\s*gridOutline/.test(face), "Outer grid outline uses CyberBox")
-assert.ok(/mode:\s*"grid"/.test(face) && /mode:\s*"chevrons"/.test(face), "Outer grid outline has reticle grid and chevron telemetry")
-assert.ok(/CyberBox\s*\{\s*id:\s*tileGlass/.test(face), "Each app icon tile uses its own CyberBox smoked-glass frame")
-assert.ok(/fillMode:\s*Image\.Tile/.test(face), "App icon tiles tile hud-dot-tile.png")
-
-const pickSection = face.slice(face.indexOf("id: pickPlate"), face.indexOf("id: tileDelegate"))
-assert.ok(/CyberBox\s*\{/.test(pickSection), "Keyboard pickPlate uses CyberBox")
-assert.ok(!/accentMint/.test(pickSection), "Keyboard pickPlate no longer uses bright mint rounded plate")
-
-// 4. LauncherExtras rows, ExtraFrame, AppResultRow, AppPlaceholder
-const extras = readRaw("modules/sekai/launcher/LauncherExtras.qml")
-const rowsSection = extras.slice(extras.indexOf("id: rowItem"))
-assert.ok(/CyberBox\s*\{/.test(rowsSection), "LauncherExtras action rows use CyberBox")
-assert.ok(!/radius:\s*height\s*\/\s*2/.test(rowsSection), "LauncherExtras action rows have no capsule radius")
-
+// 3. ExtraFrame, AppPlaceholder, and flat 2D LauncherAppPicker cyberpunk styling
 const extraFrame = readRaw("modules/sekai/launcher/ExtraFrame.qml")
 assert.ok(/CyberBox\s*\{/.test(extraFrame), "ExtraFrame uses CyberBox")
 assert.ok(/CyberStripe\s*\{/.test(extraFrame), "ExtraFrame includes CyberStripe HUD grid")
 assert.ok(!/WashiTape/.test(extraFrame), "ExtraFrame removes WashiTape")
 assert.ok(!/rotation:/.test(extraFrame), "ExtraFrame has no rotated decorations")
 
-const resultRow = readRaw("modules/sekai/launcher/AppResultRow.qml")
-assert.ok(/CyberBox\s*\{/.test(resultRow), "AppResultRow uses CyberBox")
-assert.ok(!/radius:\s*height\s*\/\s*2/.test(resultRow), "AppResultRow has no capsule radius")
+const picker = readRaw("modules/sekai/launcherBar/LauncherAppPicker.qml")
+assert.ok(/CyberBox\s*\{/.test(picker), "LauncherAppPicker uses CyberBox")
 
 const placeholder = readRaw("modules/sekai/launcher/AppPlaceholder.qml")
 assert.ok(/CyberBox\s*\{/.test(placeholder), "AppPlaceholder uses CyberBox")

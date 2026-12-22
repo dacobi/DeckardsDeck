@@ -264,6 +264,7 @@ fi
 # --------------------------------------------------------------------------
 section "Clipboard, screenshots, typing, pickers"
 # --------------------------------------------------------------------------
+cmd 2 rofi rofi pac "cyberpunk app / clipboard / emoji launcher"
 cmd 1 wl-copy wl-clipboard pac
 cmd 1 wl-paste wl-clipboard pac
 cmd 2 cliphist cliphist pac "clipboard history"

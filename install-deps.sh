@@ -136,7 +136,7 @@ DESKTOP_LAYER=(
   gnome-keyring libsecret pipewire-alsa
 )
 FEATURES=(
-  "matugen|matugen-bin" cava easyeffects
+  rofi "matugen|matugen-bin" cava easyeffects
   grim slurp cliphist wtype hyprpicker hyprsunset
   imagemagick tesseract tesseract-data-eng swappy wf-recorder ffmpeg
   brightnessctl ddcutil zenity kitty

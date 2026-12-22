@@ -69,10 +69,9 @@ Item {
     // rather than a new look of its own.
     Rectangle {
         anchors.fill: parent
-        anchors.margins: mt.phoneScreenInset
-        radius: mt.phoneCornerRadius - mt.phoneScreenInset
+        radius: mt.quickRadiusOuter
         color: mt.scrim
-        opacity: root.open ? 0.55 : 0
+        opacity: root.open ? 0.62 : 0
         Behavior on opacity {
             NumberAnimation {
                 duration: 220
@@ -86,29 +85,25 @@ Item {
         antialiasing: true
     }
 
-    // The card: same white body / navy outline / hard shadow the
-    // notifications card uses, just sized to sit over the toggles and
-    // notifications area it covers.
     Rectangle {
-        x: 40 + (mt.quickFlat ? 0 : 5)
-        y: 200 + 4
-        width: 575
-        height: 940
-        radius: mt.quickEdgy ? mt.quickRadiusOuter : 41
+        x: card.x
+        y: card.y + 4
+        width: card.width
+        height: card.height
+        radius: mt.quickRadiusOuter
         color: mt.pLineShadow
         antialiasing: true
     }
 
     Rectangle {
         id: card
-        x: 40
-        y: 200
-        width: 575
-        height: 940
-        radius: mt.quickEdgy ? mt.quickRadiusOuter : 41
-        color: mt.quickEdgy ? mt.hudSurface : mt.pSurface
-        border.width: mt.quickEdgy ? 2 : 3
-        border.color: mt.quickEdgy ? mt.accentFrame : mt.pLine
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 20, 560)
+        height: Math.min(parent.height - 16, 360)
+        radius: mt.quickRadiusOuter
+        color: mt.hudSurface
+        border.width: 2
+        border.color: mt.accentFrame
         clip: true
 
         // Swallows clicks so tapping empty space in the card doesn't

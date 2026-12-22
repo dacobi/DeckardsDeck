@@ -184,6 +184,9 @@ Item {
     // The utility pill (what its flyout grows out of) and the UtilButtons the flyout's keys act on.
     readonly property Item utilToggle: utilKeys.toggleItem
     readonly property Item utilSource: utilKeys
+    // Notification & Status (Wi-Fi/BT/Sound) pills for Bar-anchored popouts.
+    readonly property Item notificationToggle: notificationBell
+    readonly property Item statusToggle: statusPill
 
     // Plugins' entries (PluginBarItem.qml), fed by Bar.qml: [{ key: "plugin:<id>", st }],
     // one per plugin with `bar` in its manifest, its PluginState as plain data. Where each

@@ -129,22 +129,15 @@ const noSize = JSON.parse(JSON.stringify(saved)); delete noSize.widgets.todo.siz
 TodoService.size = "full"; ImageService.items = [A, B]; root.liveDigests = liveDigests(now())
 assert.strictEqual(root.isCurrent(noSize), true)
 
-// ---- the phone's style and settings
-const phoneKeys = () => Object.fromEntries(Object.entries(settings).filter(([k]) => !k.startsWith("overview.") && k !== "lock.style"))
-assert.deepStrictEqual(root.phonePart(), { flat: false, hotEdge: true, hotDwell: 140, hotPeek: false, typeToSearch: true })
+// ---- legacy phone preset stub (2.5D phone retired; phonePart returns {} and wearPhone is a safe no-op)
+assert.deepStrictEqual(root.phonePart(), {})
 root.wearPhone({ flat: true, hotEdge: false, hotDwell: 5000, hotPeek: true, typeToSearch: false })
-assert.deepStrictEqual(phoneKeys(), { "quick.flat": true, "panel.hotEdge": false, "panel.hotDwell": 800, "panel.hotPeek": true, "panel.typeToSearch": false })  // delay clamped to 40..800
-root.wearPhone(undefined); root.wearPhone({ flat: "yes", hotDwell: "9", hotPeek: 1 })      // a preset without the part, or junk, changes nothing
-assert.deepStrictEqual(phoneKeys(), { "quick.flat": true, "panel.hotEdge": false, "panel.hotDwell": 800, "panel.hotPeek": true, "panel.typeToSearch": false })
-root.wearPhone({ hotDwell: 10 }); assert.strictEqual(settings["panel.hotDwell"], 40)
 const nowP = () => Object.assign(now(), { phone: root.phonePart() })
 root.liveDigests = liveDigests(nowP())
 const savedP = JSON.parse(JSON.stringify(nowP()))
 assert.strictEqual(root.isCurrent(savedP), true)
-settings["quick.flat"] = false; root.liveDigests = liveDigests(nowP())
-assert.strictEqual(root.isCurrent(savedP), false)                          // 2.5D <-> 2D is part of the look: tick goes
 const beforePhone = JSON.parse(JSON.stringify(savedP)); delete beforePhone.phone
-assert.strictEqual(root.isCurrent(beforePhone), true)                      // a preset from before it: the phone never mattered to it
+assert.strictEqual(root.isCurrent(beforePhone), true)
 
 // ---- the lockscreen's style
 assert.deepStrictEqual(root.lockPart(), { style: "gacha" })
@@ -195,8 +188,7 @@ assert.ok(svcSrc.includes("root.wearOverview(d.overview)"), "wear must put the o
 assert.ok(svcSrc.slice(svcSrc.indexOf("readonly property var keepPrefix"), svcSrc.indexOf("// True for a Settings Panel key")).includes('"overview."'),
     "overview. must stay in keepPrefix (the overview part carries it)")
 const keepBlock = svcSrc.slice(svcSrc.indexOf("readonly property var keepExact"), svcSrc.indexOf("readonly property var keepPrefix"))
-for (const k of ["quick.flat", "panel.hotEdge", "panel.hotDwell", "panel.typeToSearch", "lock.style"])
-    assert.ok(keepBlock.includes('"' + k + '"'), k + " must stay in keepExact (the phone part carries it)")
+assert.ok(keepBlock.includes('"lock.style"'), "lock.style must stay in keepExact")
 const regText = reg.text
 assert.ok(/size:\s*TodoService\.size/.test(regText), "the to-do's entry must capture its size")
 assert.ok(regText.includes("TodoService.setSize(part.size)"), "the to-do's entry must put its size back")

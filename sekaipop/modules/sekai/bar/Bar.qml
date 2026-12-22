@@ -31,8 +31,10 @@ PanelWindow {
     // system tray, and which ones are pinned.
     required property var traySource
 
-    // The shell-wide Quick Panel (see shell.qml); the notification bell opens it.
-    required property var quickPanel
+    // The shell-wide QuickSource, NotificationSource, and SettingsOverlay (see shell.qml).
+    required property var quickSource
+    required property var notificationSource
+    required property var settingsOverlay
 
     // The shell-wide wallpaper picker (see shell.qml); the utility
     // buttons' Wallpapers button opens it on this monitor.
@@ -200,22 +202,8 @@ PanelWindow {
 
     // Only the strip takes input, and nothing while editing or in Game Mode (1 px
     // in the corner, which is never part of the card).
-    // A bar on the bottom edge also gives up the Quick Panel's hot edge (the strip at the
-    // bottom centre, QuickPanel.qml): that spot is cut out of the bar's input region, so the
-    // pointer reaches the hot-edge window under it. (Same width / height / centring as that
-    // window; the bar's pills never reach the last 4 px of the strip.)
     mask: Region {
         item: barMask
-        regions: [ Region { item: hotCut; intersection: Intersection.Subtract } ]
-    }
-    Item {
-        id: hotCut
-        readonly property bool on: win.barPosition === "bottom" && !win.passive
-        && win.quickPanel !== null && win.quickPanel.hotEdge
-        width: on ? Math.min(win.width, win.quickPanel.hotWidth) : 0
-        height: on ? win.quickPanel.hotHeight : 0
-        x: (win.width - width) / 2
-        y: win.height - height
     }
     // Tucked away (auto-hide), only a thin line on the very edge takes input: the pointer
     // touching it brings the bar out.
@@ -236,7 +224,8 @@ PanelWindow {
     property bool hoverWin: false
     readonly property bool popupOpen: win.trayOpen || trayPopups.showing || win.batteryPopupOpen
         || win.utilPopupOpen || win.resourcePopupOpen || win.calendarPopupOpen || win.weatherPopupOpen
-        || win.mediaPopupOpen || win.discordPopupOpen || win.pluginPopup !== ""
+        || win.mediaPopupOpen || win.discordPopupOpen || win.notificationPopupOpen
+        || win.controlCenterOpen || win.pluginPopup !== ""
     readonly property bool revealed: !win.autoHide || win.editing || win.hoverWin || win.popupOpen
         || hideGrace.running || peekHold.running
     // How deep the line on the edge is, real pixels.
@@ -428,8 +417,109 @@ PanelWindow {
     property bool discordPopupOpen: false
     // The utility keys' flyout (UtilPopup.qml), for a short standing bar.
     property bool utilPopupOpen: false
+    // Bar-anchored Notifications popout (NotificationPopupPanel.qml) and error auto-popout flag.
+    property bool notificationPopupOpen: false
+    property bool notificationAutoPopped: false
+    // Bar-anchored Horizontal Control Center popout (ControlCenterPopup.qml).
+    property bool controlCenterOpen: false
+    property bool controlCenterPowerOpen: false
     // The plugin whose popup is open, as "plugin:<id>" ("" = none): one at a time, like the rest.
     property string pluginPopup: ""
+
+    function closeBarPopups() {
+        mediaPopupOpen = false
+        discordPopupOpen = false
+        batteryPopupOpen = false
+        utilPopupOpen = false
+        resourcePopupOpen = false
+        calendarPopupOpen = false
+        weatherPopupOpen = false
+        notificationPopupOpen = false
+        notificationAutoPopped = false
+        controlCenterOpen = false
+        controlCenterPowerOpen = false
+        pluginPopup = ""
+    }
+
+    function toggleNotificationPopup() {
+        const wasOpen = notificationPopupOpen && !notificationAutoPopped
+        closeBarPopups()
+        notificationPopupOpen = !wasOpen
+        notificationAutoPopped = false
+    }
+
+    function openNotificationErrorPopout() {
+        if (win.passive || WelcomeService.active)
+            return
+        if (notificationPopupOpen) {
+            if (notificationAutoPopped && notificationPopupLazy.item)
+                notificationPopupLazy.item.restartAutoHide()
+            return
+        }
+        closeBarPopups()
+        notificationAutoPopped = true
+        notificationPopupOpen = true
+    }
+
+    function toggleControlCenter(openPower) {
+        const wantPower = openPower === true
+        if (controlCenterOpen && (!wantPower || controlCenterPowerOpen)) {
+            controlCenterOpen = false
+            controlCenterPowerOpen = false
+            return
+        }
+        if (controlCenterOpen && wantPower && !controlCenterPowerOpen) {
+            controlCenterPowerOpen = true
+            return
+        }
+        closeBarPopups()
+        controlCenterPowerOpen = wantPower
+        controlCenterOpen = true
+    }
+
+    function openControlCenter(openPower) {
+        closeBarPopups()
+        controlCenterPowerOpen = openPower === true
+        controlCenterOpen = true
+    }
+
+    function closeControlCenter() {
+        controlCenterOpen = false
+        controlCenterPowerOpen = false
+    }
+
+    // Close any open Bar popups when screensaver/lock or Welcome Tour activates.
+    Connections {
+        target: LockState
+        function onPhaseChanged() {
+            if (LockState.phase !== "idle")
+                win.closeBarPopups()
+        }
+    }
+
+    Connections {
+        target: WelcomeService
+        function onActiveChanged() {
+            if (WelcomeService.active)
+                win.closeBarPopups()
+        }
+    }
+
+    // Auto-popout the Bar Notification popout ONLY on Error Notifications (focused monitor).
+    Connections {
+        target: win.notificationSource
+        function onErrorAlerted(entry) {
+            const focused = Hyprland.focusedMonitor ? String(Hyprland.focusedMonitor.name || "") : ""
+            const myName = win.screen ? String(win.screen.name || "") : ""
+            if (myName === "")
+                return
+            if (focused !== "" && focused !== myName)
+                return
+            if (focused === "" && Quickshell.screens.length > 0 && Quickshell.screens[0] && Quickshell.screens[0].name !== myName)
+                return
+            win.openNotificationErrorPopout()
+        }
+    }
 
     // The plugins' bar entries (docs/PLUGINS.md), for Status_Bar: each with its state.
     readonly property var pluginEntries: PluginService.barPlugins
@@ -442,13 +532,7 @@ PanelWindow {
         if (!e || !e.st.plugin.files.popup)
             return
         const opening = win.pluginPopup !== key
-        mediaPopupOpen = false
-        discordPopupOpen = false
-        batteryPopupOpen = false
-        utilPopupOpen = false
-        resourcePopupOpen = false
-        calendarPopupOpen = false
-        weatherPopupOpen = false
+        closeBarPopups()
         pluginPopup = opening ? key : ""
     }
 
@@ -473,26 +557,16 @@ PanelWindow {
     }
 
     function toggleMediaPopup() {
-        batteryPopupOpen = false
-        utilPopupOpen = false
-        resourcePopupOpen = false
-        calendarPopupOpen = false
-        weatherPopupOpen = false
-        discordPopupOpen = false
-        pluginPopup = ""
-        mediaPopupOpen = !mediaPopupOpen
+        const next = !mediaPopupOpen
+        closeBarPopups()
+        mediaPopupOpen = next
     }
 
     // The Discord panel under the Discord pill (only while you are in a call).
     function toggleDiscordPopup() {
-        mediaPopupOpen = false
-        batteryPopupOpen = false
-        utilPopupOpen = false
-        resourcePopupOpen = false
-        calendarPopupOpen = false
-        weatherPopupOpen = false
-        pluginPopup = ""
-        discordPopupOpen = DiscordVoiceService.inVoice && !discordPopupOpen
+        const next = DiscordVoiceService.inVoice && !discordPopupOpen
+        closeBarPopups()
+        discordPopupOpen = next
     }
 
     // The call ended: put the panel away.
@@ -505,55 +579,30 @@ PanelWindow {
     }
 
     function toggleBatteryPopup() {
-        mediaPopupOpen = false
-        discordPopupOpen = false
-        resourcePopupOpen = false
-        calendarPopupOpen = false
-        weatherPopupOpen = false
-        utilPopupOpen = false
-        pluginPopup = ""
-        batteryPopupOpen = !batteryPopupOpen
+        const next = !batteryPopupOpen
+        closeBarPopups()
+        batteryPopupOpen = next
     }
     function toggleResourcePopup() {
-        mediaPopupOpen = false
-        discordPopupOpen = false
-        batteryPopupOpen = false
-        utilPopupOpen = false
-        calendarPopupOpen = false
-        weatherPopupOpen = false
-        pluginPopup = ""
-        resourcePopupOpen = !resourcePopupOpen
+        const next = !resourcePopupOpen
+        closeBarPopups()
+        resourcePopupOpen = next
     }
     function toggleCalendarPopup() {
-        mediaPopupOpen = false
-        discordPopupOpen = false
-        batteryPopupOpen = false
-        utilPopupOpen = false
-        resourcePopupOpen = false
-        weatherPopupOpen = false
-        pluginPopup = ""
-        calendarPopupOpen = !calendarPopupOpen
+        const next = !calendarPopupOpen
+        closeBarPopups()
+        calendarPopupOpen = next
     }
     function toggleWeatherPopup() {
-        mediaPopupOpen = false
-        discordPopupOpen = false
-        batteryPopupOpen = false
-        utilPopupOpen = false
-        resourcePopupOpen = false
-        calendarPopupOpen = false
-        pluginPopup = ""
-        weatherPopupOpen = !weatherPopupOpen
+        const next = !weatherPopupOpen
+        closeBarPopups()
+        weatherPopupOpen = next
     }
     // The tools key of a short standing bar (Status_Bar `utilFlyout`).
     function toggleUtilPopup() {
-        mediaPopupOpen = false
-        discordPopupOpen = false
-        batteryPopupOpen = false
-        resourcePopupOpen = false
-        calendarPopupOpen = false
-        weatherPopupOpen = false
-        pluginPopup = ""
-        utilPopupOpen = !utilPopupOpen
+        const next = !utilPopupOpen
+        closeBarPopups()
+        utilPopupOpen = next
     }
 
     // The media panel under the media pill: a card per player.
@@ -577,8 +626,58 @@ PanelWindow {
             onCloseRequested: win.mediaPopupOpen = false
             onEqRequested: {
                 win.mediaPopupOpen = false
-                win.quickPanel.openSettingsAt(win.screen, "hyprland", "Sound")
+                if (win.settingsOverlay)
+                    win.settingsOverlay.openSettingsAt(win.screen, "hyprland", "Sound")
             }
+        }
+    }
+
+    // The Notifications popout anchored to the Bar Notification pill.
+    LazyLoader {
+        id: notificationPopupLazy
+        property bool want: win.notificationPopupOpen
+        property bool seen: false
+        onWantChanged: if (want) seen = true
+        active: seen
+
+        NotificationPopupPanel {
+            property bool ready: false
+            Component.onCompleted: Qt.callLater(() => ready = true)
+            open: notificationPopupLazy.want && ready
+            parentWindow: win
+            anchorItem: statusBar.notificationToggle
+            notificationSource: win.notificationSource
+            quickSource: win.quickSource
+            autoPopped: win.notificationAutoPopped
+            onPromoted: win.notificationAutoPopped = false
+            onCloseRequested: {
+                win.notificationPopupOpen = false
+                win.notificationAutoPopped = false
+            }
+        }
+    }
+
+    // The Horizontal Control Center popout anchored to the Bar Wi-Fi/BT/Sound pill.
+    LazyLoader {
+        id: controlCenterLazy
+        property bool want: win.controlCenterOpen
+        property bool seen: false
+        onWantChanged: if (want) seen = true
+        active: seen
+
+        ControlCenterPopup {
+            property bool ready: false
+            Component.onCompleted: Qt.callLater(() => ready = true)
+            open: controlCenterLazy.want && ready
+            parentWindow: win
+            anchorItem: statusBar.statusToggle
+            quickSource: win.quickSource
+            settingsOverlay: win.settingsOverlay
+            clockText: win.formatClock(clock.date)
+            dateText: win.formatDate(clock.date)
+            powerOpen: win.controlCenterPowerOpen
+            onPowerOpenChanged: win.controlCenterPowerOpen = powerOpen
+            onCloseRequested: win.closeControlCenter()
         }
     }
 
@@ -983,7 +1082,7 @@ PanelWindow {
                 onMediaNextRequested: mediaSource.next()
                 onMediaPreviousRequested: mediaSource.previous()
 
-                onNotificationsToggleRequested: win.quickPanel.toggleOn(win.screen)
+                onNotificationsToggleRequested: win.toggleNotificationPopup()
 
                 cpuPercent: resourceSource.cpuPercent
                 memPercent: resourceSource.memPercent
@@ -1018,20 +1117,20 @@ PanelWindow {
                 statusSpeakerIcon: StatusIconsService.speakerIcon
                 statusSpeakerState: StatusIconsService.speakerState
                 statusDetail: StatusIconsService.detail
-                onStatusClicked: win.quickPanel.toggleOn(win.screen)
+                onStatusClicked: win.toggleControlCenter(false)
 
                 keyboardLayoutCode: KeyboardLayoutService.code
                 onKeyboardLayoutClicked: {
                     if (KeyboardLayoutService.secondLayout === "") {
-                        if (win.quickPanel)
-                            win.quickPanel.openSettingsAt(win.screen, "bar", "Dual language")
+                        if (win.settingsOverlay)
+                            win.settingsOverlay.openSettingsAt(win.screen, "bar", "Dual language")
                     } else {
                         KeyboardLayoutService.cycle()
                     }
                 }
 
-                notificationCount: win.quickPanel.notificationSource.count
-                notificationsMuted: !win.quickPanel.source.notificationsOn
+                notificationCount: win.notificationSource.count
+                notificationsMuted: !win.quickSource.notificationsOn
 
                 // Who has the microphone, what is playing, or the screen (PrivacyService).
                 privacyMic: PrivacyService.micLive

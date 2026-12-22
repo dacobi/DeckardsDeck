@@ -7,13 +7,13 @@ import qs.modules.common.widgets
 import qs.modules.sekai.phone
 import "../../common/functions/WelcomeTypewriter.js" as WT
 
-// Single-page "Defaults" version of the rotated landscape Settings cyberpad
+// Single-page "Defaults" version of the flat 2D cyberpunk Settings panel
 // embedded inside Page 2's 1920x1080 FullHD display viewport:
 //   - No Search pill and no Menu button (single "Defaults" page only)
 //   - Uses the selected Theme color scheme live (re-colors in realtime!)
-//   - Starts in 2.5D tilted cyberdeck pose and toggles 2.5D <-> 2D live
+//   - Pure 2D flat cyberpunk framing with crisp 2D flip-turn entrance & exit
 //   - Esc or Close (X) pops up an Apply (default) / Cancel confirmation dialog
-//   - Apply / Enter commits all defaults, rotates the cyberpad out of existence,
+//   - Apply / Enter commits all defaults, flips the panel out cleanly,
 //     and opens the black/green CRT Baseline Complete terminal with `qs` IPC
 //     examples and an "Enter Desktop" button (any click or key closes the tour).
 Item {
@@ -36,45 +36,21 @@ Item {
             event.accepted = true
     }
 
-    // ---- 2.5D rotated cyberpad pose & animation state (mirrors SettingsStage.qml) ----
-    readonly property bool flatLook: !defaultsPage.use25D
+    // ---- Flat 2D cyberpunk panel dimensions & 2D flip-turn animation state ----
     property real faceWidth: 1440
     property real faceHeight: 760
     property real cornerRadius: mt.settingsCornerRadius
-    property real thickness: 135
-    property real yaw: 24
-    property real pitch: 12
-    property real roll: 0
-    property real perspective: 6000
-
-    property real popFrom: 0.55
-    property real tiltYaw: -22
-    property real tiltPitch: 14
-    property real tiltRoll: 7
-    readonly property real tiltK: root.flatLook ? 0 : 1
+    property real popFrom: 0.62
 
     // Fit cleanly inside the 1920x1080 FullHD interior with comfortable bezel breathing room
-    readonly property real fit: Math.min(width / 1680, height / 940)
+    readonly property real fit: Math.min(width / 1600, height / 880)
     readonly property real centerX: width * 0.5
     readonly property real centerY: height * 0.5
 
     property real pop: 0
     property real alpha: 0
-    property real tilt: 1
+    property real flipAngle: -24
     property real wob: 0
-
-    property real straightK: root.flatLook ? 1 : 0
-    Behavior on straightK {
-        enabled: root.stage === "defaults" && !enterAnim.running && !exitAnim.running
-        NumberAnimation {
-            duration: 300
-            easing.type: Easing.OutCubic
-        }
-    }
-    readonly property bool straightMoving: Math.abs(root.straightK - (root.flatLook ? 1 : 0)) > 0.005
-
-    readonly property real anchorX: phone.screenCenterX + (phone.frontCenter.x - phone.screenCenterX) * root.straightK
-    readonly property real anchorY: phone.screenCenterY + (phone.frontCenter.y - phone.screenCenterY) * root.straightK
 
     // Live clock chip strings reacting immediately to the 24-hour toggle
     property string clockText: ""
@@ -109,7 +85,7 @@ Item {
         root.updateClock()
         root.pop = 0
         root.alpha = 0
-        root.tilt = 1
+        root.flipAngle = -24
         root.wob = 0
         root.stage = "defaults"
         root.forceActiveFocus()
@@ -125,7 +101,7 @@ Item {
         root.stage = "hidden"
         root.pop = 0
         root.alpha = 0
-        root.tilt = 1
+        root.flipAngle = -24
         root.wob = 0
     }
 
@@ -194,7 +170,7 @@ Item {
         return false
     }
 
-    // ---- 2.5D Rotate-In / Rotate-Out Animations ----
+    // ---- Pure 2D Flip-Turn Entrance / Exit Animations ----
     ParallelAnimation {
         id: enterAnim
 
@@ -204,17 +180,17 @@ Item {
         }
         NumberAnimation {
             target: root; property: "pop"
-            from: 0; to: 1; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 1.15
+            from: 0; to: 1; duration: 400; easing.type: Easing.OutBack; easing.overshoot: 1.12
         }
         NumberAnimation {
-            target: root; property: "tilt"
-            from: 1; to: 0; duration: 480; easing.type: Easing.OutCubic
+            target: root; property: "flipAngle"
+            from: -24; to: 0; duration: 440; easing.type: Easing.OutCubic
         }
         SequentialAnimation {
             PauseAnimation { duration: 160 }
-            NumberAnimation { target: root; property: "wob"; from: 0; to: -2.2; duration: 130; easing.type: Easing.OutQuad }
-            NumberAnimation { target: root; property: "wob"; to: 0.9; duration: 130; easing.type: Easing.InOutQuad }
-            NumberAnimation { target: root; property: "wob"; to: 0; duration: 140; easing.type: Easing.OutQuad }
+            NumberAnimation { target: root; property: "wob"; from: 0; to: -1.8; duration: 120; easing.type: Easing.OutQuad }
+            NumberAnimation { target: root; property: "wob"; to: 0.7; duration: 120; easing.type: Easing.InOutQuad }
+            NumberAnimation { target: root; property: "wob"; to: 0; duration: 130; easing.type: Easing.OutQuad }
         }
     }
 
@@ -224,15 +200,15 @@ Item {
         ParallelAnimation {
             NumberAnimation {
                 target: root; property: "alpha"
-                to: 0; duration: 260; easing.type: Easing.InQuad
+                to: 0; duration: 240; easing.type: Easing.InQuad
             }
             NumberAnimation {
                 target: root; property: "pop"
-                to: 0; duration: 320; easing.type: Easing.InBack; easing.overshoot: 0.9
+                to: 0; duration: 280; easing.type: Easing.InBack; easing.overshoot: 0.85
             }
             NumberAnimation {
-                target: root; property: "tilt"
-                to: 1; duration: 320; easing.type: Easing.InCubic
+                target: root; property: "flipAngle"
+                to: 20; duration: 280; easing.type: Easing.InCubic
             }
         }
         ScriptAction {
@@ -245,51 +221,47 @@ Item {
         }
     }
 
-    // ---- Layer 1: Rotated Single-Page "Defaults" Settings Cyberpad ----
+    // ---- Layer 1: Flat 2D Cyberpunk Single-Page "Defaults" Panel ----
     Item {
         id: pivot
 
-        x: root.centerX
-        y: root.centerY
-        scale: root.popFrom + (1 - root.popFrom) * root.pop
+        x: Math.round(root.centerX)
+        y: Math.round(root.centerY)
+        scale: (root.popFrom + (1 - root.popFrom) * root.pop) * root.fit
+        rotation: root.flipAngle + root.wob
         opacity: root.alpha
         visible: (root.stage === "defaults" || root.stage === "confirm" || root.stage === "rotatingOut") && opacity > 0.001
 
-        PhoneBody {
-            id: phone
+        Item {
+            id: defaultsFrame
 
-            landscape: true
-            edgy: true
-            faceWidth: root.faceWidth
-            faceHeight: root.faceHeight
-            cornerRadius: root.cornerRadius
-            thickness: root.thickness
-            perspective: root.perspective
-            yaw: root.yaw
-            pitch: root.pitch
-            roll: root.roll
+            x: -root.faceWidth * 0.5
+            y: -root.faceHeight * 0.5
+            width: root.faceWidth
+            height: root.faceHeight
 
-            windowShown: pivot.visible
-            transformOrigin: Item.TopLeft
-            scale: root.fit
-            x: -root.anchorX * root.fit
-            y: -root.anchorY * root.fit
+            CyberBox {
+                anchors.fill: parent
+                anchors.margins: -8
+                anchors.topMargin: -2
+                anchors.bottomMargin: -14
+                cutTR: 22
+                cutBL: 20
+                fillColor: Qt.rgba(0, 0, 0, 0.48)
+                borderWidth: 0
+                z: -12
+            }
 
-            moving: enterAnim.running || exitAnim.running || root.straightMoving
-            flat: root.flatLook && root.straightK >= 0.99 && !enterAnim.running && !exitAnim.running
-            faceDirect: false
-            plain: false
-            directCenterX: phone.frontCenter.x
-            directCenterY: phone.frontCenter.y
-
-            rollOffset: root.tilt * root.tiltK * root.tiltRoll + root.wob
-            pitchOffset: root.tilt * root.tiltK * root.tiltPitch - root.pitch * root.straightK
-            yawOffset: root.tilt * root.tiltK * root.tiltYaw - root.yaw * root.straightK
-
-            swingRoll: root.tiltRoll
-            swingPitch: root.tiltPitch
-            swingYaw: root.tiltYaw
-            renderScale: root.fit
+            CyberBox {
+                anchors.fill: parent
+                anchors.margins: -6
+                cutTR: 20
+                cutBL: 18
+                fillColor: root.mt.hudSurface
+                borderColor: root.mt.accentCyan
+                borderWidth: 2
+                z: -11
+            }
 
             // ---- Single-page Defaults Face (no Search pill, no Menu button) ----
             Item {
@@ -297,13 +269,13 @@ Item {
 
                 readonly property var mt: root.mt
                 readonly property bool edgy: true
-                readonly property real safeLeft: 96
+                readonly property real safeLeft: 50
                 readonly property real safeRight: 50
                 readonly property real pageX: safeLeft
                 readonly property real pageTop: 114
                 readonly property real pageWidth: width - safeLeft - safeRight
                 readonly property real pageHeight: 594
-                readonly property real screenInset: phone.screenInset
+                readonly property real screenInset: 8
                 readonly property real cornerRadius: root.cornerRadius
                 readonly property color backdropColor: backdrop.color
 
@@ -365,16 +337,16 @@ Item {
                         capW: Math.max(440, 92 + Math.max(titleText.implicitWidth, subText.implicitWidth) + 120)
                         capH: 66
                         edgy: true
-                        skew: 0.26 * root.mt.settingsLean
+                        skew: 0
                         radius: 26
                         lit: true
                         litP: 1
                         borderBase: 4
                         borderLit: 4
                         ringExtra: 5
-                        shadowBaseX: 5
+                        shadowBaseX: 0
                         shadowBaseY: 4
-                        flatShadow: root.flatLook
+                        flatShadow: true
 
                         Rectangle {
                             x: 40 - width / 2
@@ -448,9 +420,9 @@ Item {
                     capW: Math.max(clockLabel.implicitWidth, dateLabel.implicitWidth) + 46
                     capH: 56
                     edgy: true
-                    skew: 0.26 * root.mt.settingsLean
+                    skew: 0
                     radius: 20
-                    flatShadow: root.flatLook
+                    flatShadow: true
 
                     Column {
                         anchors.centerIn: parent

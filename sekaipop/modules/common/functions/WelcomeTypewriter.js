@@ -228,7 +228,6 @@ function buildDefaultsSummaryLines(cfg) {
     var langLabel = (c.secondLayout && String(c.secondLayout).trim() !== "")
         ? ("EN + " + String(c.secondLayout).trim().toUpperCase())
         : "EN (DEFAULT)";
-    var poseLabel = c.use25D === false ? "2D FLAT" : "2.5D CYBERDECK";
     var themeLabel = c.themeName ? String(c.themeName).toUpperCase() : "LAPD 2019";
     var clipLabel = c.useClip === false ? "DISABLED" : "ENABLED (PER-MONITOR)";
     var cornerMap = { round: "ROUND", cut: "CUT (45 DEG)", cyberpunk: "CYBERPUNK CUT" };
@@ -244,7 +243,6 @@ function buildDefaultsSummaryLines(cfg) {
     return [
         "[OK] TIME FORMAT        : " + timeLabel,
         "[OK] KEYBOARD LAYOUT    : " + langLabel,
-        "[OK] DECK / PANEL POSE  : " + poseLabel,
         "[OK] COLOR SCHEME       : " + themeLabel,
         "[OK] WORKSPACE CLIP     : " + clipLabel,
         "[OK] WINDOW CORNERS     : " + cornerLabel,

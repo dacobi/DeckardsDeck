@@ -164,12 +164,6 @@ Singleton {
         "lock.animations",
         "settings.page",
         "lock.lyrics",
-        "panel.hotEdge",
-        "panel.hotDwell",
-        "panel.hotPeek",
-        "panel.typeToSearch",
-        "quick.flat",
-        "quick.phoneShadow",
         "tray.scroll",
         "discord.leftClick",
         "wallpaper.folder",
@@ -305,30 +299,13 @@ Singleton {
         ScrollOverviewService.applyConfig()
     }
 
-    // The Quick Panel phone's style and panel settings (see the `phone` part above).
+    // Legacy phone preset block kept as a no-op stub for backwards compatibility with older preset files.
     function phonePart() {
-        return {
-            flat: SettingsService.flag("quick.flat"),
-            hotEdge: SettingsService.flag("panel.hotEdge"),
-            hotDwell: SettingsService.get("panel.hotDwell"),
-            hotPeek: SettingsService.flag("panel.hotPeek"),
-            typeToSearch: SettingsService.flag("panel.typeToSearch")
-        }
+        return {}
     }
 
     function wearPhone(p) {
-        if (!p || typeof p !== "object")
-            return
-        if (typeof p.flat === "boolean")
-            SettingsService.set("quick.flat", p.flat)
-        if (typeof p.hotEdge === "boolean")
-            SettingsService.set("panel.hotEdge", p.hotEdge)
-        if (typeof p.hotDwell === "number" && isFinite(p.hotDwell))
-            SettingsService.set("panel.hotDwell", Math.max(40, Math.min(800, p.hotDwell)))
-        if (typeof p.hotPeek === "boolean")
-            SettingsService.set("panel.hotPeek", p.hotPeek)
-        if (typeof p.typeToSearch === "boolean")
-            SettingsService.set("panel.typeToSearch", p.typeToSearch)
+        // Legacy 2.5D phone pose / hot-edge keys are retired in flat 2D Bar-popout architecture.
     }
 
     // The lockscreen's style (see the `lock` part above).

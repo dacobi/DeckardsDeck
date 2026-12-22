@@ -75,6 +75,23 @@ Scope {
     // The room inside the card's outline.
     property real contentWidth: 320
     property real contentHeight: 200
+    // When true (e.g. ControlCenterPopup with live Edit Mode add/remove), the underlying
+    // transparent Wayland PopupWindow never shrinks while mapped, avoiding xdg_popup
+    // resize/reconfigure flashes over underlying windows; the visible card resizes inside it.
+    property bool latchSurfaceSize: false
+    property real _latchedW: 0
+    property real _latchedH: 0
+    readonly property real surfaceW: host.latchSurfaceSize ? Math.max(card.width, host._latchedW) : card.width
+    readonly property real surfaceH: host.latchSurfaceSize ? Math.max(card.height, host._latchedH) : card.height
+
+    function _updateLatchedSize() {
+        if (!host.latchSurfaceSize || !host.open)
+            return
+        if (card.width > host._latchedW)
+            host._latchedW = card.width
+        if (card.height > host._latchedH)
+            host._latchedH = card.height
+    }
 
     readonly property real bleed: 14
 
@@ -106,7 +123,11 @@ Scope {
     Timer {
         id: settleTimer
         interval: 80
-        onTriggered: host.settling = false
+        onTriggered: {
+            host.settling = false
+            host._latchedW = 0
+            host._latchedH = 0
+        }
     }
 
     // The point the card grows out of and shrinks back into: the middle of the
@@ -126,10 +147,10 @@ Scope {
     readonly property real windowTop: popup.anchor.rect.y - ((host.gravity & Edges.Top) ? popup.implicitHeight : 0)
 
     readonly property real originX: host.centered ? card.width / 2 : host.anchorItem
-        ? (host.anchorCenterX - host.windowLeft) / host.uiScale - host.padL
+        ? (host.anchorCenterX - host.windowLeft) / host.uiScale - stage.x
         : host.contentWidth / 2
     readonly property real originY: host.centered ? card.height / 2 : host.anchorItem
-        ? (host.anchorCenterY - host.windowTop) / host.uiScale - host.padT
+        ? (host.anchorCenterY - host.windowTop) / host.uiScale - stage.y
         : (host.barEdge === "bottom" ? host.contentHeight : 0)
 
     signal closeRequested()
@@ -157,7 +178,8 @@ Scope {
         return anchorItem ? anchorItem.mapToItem(null, 0, anchorItem.height / 2).y : 0
     }
 
-    readonly property bool grabWanted: open
+    property bool grabFocus: true
+    readonly property bool grabWanted: open && grabFocus && LockState.phase === "idle"
     onGrabWantedChanged: {
         if (grabWanted)
             grabDelay.restart()
@@ -192,6 +214,9 @@ Scope {
                 swallow.stop()
                 settleTimer.stop()
                 host.settling = false
+                host._latchedW = 0
+                host._latchedH = 0
+                host._updateLatchedSize()
                 popIn.restart()
             } else {
                 popIn.stop()
@@ -254,9 +279,28 @@ Scope {
             : (host.parentWindow ? host.parentWindow.popupY(host.anchorCenterX, host.anchorCenterY, implicitWidth, implicitHeight) : 0)
         anchor.gravity: host.parentWindow ? host.parentWindow.popupGravity : (Edges.Bottom | Edges.Right)
 
-        implicitWidth: Math.ceil((card.width + host.padL + host.padR) * host.uiScale)
-        implicitHeight: Math.ceil((card.height + host.padT + host.padB) * host.uiScale)
+        implicitWidth: Math.ceil((host.surfaceW + host.padL + host.padR) * host.uiScale)
+        implicitHeight: Math.ceil((host.surfaceH + host.padT + host.padB) * host.uiScale)
         color: "transparent"
+
+        // Pass clicks through any slack transparent area when latchSurfaceSize holds
+        // the PopupWindow wider/taller than the shrunk card during live editing.
+        mask: Region {
+            item: host.latchSurfaceSize ? (host.open ? maskRect : null) : fullMaskRect
+        }
+
+        Item {
+            id: fullMaskRect
+            anchors.fill: parent
+        }
+
+        Item {
+            id: maskRect
+            x: Math.floor(stage.x * host.uiScale)
+            y: Math.floor(stage.y * host.uiScale)
+            width: Math.ceil(card.width * host.uiScale)
+            height: Math.ceil(card.height * host.uiScale)
+        }
 
         // Keyboard. Best effort: it works whenever the compositor hands this
         // popup keyboard focus; the mouse never depends on it.
@@ -282,11 +326,12 @@ Scope {
             Item {
                 id: stage
 
-                // Grows out of its button from nothing, and shrinks all the way
-                // back into it. It fades in a touch as it starts, but never out: it
-                // is whole until it has gone into the pill.
-                x: host.padL
-                y: host.padT
+                // Align card toward the Bar anchor side when the latched transparent
+                // PopupWindow surface is wider/taller than the currently shrunk card.
+                readonly property bool alignRight: (host.gravity & Edges.Left)
+                    || (!host.centered && host.anchorItem && (host.anchorCenterX - host.windowLeft) > popup.implicitWidth * 0.5)
+                x: host.padL + (alignRight ? (host.surfaceW - card.width) : 0)
+                y: host.padT + ((host.gravity & Edges.Top) ? (host.surfaceH - card.height) : 0)
                 width: card.width
                 height: card.height
                 opacity: host.open ? Math.min(1, host.reveal * 8) : 1
@@ -307,6 +352,8 @@ Scope {
                     fillColor: mt.surface
                     implicitWidth: host.contentWidth + 2 * mt.borderWidth
                     implicitHeight: host.contentHeight + 2 * mt.borderWidth + mt.shadowOffset
+                    onWidthChanged: host._updateLatchedSize()
+                    onHeightChanged: host._updateLatchedSize()
 
                     Item {
                         id: body

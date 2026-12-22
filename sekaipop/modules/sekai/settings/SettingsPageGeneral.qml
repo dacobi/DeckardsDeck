@@ -48,21 +48,10 @@ SettingsPage {
             onPicked: id => SettingsService.set("weather.fahrenheit", id === "fahrenheit")
         }
 
-        SettingChoice {
-            label: "Notification alert"
-            sublabel: "Phone: the Quick Panel's phone rises. Popups: a stack of cards in the corner"
-            current: SettingsService.get("notify.style")
-            options: [
-                { id: "phone", label: "Phone", icon: "smartphone" },
-                { id: "popups", label: "Popups", icon: "notifications_active" }
-            ]
-            onPicked: id => SettingsService.set("notify.style", id)
-        }
-
         SettingToggle {
             icon: "do_not_disturb_on"
             label: "Quiet while fullscreen"
-            detail: "No popups or buzz while a window is fullscreen. They still wait in the list; urgent ones break through"
+            detail: "Hold popouts while a window is fullscreen; critical/error notifications still pop out from the Bar"
             checked: SettingsService.flag("notify.quietFullscreen")
             onToggled: SettingsService.toggle("notify.quietFullscreen")
         }
@@ -73,14 +62,6 @@ SettingsPage {
             detail: "A notification at 20, 15, 10 and 5 % on battery. The last two are urgent and break through do-not-disturb"
             checked: SettingsService.flag("battery.alerts")
             onToggled: SettingsService.toggle("battery.alerts")
-        }
-
-        SettingToggle {
-            icon: "vibration"
-            label: "Buzz on arrival"
-            detail: SettingsService.get("notify.style") === "phone" ? "" : "Phone alert only"
-            checked: SettingsService.flag("notify.buzz")
-            onToggled: SettingsService.toggle("notify.buzz")
         }
 
         SettingAction {
@@ -222,130 +203,11 @@ SettingsPage {
     }
 
     SectionCard {
-        title: "Quick Panel"
-
-        SettingChoice {
-            label: "Cyberdeck pose"
-            sublabel: "2D flat front-on view or 2.5D tilted deck chassis"
-            current: SettingsService.flag("quick.flat") ? "flat" : "tilt"
-            options: [
-                { id: "flat", label: "2D Flat", icon: "crop_portrait" },
-                { id: "tilt", label: "2.5D Deck", icon: "view_in_ar" }
-            ]
-            onPicked: id => SettingsService.set("quick.flat", id === "flat")
-        }
-
-        SettingChoice {
-            label: "Settings Panel pose"
-            sublabel: "2D flat front-on view or 2.5D tilted landscape deck chassis"
-            current: SettingsService.flag("settings.flat") ? "flat" : "tilt"
-            options: [
-                { id: "flat", label: "2D Flat", icon: "crop_landscape" },
-                { id: "tilt", label: "2.5D Deck", icon: "view_in_ar" }
-            ]
-            onPicked: id => SettingsService.set("settings.flat", id === "flat")
-        }
-
-        SettingToggle {
-            icon: "blur_on"
-            label: "Phone shadow"
-            detail: SettingsService.flag("quick.phoneShadow") ? "Soft drop shadow" : "OFF"
-            checked: SettingsService.flag("quick.phoneShadow")
-            onToggled: SettingsService.toggle("quick.phoneShadow")
-        }
-
-        SettingToggle {
-            icon: "swipe_up"
-            label: "Hot edge"
-            detail: SettingsService.flag("panel.hotEdge") ? "Bottom centre" : "OFF"
-            checked: SettingsService.flag("panel.hotEdge")
-            onToggled: SettingsService.toggle("panel.hotEdge")
-        }
-
-        SettingStepper {
-            icon: "timer"
-            label: "Edge delay"
-            from: 40
-            to: 800
-            step: 20
-            suffix: " ms"
-            value: SettingsService.get("panel.hotDwell")
-            onMoved: v => SettingsService.set("panel.hotDwell", v)
-        }
-
-        SettingToggle {
-            icon: "ads_click"
-            label: "Peek first"
-            detail: SettingsService.flag("panel.hotPeek") ? "Edge shows the tip, click to open" : "OFF"
-            checked: SettingsService.flag("panel.hotPeek")
-            onToggled: SettingsService.toggle("panel.hotPeek")
-        }
-
-        SettingSlider {
-            width: page.halfWidth
-            icon: "vertical_align_top"
-            label: "How much of the phone shows"
-            from: 40
-            to: 100
-            step: 2
-            suffix: "%"
-            value: SettingsService.get("panel.peek")
-            onMoved: v => SettingsService.set("panel.peek", v)
-        }
-
-        SettingToggle {
-            icon: "keyboard"
-            label: "Type to search apps"
-            detail: SettingsService.flag("panel.typeToSearch") ? "A letter opens Apps" : "OFF"
-            checked: SettingsService.flag("panel.typeToSearch")
-            onToggled: SettingsService.toggle("panel.typeToSearch")
-        }
-
-        // Behind the Quick and Apps screens alike (PanelImages.phoneWallpaperFor). "A
-        // picture" with none picked yet opens the chooser first, and only a picked
-        // picture turns it on (PanelImages' picker), so cancelling changes nothing.
-        SettingChoice {
-            label: "Phone wallpaper"
-            sublabel: "Behind the Quick and Apps screens, seen as an LCD. Desktop: the wallpaper of the monitor the phone is on"
-            current: PanelImages.phoneMode
-            options: [
-                { id: "off", label: "Off", icon: "hide_image" },
-                { id: "desktop", label: "Desktop", icon: "wallpaper" },
-                { id: "picture", label: "A picture", icon: "image" }
-            ]
-            onPicked: id => {
-                if (id === "picture" && PanelImages.phonePath === "")
-                    PanelImages.pick("phone")
-                else
-                    SettingsService.set("phone.wallpaper", id)
-            }
-        }
-
-        SettingAction {
-            visible: PanelImages.phoneMode === "picture"
-            icon: "add_photo_alternate"
-            label: "Change the phone's picture"
-            detail: PanelImages.busy ? "Choosing…" : "Opens a file chooser"
-            busy: PanelImages.busy
-            onActivated: PanelImages.pick("phone")
-        }
-
-        SettingAction {
-            visible: PanelImages.phoneMode === "picture" && PanelImages.phone !== ""
-            icon: "crop"
-            label: "Frame the phone's picture"
-            detail: "Choose which part of it shows"
-            onActivated: {
-                // The framer opens over the desktop; Settings (the phone) steps aside.
-                if (page.host)
-                    page.host.closeRequested()
-                PanelImages.frame("phone", false, "")
-            }
-        }
+        title: "Control Center & Pictures"
 
         SettingChoice {
             label: "Picture picker"
-            sublabel: "The window that opens when you pick a picture (avatar, banner, phone wallpaper). Auto: KDE's if installed. GTK / system goes through the desktop portal and can be slow"
+            sublabel: "The window that opens when you pick a picture (avatar, banner). Auto: KDE's if installed. GTK / system goes through the desktop portal and can be slow"
             current: SettingsService.get("files.chooser")
             options: [
                 { id: "auto", label: "Auto", icon: "auto_awesome" },

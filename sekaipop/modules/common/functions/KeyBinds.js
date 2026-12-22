@@ -134,7 +134,8 @@ var ACTIONS = [
     // `ipc call`, so `global` stands where `call` does; `tap` = its keys are a modifier
     // tapped on its own (Super by default). The shipped description says "Apps".
     { id: "appstap", group: "Shell", name: "Open apps", alias: "Apps", global: "quickshell:searchToggleRelease", tap: true },
-    { id: "quickpanel", group: "Shell", name: "Toggle quick panel", call: "quickpanel toggle" },
+    { id: "quickpanel", group: "Shell", name: "Toggle control center", alias: "Toggle quick panel", call: "quickpanel toggle" },
+    { id: "notifications", group: "Shell", name: "Toggle notifications", call: "notifications toggle", bare: true },
     { id: "overview", group: "Shell", name: "Toggle overview", call: "overview toggle" },
     { id: "settings", group: "Shell", name: "Toggle settings", call: "settings toggle" },
     { id: "cheatsheet", group: "Shell", name: "Toggle cheatsheet", call: "cheatsheet toggle" },

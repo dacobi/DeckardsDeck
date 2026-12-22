@@ -97,7 +97,7 @@ cmd="$1"; target="$2"
 for kv in "$@"; do
     k="${kv%%=*}"; v="${kv#*=}"
     case "$k" in
-        bg|fg|cursor|selbg|selfg|accent|accent2|border|surface|hover|muted|pill|onpill|shadow|hlactive|hlinactive|ptA|ptB|ptInk|ptPaper|ptLine|ptFail|c[0-9]|c1[0-5])
+        bg|fg|cursor|selbg|selfg|accent|accent2|border|surface|hover|muted|pill|onpill|shadow|hlactive|hlinactive|frame|yellow|hudtint|ptA|ptB|ptInk|ptPaper|ptLine|ptFail|c[0-9]|c1[0-5])
             eval "col_$k=\"\$v\"" ;;
     esac
 done
@@ -196,29 +196,63 @@ fuzzel_status() {
 
 # ===== rofi =====
 rofi_file="$cfg/rofi/sekaipop-colors.rasi"
+rofi_theme="$cfg/rofi/sekaipop-cyberpunk.rasi"
+rofi_frame_svg="$cfg/rofi/sekaipop-frame.svg"
+rofi_theme_src="$here/rofi-cyberpunk.rasi"
 rofi_conf="$cfg/rofi/config.rasi"
 rofi_apply() {
     have rofi || [ -d "$cfg/rofi" ] || { echo "rofi is not installed"; return 3; }
     mkdir -p "$cfg/rofi" || return 1
+    rofi_frame="${col_frame:-$col_accent2}"
+    rofi_yellow="${col_yellow:-#fcee0a}"
+    rofi_hud="${col_bg:-$col_surface}"
+    rofi_on_sel="${col_ptInk:-#050a10}"
     {
         echo "/* Written by sekaipop (app-theme.sh). Do not edit: it is rewritten with the theme. */"
         echo "* {"
         echo "    background:     $col_surface;"
         echo "    background-alt: $col_hover;"
+        echo "    hud-bg:         ${rofi_hud}ee;"
         echo "    foreground:     $col_fg;"
+        echo "    muted:          $col_muted;"
         echo "    selected:       $col_accent;"
         echo "    active:         $col_accent2;"
-        echo "    urgent:         #ff6f91;"
+        echo "    accent-frame:   $rofi_frame;"
+        echo "    yellow:         $rofi_yellow;"
+        echo "    urgent:         #ff2a6d;"
+        echo "    border:         $col_border;"
+        echo "    on-selected:    $rofi_on_sel;"
         echo "}"
     } > "$rofi_file" || return 1
+    # 720x472 transparent SVG with sharp 90-deg TL/BR and 45-deg TR (24px) & BL (20px) cyberpunk cuts
+    cat > "$rofi_frame_svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="472" viewBox="0 0 720 472">
+  <polygon points="1,1 695,1 719,25 719,471 21,471 1,451"
+           fill="$rofi_hud" fill-opacity="0.93"
+           stroke="$col_accent" stroke-width="2" stroke-linejoin="miter"/>
+  <polyline points="687,5 693,5 715,27 715,33"
+            fill="none" stroke="$rofi_yellow" stroke-width="1.5" stroke-opacity="0.85"/>
+  <polyline points="5,439 5,449 23,467 33,467"
+            fill="none" stroke="$rofi_frame" stroke-width="1.5" stroke-opacity="0.85"/>
+  <rect x="0" y="0" width="22" height="3" fill="$col_accent"/>
+  <rect x="656" y="468" width="64" height="4" fill="$col_accent"/>
+</svg>
+EOF
+    if [ -f "$rofi_theme_src" ]; then
+        cp "$rofi_theme_src" "$rofi_theme" || return 1
+    fi
     # rasi comments are /* */, so the marker is written as one.
     block_remove "$rofi_conf"
     mkdir -p "$(dirname "$rofi_conf")"
     [ -f "$rofi_conf" ] && [ -n "$(tail -c1 "$rofi_conf")" ] && echo >> "$rofi_conf"
-    printf '/* sekaipop: managed block, removed by Settings -> Desktop -> App colours (revert) */\n@import "sekaipop-colors.rasi"\n' >> "$rofi_conf"
+    if [ -f "$rofi_theme" ]; then
+        printf '/* sekaipop: managed block, removed by Settings -> Desktop -> App colours (revert) */\n@theme "sekaipop-cyberpunk"\n' >> "$rofi_conf"
+    else
+        printf '/* sekaipop: managed block, removed by Settings -> Desktop -> App colours (revert) */\n@import "sekaipop-colors.rasi"\n' >> "$rofi_conf"
+    fi
     return 0
 }
-rofi_revert() { block_remove "$rofi_conf"; rm -f "$rofi_file"; return 0; }
+rofi_revert() { block_remove "$rofi_conf"; rm -f "$rofi_file" "$rofi_theme" "$rofi_frame_svg"; return 0; }
 rofi_status() {
     if grep -qF "sekaipop: managed block" "$rofi_conf" 2>/dev/null; then echo on
     elif have rofi || [ -d "$cfg/rofi" ]; then echo off

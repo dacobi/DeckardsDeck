@@ -57,7 +57,7 @@ Singleton {
         { id: "prompt", label: "Terminal prompt", icon: "terminal", scripts: ["prompt"],
           note: "Outlined sticker plates with a hard shadow · fish, new shells · needs a Nerd Font" },
         { id: "launcher", label: "Launcher", icon: "apps", scripts: ["fuzzel", "rofi"],
-          note: "fuzzel and rofi" },
+          note: "Cyberpunk Rofi theme and fuzzel" },
         { id: "hyprland", label: "Window borders", icon: "border_style", scripts: ["hyprland"],
           note: "Hyprland's active and inactive borders · live" }
     ]
@@ -159,12 +159,16 @@ Singleton {
         const ptFail = dark ? Qt.color("#ff6f91") : Qt.color("#ff7f9d")
         const ptPaper = dark ? Qt.color(p.divider) : Qt.color("#ffffff")
         const ptLine = (dark && !darker) ? Qt.color(p.divider) : border
+        const frame = Qt.color(p.C || p.B || p.A)
+        const yellow = Qt.color(p.D || "#fcee0a")
+        const hudtint = Qt.color(p.hudTint || p.deep || "#090c12")
 
         const out = [
             "ptA=" + hex(ptA), "ptB=" + hex(ptB), "ptInk=" + hex(ptInk),
             "ptPaper=" + hex(ptPaper), "ptLine=" + hex(ptLine), "ptFail=" + hex(ptFail),
             "hlactive=" + hex(hlActive), "hlinactive=" + hex(hlInactive),
             "pill=" + hex(pill), "onpill=" + hex(fg), "shadow=" + hex(shadow),
+            "frame=" + hex(frame), "yellow=" + hex(yellow), "hudtint=" + hex(hudtint),
             "bg=" + hex(bg), "fg=" + hex(fg), "cursor=" + hex(accent),
             "selbg=" + hex(selbg), "selfg=" + hex(fg),
             "accent=" + hex(accent), "accent2=" + hex(accent2),

@@ -484,6 +484,19 @@ else
     fi
 fi
 
+# Seed the Cyberpunk Rofi theme if rofi is present (AppThemeService keeps its palette live).
+ROFI_THEME_SRC="$QS_DEST/scripts/theming/rofi-cyberpunk.rasi"
+[ -f "$ROFI_THEME_SRC" ] || ROFI_THEME_SRC="$HERE/sekaipop/scripts/theming/rofi-cyberpunk.rasi"
+if have rofi && [ -f "$ROFI_THEME_SRC" ]; then
+    ROFI_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/rofi"
+    if [ "$DRY" = 1 ]; then
+        info "would copy Cyberpunk Rofi theme to $ROFI_DIR/sekaipop-cyberpunk.rasi"
+    else
+        mkdir -p "$ROFI_DIR"
+        cp "$ROFI_THEME_SRC" "$ROFI_DIR/sekaipop-cyberpunk.rasi" 2>/dev/null || true
+    fi
+fi
+
 # Seed the default EasyEffects output preset ('deckards-deck.json') and EQ state
 # (eq_enabled=false) without starting EasyEffects, so toggling Equalizer ON in
 # Settings > Hyprland > Sound works out of the box while defaulting to OFF.

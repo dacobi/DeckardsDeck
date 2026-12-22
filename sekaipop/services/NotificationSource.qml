@@ -93,29 +93,9 @@ Scope {
     property var entries: []
     readonly property int count: entries.length
 
-    property var toast: null
-    property bool toastActive: false
-
-    // "phone" | "popups": how a new notification announces itself (see the
-    // header). shell.qml binds it to the "notify.style" setting.
-    property string alertStyle: "phone"
-    property bool popupsSuppressed: false
-
-    // The popup stack: entries (the same objects as in `entries`), newest
-    // first, at most maxPopups. popupMonitor is the monitor it shows on,
-    // decided when the stack goes from empty to not empty (the focused one),
-    // like the OSD's. popupLeft (key -> ms still to show) and popupHeld
-    // (key -> true while the pointer is on it) are plain bookkeeping.
-    property var popups: []
-    property string popupMonitor: ""
-    property int maxPopups: 4
-    property var popupLeft: ({})
-    property var popupHeld: ({})
-
-    // Fired once for every notification that's allowed to alert (not held
-    // back by do-not-disturb) — QuickPanel.qml raises and buzzes the
-    // phone on it. Sent after toast / toastActive are already updated.
-    signal alerted(var entry)
+    // Fired ONLY for Error Notifications (Freedesktop Critical urgency === 2 or shell
+    // error/warning kinds) so the focused Bar auto-pops its Notification popout for 3s.
+    signal errorAlerted(var entry)
 
     // The history keeps at most this many; the oldest are dropped first.
     property int maxEntries: 100
@@ -394,18 +374,27 @@ Scope {
         list.unshift(e)
         commit(pruned(sorted(list)))
 
-        // Silent: still in the list, but nothing announces it. A screenshot's
-        // own "copied" / "saved" note (the preview card already says so), and
-        // everything while Edit Desktop is open (it would sit on the board).
-        const quiet = EditMode.active || isScreenshotNote(e)
-        if (!quiet && (!root.held || e.urgency === 2)) {
-            if (alertStyle === "popups") {
-                if (!popupsSuppressed)
-                    pushPopup(e)
-            } else {
-                showToast(e)
-            }
+        // Auto-popout ONLY for Error Notifications (Critical urgency or shell error/warning).
+        // Non-error notifications update the Bar pill badge silently without popping out.
+        const quiet = EditMode.active || WelcomeService.active || isScreenshotNote(e)
+        if (!quiet && isErrorNotification(e) && (!root.held || e.urgency === 2)) {
+            errorAlerted(e)
         }
+    }
+
+    function isErrorNotification(e) {
+        if (!e)
+            return false
+        if (e.urgency === 2)
+            return true
+        const ic = String(e.icon || "")
+        if (ic.startsWith("material:")) {
+            const g = ic.slice(9)
+            if (g === "error" || g === "warning" || g === "report"
+                    || g === "image_not_supported" || g === "battery_alert")
+                return true
+        }
+        return false
     }
 
     // The shell's own screenshot confirmations (scripts/system/region-action.sh).
@@ -426,7 +415,6 @@ Scope {
     }
 
     function dismiss(key) {
-        closePopup(key)
         const list = entries.slice()
         const i = indexOfKey(list, key)
         if (i < 0)
@@ -434,13 +422,10 @@ Scope {
         closeLive(list[i])
         list.splice(i, 1)
         commit(list)
-        if (toastActive && toast !== null && toast.key === key)
-            hideToast()
     }
 
     // A whole group (everything from one source) at once.
     function dismissMany(keys) {
-        closePopups(keys)
         const gone = {}
         for (let i = 0; i < keys.length; i++)
             gone[keys[i]] = true
@@ -452,16 +437,12 @@ Scope {
                 list.push(entries[i])
         }
         commit(list)
-        if (toastActive && toast !== null && gone[toast.key])
-            hideToast()
     }
 
     function clearAll() {
         for (let i = 0; i < entries.length; i++)
             closeLive(entries[i])
         commit([])
-        hideToast()
-        clearPopups()
     }
 
     // ===== saved history =====
@@ -553,119 +534,6 @@ Scope {
             if (root.loaded && history.path !== "")
                 history.setText(root.snapshot())
         }
-    }
-
-    // ===== the toast =====
-    function showToast(entry) {
-        toast = entry
-        toastActive = true
-        alerted(entry)
-        toastTimer.interval = readMs(entry)
-        toastTimer.restart()
-    }
-
-    // How long an announcement stays (toast or popup): long ones a little
-    // longer, critical ones longer still.
-    function readMs(entry) {
-        const ms = 3500 + (entry.title.length + entry.body.length) * 45 + (entry.urgency === 2 ? 4000 : 0)
-        return Math.min(12000, Math.max(4500, ms))
-    }
-
-    function hideToast() {
-        toastActive = false
-        toastTimer.stop()
-    }
-
-    Timer {
-        id: toastTimer
-        onTriggered: root.hideToast()
-    }
-
-    // ===== the popups =====
-    function pushPopup(entry) {
-        if (popups.length === 0)
-            popupMonitor = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name
-                : (Quickshell.screens.length > 0 ? Quickshell.screens[0].name : "")
-        const list = [entry].concat(popups)
-        while (list.length > maxPopups) {
-            const old = list.pop()
-            delete popupLeft[old.key]
-            delete popupHeld[old.key]
-        }
-        popupLeft[entry.key] = readMs(entry)
-        popups = list
-    }
-
-    // Closes popups only: the notifications stay in the history.
-    function closePopups(keys) {
-        if (popups.length === 0)
-            return
-        const gone = {}
-        for (let i = 0; i < keys.length; i++) {
-            gone[keys[i]] = true
-            delete popupLeft[keys[i]]
-            delete popupHeld[keys[i]]
-        }
-        const list = popups.filter(e => !gone[e.key])
-        if (list.length !== popups.length)
-            popups = list
-    }
-
-    function closePopup(key) {
-        closePopups([key])
-    }
-
-    function clearPopups() {
-        popupLeft = ({})
-        popupHeld = ({})
-        if (popups.length > 0)
-            popups = []
-    }
-
-    // The pointer is on a popup (stop its clock) or has left it (a moment
-    // more, so it doesn't vanish the instant you move away).
-    function holdPopup(key, held) {
-        if (popupLeft[key] === undefined)
-            return
-        if (held) {
-            popupHeld[key] = true
-        } else {
-            delete popupHeld[key]
-            popupLeft[key] = Math.max(popupLeft[key], 1500)
-        }
-    }
-
-    function tickPopups() {
-        const expired = []
-        for (let i = 0; i < popups.length; i++) {
-            const key = popups[i].key
-            if (popupHeld[key])
-                continue
-            const left = (popupLeft[key] === undefined ? 0 : popupLeft[key]) - popupTick.interval
-            popupLeft[key] = left
-            if (left <= 0)
-                expired.push(key)
-        }
-        if (expired.length > 0)
-            closePopups(expired)
-    }
-
-    // Only ticks while there is something on the stack.
-    Timer {
-        id: popupTick
-        interval: 200
-        repeat: true
-        running: root.popups.length > 0
-        onTriggered: root.tickPopups()
-    }
-
-    // Switched from one style to the other in Settings: put the other
-    // one's leftovers away.
-    onAlertStyleChanged: {
-        if (alertStyle === "popups")
-            hideToast()
-        else
-            clearPopups()
     }
 
     // Keeps `fullscreenNow` fresh. Hyprland says "fullscreen" when a window goes in

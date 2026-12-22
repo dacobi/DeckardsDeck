@@ -25,7 +25,6 @@ SettingsPage {
     property bool use24h: true
     property string secondLayout: ""
     property string secondLayoutDraft: ""
-    property bool use25D: true
     property string colorScheme: "vs"
     property string lastSectorScheme: "vs"
     property string initialColorScheme: ""
@@ -104,7 +103,6 @@ SettingsPage {
         page.use24h = SettingsService.flag("time.use24h")
         page.secondLayout = KeyboardLayoutService.secondLayout || ""
         page.secondLayoutDraft = ""
-        page.use25D = !SettingsService.flag("settings.flat")
 
         const curTheme = ThemeService.themeFor(page.screenName) || "vs"
         page.colorScheme = curTheme
@@ -136,7 +134,6 @@ SettingsPage {
         page.use24h = !!d["time.use24h"]
         page.secondLayout = ""
         page.secondLayoutDraft = ""
-        page.use25D = !d["settings.flat"] && !d["quick.flat"]
         page.pickColorScheme("vs")
         page.useClip = !!d["clip.visible"]
         page.windowCorners = d["window.corners"] || "cyberpunk"
@@ -152,7 +149,6 @@ SettingsPage {
         page.touched = {
             use24h: true,
             secondLayout: true,
-            use25D: true,
             colorScheme: true,
             useClip: true,
             windowCorners: true,
@@ -185,10 +181,6 @@ SettingsPage {
             KeyboardLayoutService.setSecondLayout(page.secondLayout)
             if (page.secondLayout !== "")
                 SettingsService.set("bar.keyboardLayout", true)
-        }
-        if (t.use25D) {
-            SettingsService.set("quick.flat", !page.use25D)
-            SettingsService.set("settings.flat", !page.use25D)
         }
         if (t.colorScheme) {
             ThemeService.pickTheme(page.screenName, page.colorScheme)
@@ -240,7 +232,6 @@ SettingsPage {
         return {
             use24h: page.use24h,
             secondLayout: page.secondLayout,
-            use25D: page.use25D,
             themeName: page.selectedThemeName,
             useClip: page.useClip,
             windowCorners: page.windowCorners,
@@ -270,23 +261,10 @@ SettingsPage {
         }
     }
 
-    // ===== 2. Display, Pose & Color Scheme =====
+    // ===== 2. Color Scheme =====
     SectionCard {
-        title: "Look & 2.5D pose"
+        title: "Color scheme"
         icon: "palette"
-
-        SettingToggle {
-            icon: "view_in_ar"
-            label: "Use 2.5D pose"
-            detail: page.use25D
-                ? "ON · 2.5D tilted chassis for both Cyberdeck & Settings panel"
-                : "OFF · 2D flat front-on view for both Cyberdeck & Settings panel"
-            checked: page.use25D
-            onToggled: {
-                page.use25D = !page.use25D
-                page.markTouched("use25D")
-            }
-        }
 
         SettingToggle {
             icon: "wallpaper"
@@ -897,7 +875,7 @@ SettingsPage {
             tileWidth: 360
             icon: "restart_alt"
             label: "Restore recommended defaults"
-            detail: "24H · None · 2.5D · LAPD 2019 · Clip ON · Cyberpunk Cut · Matrix Rain"
+            detail: "24H · None · LAPD 2019 · Clip ON · Cyberpunk Cut · Matrix Rain"
             onActivated: page.restoreRecommendedDefaults()
         }
     }

@@ -1,0 +1,275 @@
+/*
+ * Deckard's Deck // Blade Noir Cyberpunk Theme for Rofi 2.x
+ * Uses a live palette-synced 45-degree TR/BL chamfered SVG frame (sekaipop-frame.svg)
+ * and palette tokens (sekaipop-colors.rasi) written by AppThemeService.
+ */
+
+@import "sekaipop-colors.rasi"
+
+configuration {
+    modi:                "drun,run,window";
+    show-icons:          true;
+    display-drun:        "APPS";
+    display-run:         "RUN";
+    display-term:        "TERM";
+    display-window:      "WINS";
+    drun-display-format: "{name}";
+    window-format:       "{w} · {c} · {t}";
+    run-shell-command:   "{terminal} -e sh -lc '{cmd}; printf \"\\n[exit %s] Press any key to close...\" \"$?\"; read -r -n 1 _ 2>/dev/null || read -r _'";
+    hover-select:        true;
+    me-select-entry:     "";
+    me-accept-entry:     "MousePrimary";
+    font:                "JetBrainsMono Nerd Font 11";
+}
+
+* {
+    bg-main:       @hud-bg;
+    bg-surface:    @background;
+    bg-alt:        @background-alt;
+    fg-main:       @foreground;
+    fg-muted:      @muted;
+    acc-primary:   @selected;
+    acc-secondary: @active;
+    acc-frame:     @accent-frame;
+    acc-yellow:    @yellow;
+    acc-urgent:    @urgent;
+    ink-on-acc:    @on-selected;
+    line-col:      @border;
+
+    background-color: transparent;
+    text-color:       @fg-main;
+    margin:           0px;
+    padding:          0px;
+    spacing:          0px;
+}
+
+/* True transparent 45-deg TR (24px) & BL (20px) cyberpunk cut-corner window */
+window {
+    transparency:     "real";
+    location:         center;
+    anchor:           center;
+    width:            720px;
+    height:           472px;
+    border:           0px;
+    border-radius:    0px;
+    background-color: transparent;
+    background-image: url("sekaipop-frame.svg", none);
+    padding:          10px 12px 10px 12px;
+}
+
+mainbox {
+    enabled:          true;
+    spacing:          0px;
+    padding:          0px;
+    background-color: transparent;
+    children:         [ "inputbar", "message", "listview", "mode-switcher" ];
+}
+
+/* Inset right padding clears the 24px top-right chamfer cleanly */
+inputbar {
+    enabled:          true;
+    spacing:          10px;
+    padding:          10px 26px 12px 10px;
+    border:           0px 0px 2px 0px solid;
+    border-color:     @acc-frame;
+    background-color: transparent;
+    text-color:       @fg-main;
+    children:         [ "textbox-prompt-colon", "prompt", "entry", "num-filtered-rows", "textbox-slash", "num-rows" ];
+}
+
+textbox-prompt-colon {
+    enabled:          true;
+    expand:           false;
+    str:              "DECK //";
+    padding:          4px 8px;
+    border:           1px solid;
+    border-color:     @acc-primary;
+    background-color: @bg-surface;
+    text-color:       @acc-primary;
+    font:             "JetBrainsMono Nerd Font Bold 10";
+    vertical-align:   0.5;
+}
+
+prompt {
+    enabled:          true;
+    padding:          4px 6px 4px 0px;
+    background-color: transparent;
+    text-color:       @acc-yellow;
+    font:             "JetBrainsMono Nerd Font Bold 11";
+    vertical-align:   0.5;
+}
+
+entry {
+    enabled:           true;
+    expand:            true;
+    padding:           4px 6px;
+    background-color:  transparent;
+    text-color:        @fg-main;
+    cursor:            text;
+    placeholder:       "SEARCH SUBSYSTEM...";
+    placeholder-color: @fg-muted;
+    vertical-align:    0.5;
+}
+
+num-filtered-rows {
+    enabled:          true;
+    expand:           false;
+    background-color: transparent;
+    text-color:       @acc-primary;
+    font:             "JetBrainsMono Nerd Font Bold 9";
+    vertical-align:   0.5;
+}
+
+textbox-slash {
+    enabled:          true;
+    expand:           false;
+    str:              "/";
+    background-color: transparent;
+    text-color:       @fg-muted;
+    font:             "JetBrainsMono Nerd Font 9";
+    vertical-align:   0.5;
+}
+
+num-rows {
+    enabled:          true;
+    expand:           false;
+    background-color: transparent;
+    text-color:       @fg-muted;
+    font:             "JetBrainsMono Nerd Font 9";
+    vertical-align:   0.5;
+}
+
+message {
+    enabled:          true;
+    padding:          6px 12px;
+    border:           0px 0px 1px 0px solid;
+    border-color:     @acc-frame;
+    background-color: transparent;
+}
+
+textbox {
+    background-color: transparent;
+    text-color:       @acc-yellow;
+    font:             "JetBrainsMono Nerd Font 9";
+    vertical-align:   0.5;
+    horizontal-align: 0.0;
+}
+
+listview {
+    enabled:          true;
+    columns:          2;
+    lines:            7;
+    cycle:            true;
+    dynamic:          false;
+    scrollbar:        false;
+    layout:           vertical;
+    reverse:          false;
+    fixed-height:     true;
+    fixed-columns:    true;
+    spacing:          6px;
+    padding:          10px 6px 10px 6px;
+    background-color: transparent;
+    text-color:       @fg-main;
+    cursor:           "default";
+}
+
+element {
+    enabled:          true;
+    spacing:          10px;
+    padding:          8px 10px;
+    border:           0px 0px 0px 3px solid;
+    border-color:     transparent;
+    border-radius:    0px;
+    background-color: transparent;
+    text-color:       @fg-main;
+    cursor:           pointer;
+}
+
+element normal.normal {
+    background-color: transparent;
+    text-color:       @fg-main;
+}
+
+element alternate.normal {
+    background-color: @bg-surface;
+    text-color:       @fg-main;
+}
+
+element normal.urgent,
+element alternate.urgent {
+    border-color:     @acc-urgent;
+    background-color: @bg-surface;
+    text-color:       @acc-urgent;
+}
+
+element normal.active,
+element alternate.active {
+    border-color:     @acc-secondary;
+    background-color: @bg-surface;
+    text-color:       @acc-secondary;
+}
+
+element selected.normal {
+    border:           1px 1px 1px 4px solid;
+    border-color:     @acc-primary;
+    background-color: @bg-alt;
+    text-color:       @acc-primary;
+}
+
+element selected.urgent {
+    border:           1px 1px 1px 4px solid;
+    border-color:     @acc-urgent;
+    background-color: @acc-urgent;
+    text-color:       @ink-on-acc;
+}
+
+element selected.active {
+    border:           1px 1px 1px 4px solid;
+    border-color:     @acc-secondary;
+    background-color: @bg-alt;
+    text-color:       @acc-secondary;
+}
+
+element-icon {
+    background-color: transparent;
+    text-color:       inherit;
+    size:             26px;
+    cursor:           inherit;
+    vertical-align:   0.5;
+}
+
+element-text {
+    background-color: transparent;
+    text-color:       inherit;
+    highlight:        bold;
+    cursor:           inherit;
+    vertical-align:   0.5;
+    horizontal-align: 0.0;
+}
+
+/* Inset left padding clears the 20px bottom-left chamfer cleanly */
+mode-switcher {
+    enabled:          true;
+    spacing:          8px;
+    padding:          8px 6px 4px 20px;
+    border:           1px 0px 0px 0px solid;
+    border-color:     @acc-frame;
+    background-color: transparent;
+}
+
+button {
+    padding:          5px 12px;
+    border:           1px solid;
+    border-color:     @line-col;
+    border-radius:    0px;
+    background-color: @bg-surface;
+    text-color:       @fg-muted;
+    font:             "JetBrainsMono Nerd Font Bold 9";
+    cursor:           pointer;
+}
+
+button selected {
+    border-color:     @acc-primary;
+    background-color: @acc-primary;
+    text-color:       @ink-on-acc;
+}

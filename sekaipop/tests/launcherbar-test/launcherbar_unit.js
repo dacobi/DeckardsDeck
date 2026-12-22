@@ -19,9 +19,7 @@ const barSrc = read("modules/sekai/launcherBar/LauncherBar.qml");
 const menuSrc = read("modules/sekai/launcherBar/LauncherAnchorMenu.qml");
 const ghostSrc = read("modules/sekai/launcherBar/AppDragGhost.qml");
 const dockSrc = read("modules/sekai/dock/Dock.qml");
-const qpSrc = read("modules/sekai/quickPanel/QuickPanel.qml");
-const faceSrc = read("modules/sekai/launcher/LauncherFace.qml");
-const rowSrc = read("modules/sekai/launcher/AppResultRow.qml");
+const pickerSrc = read("modules/sekai/launcherBar/LauncherAppPicker.qml");
 const pageSrc = read("modules/sekai/settings/SettingsPageDesktop.qml");
 const shellSrc = read("shell.qml");
 const editSrc = read("services/EditMode.qml");
@@ -67,8 +65,7 @@ ok(/id:\s*removeRevealTimer/.test(barSrc) && /dragRemoveReady/.test(barSrc), "La
 ok(/rotation:\s*launcherWin\.vertical \? 0 : 90/.test(barSrc), "LauncherBar rotates CyberStripe 90deg in horizontal mode");
 ok(/HoverHandler\s*\{\s*id:\s*anchorHover/.test(barSrc) && /HoverHandler\s*\{\s*id:\s*actionHover/.test(barSrc), "LauncherBar uses HoverHandler for anchor and action hover so BarTip never steals hover");
 ok(/function\s+axisCoord\(/.test(barSrc) && /function\s+distFromAnchor\(/.test(barSrc) && /LBM\.isAnchorAtEnd\(/.test(barSrc), "LauncherBar supports perpendicular orientation and far-end Anchor Strip positioning");
-ok(/openAppsForLauncher\(/.test(barSrc) && /openAppsForLauncher\(/.test(qpSrc) && /pickingLauncherId/.test(svcSrc), "Clicking '+' opens Cyberdeck Apps in single-pick mode for that Launcher");
-ok(/pickingForLauncher/.test(faceSrc), "LauncherFace indicates Launcher add-pick mode");
+ok(/LauncherAppPicker\s*\{/.test(barSrc) && /appPickerOpen/.test(barSrc) && /pickingHere:\s*launcherWin\.appPickerOpen/.test(barSrc) && /!launcherWin\.pickingHere/.test(barSrc) && /signal appPicked\(var appObj\)/.test(pickerSrc), "Clicking '+' opens flat 2D cyberpunk LauncherAppPicker, holds Launcher open while picking, and passes full app metadata object");
 ok(/actionSlotIsRemove \? "close" : "add"/.test(barSrc), "LauncherBar transforms '+' into 'X' removal field on drag to Anchor Strip");
 ok(/actionStartOffset:\s*launcherWin\.actionSlotIsRemove[\s\S]{0,220}appBlockLength \+ launcherWin\.iconGap/.test(barSrc), "LauncherBar places '+' at the far end of the icon list while keeping 'X' beside the Anchor Strip");
 ok(/!launcherWin\.locked/.test(barSrc) && /LauncherBarService\.removeAppAt\(launcherWin\.launcherId, from\)/.test(barSrc), "LauncherBar respects lock and removes via drag-to-X");
@@ -92,9 +89,8 @@ ok(/!LauncherBarService\.ownsRunningClass\(cls\)/.test(dockSrc), "Dock suppresse
 ok(/onOwnershipRevChanged/.test(dockSrc), "Dock refreshes autoSlots when Launcher ownership changes");
 ok(/AppDragService\.startDrag\(/.test(dockSrc) && /AppDragService\.endDrag\(\)/.test(dockSrc), "Dock hands off outward app drags to AppDragService");
 
-// 7. LauncherFace & AppResultRow still initiate AppDragService drags
-ok(/AppDragService\.startDrag\(/.test(faceSrc) && /AppDragService\.endDrag\(\)/.test(faceSrc), "LauncherFace grid tiles support dragging to Launcher");
-ok(/AppDragService\.startDrag\(/.test(rowSrc) && /AppDragService\.endDrag\(\)/.test(rowSrc), "AppResultRow search rows support dragging to Launcher");
+// 7. LauncherAppPicker lets user search and pick apps natively via AppSource
+ok(/rankEntries\(/.test(pickerSrc) && /CyberBox/.test(pickerSrc), "LauncherAppPicker searches AppSource inside a flat 2D CyberBox frame");
 
 // 8. EditMode, PresetWidgets, Settings, and shell.qml multi-instance wiring
 ok(/title: "Launcher"/.test(pageSrc) && /Add new Launcher/.test(pageSrc), "SettingsPageDesktop has multi-instance Launcher controls");

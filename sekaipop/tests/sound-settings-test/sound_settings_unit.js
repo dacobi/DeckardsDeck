@@ -562,8 +562,8 @@ test("Gameboy EQ removed and turntable / IPC entry points route to Settings -> H
     assert.ok(!bar.includes("sekai.equalizer"), "Bar.qml must not import sekai.equalizer");
     assert.ok(bar.includes('openSettingsAt(win.screen, "hyprland", "Sound")'));
 
-    const qp = fs.readFileSync(path.join(SEKAIPOP, "modules/sekai/quickPanel/QuickPanel.qml"), "utf8");
-    assert.ok(qp.includes('openSettingsAt(root.focusedScreen(), "hyprland", "Sound")'));
+    const so = fs.readFileSync(path.join(SEKAIPOP, "modules/sekai/settings/SettingsOverlay.qml"), "utf8");
+    assert.ok(so.includes('openSettingsAt(root.focusedScreen(), "hyprland", "Sound")'));
 
     const face = fs.readFileSync(path.join(SEKAIPOP, "modules/sekai/settings/SettingsFace.qml"), "utf8");
     assert.ok(face.includes("Windows, workspaces, input and sound"));

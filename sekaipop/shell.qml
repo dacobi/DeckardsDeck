@@ -1,5 +1,6 @@
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import QtQuick
 import Qt.labs.folderlistmodel
 import qs.services
@@ -16,16 +17,14 @@ import qs.modules.sekai.editMode
 import qs.modules.sekai.eox
 import qs.modules.sekai.framing
 import qs.modules.sekai.keyboard
-import qs.modules.sekai.launcher
 import qs.modules.sekai.launcherBar
 import qs.modules.sekai.lock
-import qs.modules.sekai.notificationPopup
 import qs.modules.sekai.onScreenDisplay
 import qs.modules.sekai.overview
 import qs.modules.sekai.palette
 import qs.modules.sekai.polkit
-import qs.modules.sekai.quickPanel
 import qs.modules.sekai.regionSelector
+import qs.modules.sekai.settings
 import qs.modules.sekai.visualizer
 import qs.modules.sekai.welcome
 
@@ -242,31 +241,43 @@ ShellRoot {
     // fresh even when it only comes up to buzz) — and, for the
     // Brightness slider specifically, only controls whichever monitor
     // the panel is currently showing on (panel.targetScreen).
-    QuickSource {
-        id: quickState
-        // The Settings show some of these tiles too.
-        active: panel.up || panel.settingsShown
-        targetScreen: panel.targetScreen
+    readonly property bool anyControlCenterOpen: {
+        const list = bars.instances
+        for (let i = 0; i < list.length; i++) {
+            if (list[i] && list[i].controlCenterOpen)
+                return true
+        }
+        return false
     }
 
-    // Notifications: the shell is the notification daemon (only one
-    // program on the system can be), so there's exactly one of these.
-    // The Quick Panel's Notifications tile is its do-not-disturb switch.
-    // A new notification announces itself one of two ways (Settings >
-    // General > Notification alert): by the Quick Panel itself (the default:
-    // it comes up, buzzes and shows the new one at the top of the phone), or
-    // as a popup on the stack in the corner (NotificationPopup.qml).
-    // The phone being up already shows the list, so no popups meanwhile.
+    function barForFocusedScreen() {
+        const list = bars.instances
+        if (!list || list.length === 0)
+            return null
+        const f = Hyprland.focusedMonitor ? String(Hyprland.focusedMonitor.name || "") : ""
+        if (f !== "") {
+            for (let i = 0; i < list.length; i++) {
+                if (list[i] && list[i].screen && list[i].screen.name === f)
+                    return list[i]
+            }
+        }
+        return list[0]
+    }
+
+    function launchRofi(mode) {
+        Quickshell.execDetached(["sh", Directories.script("launcher/rofi-launch.sh"), mode || "apps"])
+    }
+
+    QuickSource {
+        id: quickState
+        active: shellRoot.anyControlCenterOpen || settingsEntry.shown
+        targetScreen: settingsEntry.targetScreen
+    }
+
     NotificationSource {
         id: notificationState
         doNotDisturb: !quickState.notificationsOn
         quietWhenFullscreen: SettingsService.flag("notify.quietFullscreen")
-        alertStyle: SettingsService.get("notify.style")
-        popupsSuppressed: panel.up
-    }
-
-    NotificationPopup {
-        source: notificationState
     }
 
     // Low-battery warnings (20 / 15 / 10 / 5 %), sent as notifications through the
@@ -281,64 +292,141 @@ ShellRoot {
     // so this singleton has to exist from the start as well.
     readonly property bool appFontsReady: AppFontService.ready
 
-    // The Quick Panel is the front door of the ONE phone (see QuickPanel.qml's
-    // header): Quick, the Apps screen and the Settings live in it, behind one
-    // router, and `ipc call phone ...` drives all of it. The Wallpapers share the
-    // Settings' phone.
-    //   bind = SUPER, N, exec, qs -c sekaipop ipc call phone toggle
-    //   bind = SUPER, A, exec, qs -c sekaipop ipc call phone go apps
-    //   bind = SUPER, ESCAPE, exec, qs -c sekaipop ipc call phone go settings
-    // (`quickpanel`, `launcherphone` and `settings` keep working; see CHANGELOG.)
-    QuickPanel {
-        id: panel
-        coverCheat: cheatSheetEntry.shown
+    // Standalone flat 2D cyberpunk Settings & Wallpapers overlay (zero 2.5D).
+    SettingsOverlay {
+        id: settingsEntry
         source: quickState
         notificationSource: notificationState
-        barWindows: bars.instances
-        picker: wallpaperEntry
-        appSource: appState
-        launcher: launcherPhone
+        onDesktopEditRequested: EditMode.enter()
+        onKeybindsRequested: keybindsEntry.open(keybindsEntry.focusedScreen())
     }
 
-    // The bar's wallpaper key (and `ipc call wallpaperphone ...`) open the
-    // Wallpapers on the Quick Panel's phone: the same landscape phone as the Settings,
-    // turned out of the Quick Panel the same way (QuickPanel.qml, SettingsStage.qml).
-    // They only call openOn / toggleOn on `picker`, so this stands in for it.
-    // (`ipc call wallpaperpicker ...`, the old board's name, is answered by the Quick
-    // Panel too, see QuickPanel.qml.)
     QtObject {
         id: wallpaperEntry
 
         function openOn(screen, which) {
-            panel.openWallpapers(screen, which)
+            settingsEntry.openWallpapers(screen, which)
         }
 
         function toggleOn(screen, which) {
-            panel.toggleWallpapersOn(screen, which)
+            settingsEntry.toggleWallpapers(screen, which)
         }
     }
 
-    // The Quick Panel and the corner phone are both phones that come up from the
-    // bottom of the screen: whichever is asked for second takes over.
-    Connections {
-        target: panel
-
-        function onOpenChanged() {
-            if (panel.open)
-                launcherPhone.close()
-        }
-
-        function onSettingsOpenChanged() {
-            if (panel.settingsOpen)
-                launcherPhone.close()
+    // Bare Super tap launches the Cyberpunk Rofi app launcher.
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "searchToggleRelease"
+        onPressed: {
+            if (!WelcomeService.active && LockState.phase === "idle")
+                shellRoot.launchRofi("apps")
         }
     }
 
-    // The settings are not a panel of their own: the gear on the Quick Panel's
-    // header turns the Quick Panel's phone into them (it rolls a quarter turn
-    // and its screen becomes the Settings, see QuickPanel.qml, SettingsStage.qml
-    // and FlipMath.js). Without the Quick Panel up they come up on their own:
-    //     qs -c sekaipop ipc call settings toggle
+    // Control Center / Notifications / Rofi IPC handlers (preserves existing keybinds).
+    IpcHandler {
+        target: "quickpanel"
+
+        function toggle(): void {
+            const b = shellRoot.barForFocusedScreen()
+            if (b) b.toggleControlCenter(false)
+        }
+        function show(): void {
+            const b = shellRoot.barForFocusedScreen()
+            if (b) b.openControlCenter(false)
+        }
+        function open(): void { show() }
+        function hide(): void {
+            for (const b of bars.instances)
+                if (b) b.closeControlCenter()
+        }
+        function close(): void { hide() }
+        function keepAwake(): void { quickState.toggleKeepAwake() }
+        function nightLight(): void { quickState.toggleNightLight() }
+        function dnd(): void { quickState.toggleNotifications() }
+    }
+
+    IpcHandler {
+        target: "notifications"
+
+        function toggle(): void {
+            const b = shellRoot.barForFocusedScreen()
+            if (b) b.toggleNotificationPopup()
+        }
+        function show(): void {
+            const b = shellRoot.barForFocusedScreen()
+            if (b && !b.notificationPopupOpen) b.toggleNotificationPopup()
+        }
+        function open(): void { show() }
+        function hide(): void {
+            for (const b of bars.instances) {
+                if (b) {
+                    b.notificationPopupOpen = false
+                    b.notificationAutoPopped = false
+                }
+            }
+        }
+        function close(): void { hide() }
+        function clear(): void { notificationState.clearAll() }
+    }
+
+    IpcHandler {
+        target: "phone"
+
+        function toggle(): void {
+            const b = shellRoot.barForFocusedScreen()
+            if (b) b.toggleControlCenter(false)
+        }
+        function show(): void {
+            const b = shellRoot.barForFocusedScreen()
+            if (b) b.openControlCenter(false)
+        }
+        function open(): void { show() }
+        function hide(): void {
+            for (const b of bars.instances)
+                if (b) b.closeControlCenter()
+            settingsEntry.close()
+        }
+        function close(): void { hide() }
+        function go(name: string): void {
+            const k = String(name || "").toLowerCase()
+            if (k === "power" || k === "session") {
+                const b = shellRoot.barForFocusedScreen()
+                if (b) b.toggleControlCenter(true)
+            } else if (k === "apps") {
+                shellRoot.launchRofi("apps")
+            } else if (k === "settings") {
+                settingsEntry.toggleSettings(settingsEntry.focusedScreen())
+            } else if (k === "wallpapers") {
+                settingsEntry.toggleWallpapers(settingsEntry.focusedScreen(), "desktop")
+            } else {
+                const b = shellRoot.barForFocusedScreen()
+                if (b) b.toggleControlCenter(false)
+            }
+        }
+    }
+
+    IpcHandler {
+        target: "launcherphone"
+
+        function toggle(): void { shellRoot.launchRofi("apps") }
+        function show(): void { shellRoot.launchRofi("apps") }
+        function open(): void { shellRoot.launchRofi("apps") }
+        function hide(): void { Quickshell.execDetached(["pkill", "-x", "rofi"]) }
+        function close(): void { hide() }
+        function mode(name: string): void { shellRoot.launchRofi(name || "apps") }
+        function toggleMode(name: string): void { shellRoot.launchRofi(name || "apps") }
+    }
+
+    IpcHandler {
+        target: "applauncher"
+
+        function toggle(): void { shellRoot.launchRofi("apps") }
+        function show(): void { shellRoot.launchRofi("apps") }
+        function open(): void { shellRoot.launchRofi("apps") }
+        function hide(): void { Quickshell.execDetached(["pkill", "-x", "rofi"]) }
+        function close(): void { hide() }
+    }
 
     // The Overview + App Launcher, one surface (see Overview.qml's
     // header comment). AppSource ranks installed apps against whatever's
@@ -401,24 +489,6 @@ ShellRoot {
         }
     }
 
-    // The corner phone (LauncherPhone.qml): what is left of the old launcher phone
-    // while Wallpapers move into the one phone. It has no hot corner and
-    // no Home any more (that is the Apps screen of the Quick Panel's phone now); the
-    // Apps screen's Wallpapers tile brings it up and Back returns there.
-    // Wallpapers turns the phone, in place, into the flat landscape Wallpapers phone
-    // (WallpaperStage.qml / WallpaperFace.qml). The Overview phone is gone. Bind a key
-    // to it, e.g.:
-    //   bind = CTRL SUPER, T, exec, qs -c sekaipop ipc call wallpaperphone toggle
-    // (also `show` / `hide`). The Overview board above only shows the workspace
-    // cards now (`ipc call overview ...`); `applauncher` and `wallpaperpicker` are
-    // answered by the Quick Panel's phone.
-    LauncherPhone {
-        id: launcherPhone
-        source: appState
-        quickPanel: panel
-        overviewBoard: overview
-    }
-
     // The on-screen keyboard (OnScreenKeyboard.qml, services/KeyboardService.qml):
     // the bar's workspace badges as keys, typing through wtype. Opened by the
     // bar's Keyboard key, the Quick Panel's Keyboard tile, or
@@ -442,7 +512,7 @@ ShellRoot {
 
         CheatSheet {
             id: cheatSheetBoard
-            quickPanel: panel
+            quickPanel: settingsEntry
             Component.onCompleted: cheatSheetEntry.attach(cheatSheetBoard)
             Component.onDestruction: cheatSheetEntry.detach(cheatSheetBoard)
         }
@@ -487,18 +557,9 @@ ShellRoot {
 
         KeybindsPanel {
             id: keybindsSlab
-            quickPanel: panel
+            quickPanel: settingsEntry
             Component.onCompleted: keybindsEntry.attach(keybindsSlab)
             Component.onDestruction: keybindsEntry.detach(keybindsSlab)
-        }
-    }
-
-    // Settings > Hyprland > Keybinds asks through the phone, not through `ipc call`.
-    Connections {
-        target: panel
-
-        function onKeybindsOpenRequested(screen) {
-            keybindsEntry.open(screen ? screen : keybindsEntry.focusedScreen())
         }
     }
 
@@ -616,7 +677,9 @@ ShellRoot {
         }
         Bar {
             traySource: trayState
-            quickPanel: panel
+            quickSource: quickState
+            notificationSource: notificationState
+            settingsOverlay: settingsEntry
             picker: wallpaperEntry
         }
     }
@@ -676,7 +739,6 @@ ShellRoot {
         }
         Dock {
             notificationSource: notificationState
-            launcher: panel
             overviewBoard: overview
         }
     }
@@ -770,7 +832,7 @@ ShellRoot {
             return out
         }
         LauncherBar {
-            quickPanel: panel
+            appSource: appState
         }
     }
 

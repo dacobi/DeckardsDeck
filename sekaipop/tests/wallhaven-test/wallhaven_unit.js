@@ -159,7 +159,7 @@ assert.ok(/SettingsService\.set\("wallhaven\.query"/.test(svc) && /WallhavenServ
 const card = read("modules/sekai/wallpaperSelector/WallhavenFilterCard.qml")
 assert.ok(/WH\.QUICK_TAGS/.test(card) && /WH\.hasQuickTag\(/.test(card) && /WH\.toggleQuickTag\(/.test(card), "Filters card includes multi-select quick-tag chips")
 assert.ok(/WallhavenService\.takeSource\(\)/.test(read("modules/sekai/settings/SettingsStage.qml")), "every open starts on the folder unless Wallhaven was asked for")
-assert.ok(/function wallhaven\(\): void/.test(read("modules/sekai/quickPanel/QuickPanel.qml")), "ipc wallpaperpicker wallhaven")
+assert.ok(/function wallhaven\(\): void/.test(read("modules/sekai/settings/SettingsOverlay.qml")), "ipc wallpaperpicker wallhaven")
 // Nothing sized by hand around words: chips, the switch and the sort chip measure their text.
 assert.ok(/width: Math\.ceil\(row\.implicitWidth\) \+ 24/.test(read("modules/sekai/wallpaperSelector/WallhavenChip.qml")))
 assert.ok(/TextMetrics/.test(read("modules/sekai/wallpaperSelector/WallpaperSourceSwitch.qml")) && /labelMetrics\.advanceWidth/.test(read("modules/sekai/wallpaperSelector/SortChip.qml")))

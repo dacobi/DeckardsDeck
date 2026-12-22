@@ -1,5 +1,4 @@
 .pragma library
-.import "../../sekai/launcher/Calc.js" as Calc
 
 // The launcher extras' decisions, as plain JavaScript (no QML, no Quickshell)
 // so they can be tried on their own. Three jobs:
@@ -98,7 +97,7 @@ function route(text) {
     }
 
     // things that are plainly a sum or a colour
-    if (Calc.looksLikeMath(t)) return { mode: "calc", arg: t, prefix: "", engine: 0, terminal: false };
+    // Calc mode retired with Phone/Deck launcher; plain queries fall through cleanly.
     if (parseColor(t, false)) return { mode: "color", arg: t, prefix: "", engine: 0, terminal: false };
     return none;
 

@@ -208,3 +208,103 @@ function sanitize(list, columns) {
         out.pop()
     return out
 }
+
+// Horizontal sideways layout for the Bar-anchored Control Center popout:
+// Fixed vertical budget (`maxBayH`, default 294px above Gamma/Brightness slider),
+// flowing tiles into 246px-wide columns from left to right. Small tiles pack up
+// to 3 across inside a column (3*74 + 2*12 = 246); big/long tiles span the column
+// width. Adding more tiles grows the bay sideways instead of vertically.
+var sideColWidth = 246
+var sideColGap = 14
+var sideSmallGap = 12
+var sideRowGap = 10
+var sideMaxHeight = 294
+
+function packSideways(tiles, maxBayH) {
+    var limitH = (typeof maxBayH === "number" && maxBayH > 0) ? maxBayH : sideMaxHeight
+    var list = Array.isArray(tiles) ? tiles : []
+    var rawSlots = []
+    var colWidths = []
+    var col = 0
+    var rowY = 0
+    var smallX = 0
+    var inSmallRow = false
+    var maxUsedH = 0
+
+    for (var i = 0; i < list.length; i++) {
+        var t = list[i]
+        var isSmall = t.size === "small"
+        var th = heightOf(t)
+
+        if (isSmall) {
+            if (!inSmallRow) {
+                if (rowY > 0 && rowY + baseHeight > limitH) {
+                    col++
+                    rowY = 0
+                }
+                inSmallRow = true
+                smallX = 0
+            } else if (smallX + smallWidth > sideColWidth) {
+                rowY += baseHeight + sideRowGap
+                if (rowY + baseHeight > limitH) {
+                    col++
+                    rowY = 0
+                }
+                smallX = 0
+            }
+            rawSlots.push({ col: col, localX: smallX, y: rowY + 2, w: smallWidth, rowH: baseHeight, oy: 2 })
+            colWidths[col] = Math.max(colWidths[col] || 0, smallX + smallWidth)
+            if (rowY + baseHeight > maxUsedH)
+                maxUsedH = rowY + baseHeight
+            smallX += smallWidth + sideSmallGap
+        } else {
+            if (inSmallRow) {
+                rowY += baseHeight + sideRowGap
+                inSmallRow = false
+                smallX = 0
+            }
+            if (rowY > 0 && rowY + th > limitH) {
+                col++
+                rowY = 0
+            }
+            rawSlots.push({ col: col, localX: 0, y: rowY, w: sideColWidth, rowH: th, oy: 0 })
+            colWidths[col] = Math.max(colWidths[col] || 0, sideColWidth)
+            if (rowY + th > maxUsedH)
+                maxUsedH = rowY + th
+            rowY += th + sideRowGap
+        }
+    }
+
+    var cols = list.length === 0 ? 1 : colWidths.length
+    if (list.length === 0)
+        colWidths = [sideColWidth]
+
+    var colOffsets = []
+    var runX = 0
+    for (var c = 0; c < cols; c++) {
+        colOffsets[c] = runX
+        var cw = colWidths[c] || smallWidth
+        runX += cw + (c < cols - 1 ? sideColGap : 0)
+    }
+
+    var slots = []
+    for (var j = 0; j < rawSlots.length; j++) {
+        var r = rawSlots[j]
+        slots.push({
+            x: colOffsets[r.col] + r.localX,
+            y: r.y,
+            w: r.w,
+            rowH: r.rowH,
+            oy: r.oy,
+            col: r.col
+        })
+    }
+
+    return {
+        slots: slots,
+        columns: cols,
+        colWidths: colWidths,
+        width: runX,
+        height: Math.max(baseHeight, maxUsedH)
+    }
+}

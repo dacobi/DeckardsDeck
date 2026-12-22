@@ -442,8 +442,27 @@ Singleton {
         const r = root.byId[targetId]
         if (!r || !raw || r.locked)
             return false
-        const norm = LBM.normalizeApp(Object.assign({}, raw, {
-            wmClass: root.resolveWmClass(raw)
+        let payload = raw
+        if (typeof raw === "string") {
+            const want = LBM.normClassKey(raw)
+            const entries = DesktopEntries.applications ? DesktopEntries.applications.values : []
+            let matched = null
+            for (let i = 0; i < entries.length; i++) {
+                const e = entries[i]
+                if (e && (LBM.normClassKey(e.id) === want || String(e.id || "") === raw)) {
+                    matched = e
+                    break
+                }
+            }
+            payload = matched ? {
+                id: String(matched.id || raw),
+                name: String(matched.name || raw),
+                icon: String(matched.icon || ""),
+                wmClass: matched.startupClass ? String(matched.startupClass) : ""
+            } : { id: raw, name: raw, icon: "" }
+        }
+        const norm = LBM.normalizeApp(Object.assign({}, payload, {
+            wmClass: root.resolveWmClass(payload)
         }))
         if (!norm)
             return false
