@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Widgets
 import Quickshell.Hyprland
@@ -857,6 +858,26 @@ PanelWindow {
     readonly property real baseX: clipWin.edgeVertical ? clipWin.edgeFixedX : clipWin.clampedEdgeOffset
     readonly property real baseY: clipWin.edgeVertical ? clipWin.clampedEdgeOffset : clipWin.edgeFixedY
 
+    // Live animated dimensions & far-edge-anchored origin so open-app count changes
+    // across workspace switches NEVER shift the square Anchor out from under the cursor.
+    readonly property real livePillLen: clipWin.vertical ? pillBox.height : pillBox.width
+    readonly property real liveAlongEdgeSpan: clipWin.edgeVertical ? pillBox.height : pillBox.width
+    readonly property real liveClampedEdgeOffset: {
+        if (clipWin.stretchEdge)
+            return Math.round(clipWin.wallMinPad)
+        const rawOff = clipWin.scaledEdgeOffset
+        const startOff = clipWin.pinFarEdge ? (rawOff - clipWin.liveAlongEdgeSpan) : rawOff
+        return CM.clampEdgeOffset(startOff, clipWin.liveAlongEdgeSpan, clipWin.edgeLen, clipWin.wallMinPad, clipWin.wallMaxPad)
+    }
+    readonly property real liveEdgeFixedX: clipWin.position === "left"
+        ? clipWin.edgeMargin
+        : (clipWin.position === "right" ? clipWin.winW - pillBox.width - clipWin.edgeMargin : 0)
+    readonly property real liveEdgeFixedY: clipWin.position === "top"
+        ? clipWin.edgeMargin
+        : (clipWin.position === "bottom" ? clipWin.winH - pillBox.height - clipWin.edgeMargin : 0)
+    readonly property real liveBaseX: clipWin.edgeVertical ? clipWin.liveEdgeFixedX : clipWin.liveClampedEdgeOffset
+    readonly property real liveBaseY: clipWin.edgeVertical ? clipWin.liveClampedEdgeOffset : clipWin.liveEdgeFixedY
+
     readonly property real slideDist: (clipWin.edgeVertical ? clipWin.pillW : clipWin.pillH) + clipWin.edgeMargin + 12
     readonly property real slideDx: clipWin.position === "left" ? -clipWin.slideDist * clipWin.hideSlide
         : (clipWin.position === "right" ? clipWin.slideDist * clipWin.hideSlide : 0)
@@ -868,6 +889,12 @@ PanelWindow {
     function axisCoord(distFromAnchor, itemLen) {
         return clipWin.anchorAtEnd
             ? (clipWin.pillLength - distFromAnchor - itemLen)
+            : distFromAnchor
+    }
+
+    function liveAxisCoord(distFromAnchor, itemLen) {
+        return clipWin.anchorAtEnd
+            ? (clipWin.livePillLen - distFromAnchor - itemLen)
             : distFromAnchor
     }
 
@@ -945,14 +972,119 @@ PanelWindow {
     function syncPillPosition() {
         if (clipWin.editDragging || chrome.gripped || deskDrag.drag.active || springBackAnim.running || snapAnim.running)
             return
-        pillBox.x = clipWin.baseX + clipWin.slideDx
-        pillBox.y = clipWin.baseY + clipWin.slideDy
+        pillBox.x = clipWin.liveBaseX + clipWin.slideDx
+        pillBox.y = clipWin.liveBaseY + clipWin.slideDy
     }
 
-    onBaseXChanged: clipWin.syncPillPosition()
-    onBaseYChanged: clipWin.syncPillPosition()
+    onLiveBaseXChanged: clipWin.syncPillPosition()
+    onLiveBaseYChanged: clipWin.syncPillPosition()
     onSlideDxChanged: clipWin.syncPillPosition()
     onSlideDyChanged: clipWin.syncPillPosition()
+
+    // Re-sync Wayland wl_pointer hover onto Clip's Anchor Strip if Hyprland drops
+    // layer-surface pointer focus during a workspace switch while the cursor stays put.
+    // Triggers reactively when hover drops within 900 ms of a workspace step (or when
+    // the workspace actually switches), verifies cursorpos against anchorStrip's exact
+    // screen rect, and uses a 1-frame-separated 1px-and-back nudge so Hyprland flushes
+    // a genuine wl_pointer::enter event back to sekaipop-clip.
+    property double _recentWsStepUntil: 0
+    property double _lastNudgeAt: 0
+    property int _nudgeReturnX: 0
+    property int _nudgeReturnY: 0
+
+    function scheduleAnchorPointerResync() {
+        clipWin._recentWsStepUntil = Date.now() + 900
+        anchorPointerResyncTimer.interval = 60
+        anchorPointerResyncTimer.restart()
+    }
+
+    function onAnchorHoverDropped() {
+        if (Date.now() < clipWin._recentWsStepUntil && !anchorHover.hovered && !anchorArea.containsMouse) {
+            anchorPointerResyncTimer.interval = 16
+            anchorPointerResyncTimer.restart()
+        }
+    }
+
+    onMyPhysicalWsChanged: {
+        if (Date.now() < clipWin._recentWsStepUntil) {
+            anchorPointerResyncTimer.interval = 45
+            anchorPointerResyncTimer.restart()
+        }
+    }
+
+    Timer {
+        id: anchorPointerResyncTimer
+        interval: 45
+        repeat: false
+        onTriggered: {
+            if (!clipWin.visible || clipWin.tucked || clipWin.editing)
+                return
+            if (anchorHover.hovered || anchorArea.containsMouse) {
+                anchorStrip.refreshZoneFromPointer()
+                return
+            }
+            if (Date.now() - clipWin._lastNudgeAt < 120)
+                return
+            if (!anchorCursorProc.running)
+                anchorCursorProc.running = true
+        }
+    }
+
+    Timer {
+        id: anchorNudgeReturnTimer
+        interval: 18
+        repeat: false
+        onTriggered: {
+            const x = clipWin._nudgeReturnX
+            const y = clipWin._nudgeReturnY
+            Hyprland.dispatch(clipWin.usingLua
+                ? ("hl.dsp.cursor.move({ x = " + x + ", y = " + y + " })")
+                : ("movecursor " + x + " " + y))
+        }
+    }
+
+    Process {
+        id: anchorCursorProc
+        command: ["hyprctl", "-j", "cursorpos"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (!clipWin.visible || clipWin.tucked || clipWin.editing)
+                    return
+                if (anchorHover.hovered || anchorArea.containsMouse) {
+                    anchorStrip.refreshZoneFromPointer()
+                    return
+                }
+                if (Date.now() - clipWin._lastNudgeAt < 120)
+                    return
+                let p = null
+                try { p = JSON.parse(String(text || "")) } catch (e) {}
+                if (!p || typeof p.x !== "number" || typeof p.y !== "number")
+                    return
+                const scr = clipWin.screen
+                const mon = clipWin.hyprMonitor
+                const ox = (scr ? Number(scr.x || 0) : (mon ? Number(mon.x || 0) : 0)) + clipWin.windowOffsetX
+                const oy = (scr ? Number(scr.y || 0) : (mon ? Number(mon.y || 0) : 0)) + clipWin.windowOffsetY
+                const tl = anchorStrip.mapToItem(null, 0, 0)
+                const br = anchorStrip.mapToItem(null, anchorStrip.width, anchorStrip.height)
+                const ax = ox + tl.x
+                const ay = oy + tl.y
+                const bx = ox + br.x
+                const by = oy + br.y
+                if (p.x < ax - 4 || p.x > bx + 4 || p.y < ay - 4 || p.y > by + 4)
+                    return
+                const x = Math.round(p.x)
+                const y = Math.round(p.y)
+                const nx = (x + 1 <= bx - 1) ? (x + 1) : (x - 1)
+                clipWin._lastNudgeAt = Date.now()
+                clipWin._nudgeReturnX = x
+                clipWin._nudgeReturnY = y
+                Hyprland.dispatch(clipWin.usingLua
+                    ? ("hl.dsp.cursor.move({ x = " + nx + ", y = " + y + " })")
+                    : ("movecursor " + nx + " " + y))
+                anchorNudgeReturnTimer.restart()
+            }
+        }
+    }
 
     ParallelAnimation {
         id: springBackAnim
@@ -1097,6 +1229,16 @@ PanelWindow {
 
     // Input masks
     Item {
+        id: anchorMask
+        readonly property real m: 6
+        readonly property real k: clipWin.uiScale * stage.scale
+        x: clipWin.editDragging ? 0 : (clipWin.tucked ? 0 : Math.max(0, Math.round(stage.x + (pillBox.x + anchorStrip.x - m) * k)))
+        y: clipWin.editDragging ? 0 : (clipWin.tucked ? 0 : Math.max(0, Math.round(stage.y + (pillBox.y + anchorStrip.y - m) * k)))
+        width: clipWin.editDragging ? 0 : (clipWin.tucked ? 0 : Math.max(1, Math.ceil((anchorStrip.width + m * 2) * k)))
+        height: clipWin.editDragging ? 0 : (clipWin.tucked ? 0 : Math.max(1, Math.ceil((anchorStrip.height + m * 2) * k)))
+    }
+
+    Item {
         id: pillMask
         readonly property real m: stage.editing ? 56 : 8
         readonly property real k: clipWin.uiScale * stage.scale
@@ -1145,6 +1287,7 @@ PanelWindow {
     mask: Region {
         item: fallbackHole
         regions: [
+            Region { item: anchorMask },
             Region { item: pillMask },
             Region { item: hotMask },
             Region { item: anchorMenuMask },
@@ -1339,7 +1482,7 @@ PanelWindow {
 
                 // Background tray behind open-app slots (extends cleanly beside the chamfered
                 // square Anchor so the Anchor's 45° cut corners stay unobstructed and crisp).
-                readonly property real appTraySpan: Math.max(0, clipWin.pillLength - clipWin.anchorLength - clipWin.anchorGap + 4)
+                readonly property real appTraySpan: Math.max(0, clipWin.livePillLen - clipWin.anchorLength - clipWin.anchorGap + 4)
                 readonly property real bodyShadowDx: clipWin.fullBar ? 0 : (mt.edgy ? 2 : 0)
                 readonly property real bodyShadowDy: clipWin.fullBar ? 0 : mt.shadowOffset
                 readonly property url hudDotTile: Directories.asset("images/hud-dot-tile.png")
@@ -1348,8 +1491,8 @@ PanelWindow {
 
                 Pill {
                     id: bodyPill
-                    x: clipWin.vertical ? 0 : clipWin.axisCoord(clipWin.anchorLength + clipWin.anchorGap - 4, pillBox.appTraySpan)
-                    y: clipWin.vertical ? clipWin.axisCoord(clipWin.anchorLength + clipWin.anchorGap - 4, pillBox.appTraySpan) : 0
+                    x: clipWin.vertical ? 0 : clipWin.liveAxisCoord(clipWin.anchorLength + clipWin.anchorGap - 4, pillBox.appTraySpan)
+                    y: clipWin.vertical ? clipWin.liveAxisCoord(clipWin.anchorLength + clipWin.anchorGap - 4, pillBox.appTraySpan) : 0
                     width: (clipWin.vertical ? pillBox.width : pillBox.appTraySpan) + pillBox.bodyShadowDx
                     height: (clipWin.vertical ? pillBox.appTraySpan : pillBox.height) + pillBox.bodyShadowDy
                     visible: !pillBox.barGlassOn && pillBox.bodyVisible
@@ -1448,14 +1591,25 @@ PanelWindow {
                 Item {
                     id: anchorStrip
                     z: 12
-                    x: clipWin.vertical ? 0 : clipWin.axisCoord(0, clipWin.anchorLength)
-                    y: clipWin.vertical ? clipWin.axisCoord(0, clipWin.anchorLength) : 0
+                    x: clipWin.vertical ? 0 : clipWin.liveAxisCoord(0, clipWin.anchorLength)
+                    y: clipWin.vertical ? clipWin.liveAxisCoord(0, clipWin.anchorLength) : 0
                     width: clipWin.anchorLength
                     height: clipWin.anchorLength
 
                     property string hoveredZone: ""
                     property string pressedZone: ""
                     property string clickedZone: ""
+
+                    function refreshZoneFromPointer() {
+                        if (anchorHover.hovered) {
+                            const pt = anchorHover.point.position
+                            anchorStrip.hoveredZone = anchorArea.zoneAt(pt.x, pt.y)
+                        } else if (anchorArea.containsMouse) {
+                            anchorStrip.hoveredZone = anchorArea.zoneAt(anchorArea.mouseX, anchorArea.mouseY)
+                        } else {
+                            anchorStrip.hoveredZone = ""
+                        }
+                    }
 
                     Timer {
                         id: clickFlashTimer
@@ -1735,6 +1889,15 @@ PanelWindow {
                     HoverHandler {
                         id: anchorHover
                         enabled: !clipWin.editing
+                        onHoveredChanged: {
+                            anchorStrip.refreshZoneFromPointer()
+                            if (!hovered)
+                                clipWin.onAnchorHoverDropped()
+                        }
+                        onPointChanged: {
+                            if (hovered)
+                                anchorStrip.refreshZoneFromPointer()
+                        }
                     }
 
                     BarTip {
@@ -1776,14 +1939,18 @@ PanelWindow {
                         onContainsMouseChanged: {
                             if (containsMouse) {
                                 anchorStrip.hoveredZone = anchorArea.zoneAt(mouseX, mouseY)
-                            } else {
+                            } else if (!anchorHover.hovered) {
                                 anchorStrip.hoveredZone = ""
                                 anchorStrip.pressedZone = ""
+                                clipWin.onAnchorHoverDropped()
                             }
                         }
                         onExited: {
-                            anchorStrip.hoveredZone = ""
-                            anchorStrip.pressedZone = ""
+                            if (!anchorHover.hovered) {
+                                anchorStrip.hoveredZone = ""
+                                anchorStrip.pressedZone = ""
+                                clipWin.onAnchorHoverDropped()
+                            }
                         }
                         onPressed: mouse => {
                             if (mouse.button === Qt.LeftButton)
@@ -1815,12 +1982,14 @@ PanelWindow {
                                 if (clipWin.autoHideOn)
                                     hideGrace.restart()
                                 WorkspaceSyncService.stepWorkspaceFor(clipWin.screen, clipWin.hyprMonitor, 1, true)
+                                clipWin.scheduleAnchorPointerResync()
                             } else if (zone === "prev") {
                                 anchorStrip.clickedZone = "prev"
                                 clickFlashTimer.restart()
                                 if (clipWin.autoHideOn)
                                     hideGrace.restart()
                                 WorkspaceSyncService.stepWorkspaceFor(clipWin.screen, clipWin.hyprMonitor, -1, true)
+                                clipWin.scheduleAnchorPointerResync()
                             } else {
                                 clipWin.setCollapsed(!clipWin.collapsed)
                             }
@@ -1838,6 +2007,7 @@ PanelWindow {
                                     anchorArea.wheelAcc < 0 ? 1 : -1,
                                     true
                                 )
+                                clipWin.scheduleAnchorPointerResync()
                                 anchorArea.wheelAcc = 0
                             }
                         }
@@ -1859,7 +2029,7 @@ PanelWindow {
                         readonly property bool allMin: keySlot.running && keySlot.runInfo.minCount === keySlot.runInfo.count
                         readonly property int winCount: keySlot.runInfo ? keySlot.runInfo.count : 0
 
-                        readonly property real restOffset: clipWin.axisCoord(clipWin.slotOffset(keySlot.index), clipWin.keySize)
+                        readonly property real restOffset: clipWin.liveAxisCoord(clipWin.slotOffset(keySlot.index), clipWin.keySize)
 
                         x: clipWin.vertical ? clipWin.padAcross : keySlot.restOffset
                         y: clipWin.vertical ? keySlot.restOffset : clipWin.padAcross
@@ -1870,8 +2040,14 @@ PanelWindow {
                         opacity: clipWin.iconsHidden ? 0 : 1
 
                         Behavior on opacity { NumberAnimation { duration: 140 } }
-                        Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                        Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        Behavior on x {
+                            enabled: !clipWin.iconsHidden && Math.abs(clipWin.livePillLen - clipWin.pillLength) <= 0.5
+                            NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                        }
+                        Behavior on y {
+                            enabled: !clipWin.iconsHidden && Math.abs(clipWin.livePillLen - clipWin.pillLength) <= 0.5
+                            NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                        }
 
                         readonly property string iconPath: keySlot.modelData && keySlot.modelData.icon
                             ? IconCursorService.path(keySlot.modelData.icon, true) : ""
