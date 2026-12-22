@@ -4,6 +4,7 @@ import qs.modules.common
 import "../../common/functions/WelcomeMath.js" as WM
 import "../../common/functions/WelcomeSlides.js" as WS
 import "../../common/functions/WelcomeTypewriter.js" as WT
+import "../../common/functions/WallpaperFireColors.js" as WFC
 
 // The welcome screen's page: one screen's worth of the reference video's
 // layout. A pale page with tiny labels in three corners (what this is, the
@@ -40,6 +41,31 @@ Item {
     property bool showContent: true
     // Set by the service when the screen should go away (from here or from IPC).
     property bool closing: false
+    // When true on closing, burn away the full Welcome scene with a palette-colored
+    // wide firefront (revealing the real desktop transparently underneath).
+    property bool closingWithFire: false
+    // When true, WelcomeScreen drives the opening firefront globally across all
+    // monitors so it expands from the active/main Welcome monitor across seams.
+    property bool externalOpenFire: false
+    property vector2d openFireCenter: Qt.vector2d(width * 0.5, height * 0.5)
+    property real openFireRadius: 0
+    property real openFireRippleTime: 0
+    property bool openFireActive: false
+    property bool openFireDone: false
+    // When true, WelcomeScreen drives exitFireRadius/RippleTime/Active/Done globally
+    // across all monitors so the firefront sweeps continuously across seams.
+    property bool externalExitFire: false
+    property vector2d exitFireCenter: Qt.vector2d(width * 0.5, height * 0.5)
+    property real exitFireRadius: 0
+    property real exitFireRippleTime: 0
+    property bool exitFireActive: false
+    property bool exitFireDone: false
+    property color exitFireDeep: "#152b3d"
+    property color exitFireCool: "#9d176d"
+    property color exitFireMid: "#00f0ff"
+    property color exitFireHot: "#d8fcff"
+    property real localExitFireTarget: 2400
+    readonly property bool exitingWithFire: root.closing && root.closingWithFire
     // Path of the current wallpaper picture, for the framed-picture slide.
     property string wallpaper: ""
     // Optional external slide sync for secondary monitors (showContent === false).
@@ -119,6 +145,8 @@ Item {
 
     readonly property bool busy: introAnim.running || swapAnim.running || exitAnim.running
                                  || openRingAnim.running || incinerateRingAnim.running
+                                 || localExitFireAnim.running
+                                 || (root.externalOpenFire && root.ringMode === 1)
     // The hero moves a little for as long as nothing else does; a slide with
     // nothing that moves (the picture, the credits) lets the screen go still.
     readonly property bool idleWanted: root.showContent && !root.closing && !root.hideBaseSlide && root.heroIn >= 1
@@ -257,6 +285,28 @@ Item {
         swapAnim.stop();
         openRingAnim.stop();
         incinerateRingAnim.stop();
+        if (root.closingWithFire) {
+            // Preserve the visible scene (e.g. Page 2 Baseline terminal & wallpaper) so
+            // exitSceneSource burns away the live final view into the real desktop.
+            if (!root.externalExitFire) {
+                const cols = WFC.fromThemePalette(Theme.pal);
+                root.exitFireDeep = cols.colDeep;
+                root.exitFireCool = cols.colCool;
+                root.exitFireMid = cols.colMid;
+                root.exitFireHot = cols.colHot;
+                root.exitFireDone = false;
+                root.exitFireActive = false;
+                root.exitFireRadius = 0;
+                root.exitFireRippleTime = 0;
+                root.localExitFireTarget = WT.maxRadiusFor(
+                    root.width, root.height,
+                    root.width * 0.5, root.height * 0.5,
+                    130 * root.uiScale * WFC.FIRE_FLAME_SCALE
+                );
+                localExitFireAnim.restart();
+            }
+            return;
+        }
         pageOne.stopAll();
         pageTwo.stopAll();
         if (root.isPageOneActive || root.isPageTwoActive) {
@@ -272,6 +322,14 @@ Item {
         exitAnim.restart();
     }
 
+    onOpenFireDoneChanged: {
+        if (!root.externalOpenFire || !root.openFireDone || root.ringMode !== 1)
+            return;
+        root.ringMode = 0;
+        if (root.showContent && root.index === 0 && !root.closing)
+            pageOne.startSequence();
+    }
+
     Component.onCompleted: {
         if (root.showContent)
             root.forceActiveFocus();
@@ -284,12 +342,14 @@ Item {
         root.ringRippleStrength = 1.0;
         root.ringRadius = 0;
         root.ringRippleTime = 0;
-        root.ringTargetRadius = WT.maxRadiusFor(
-            root.width, root.height,
-            root.width * 0.5, root.height * 0.5,
-            110 * root.uiScale
-        );
-        openRingAnim.start();
+        if (!root.externalOpenFire) {
+            root.ringTargetRadius = WT.maxRadiusFor(
+                root.width, root.height,
+                root.width * 0.5, root.height * 0.5,
+                110 * root.uiScale
+            );
+            openRingAnim.start();
+        }
     }
 
     // ================= the animations =================
@@ -437,6 +497,38 @@ Item {
         ScriptAction { script: root.exited() }
     }
 
+    // Standalone fallback animation when WelcomePage is run without WelcomeScreen.
+    SequentialAnimation {
+        id: localExitFireAnim
+
+        PauseAnimation { duration: 16 }
+        ScriptAction { script: { root.exitFireActive = true; } }
+        ParallelAnimation {
+            NumberAnimation {
+                target: root
+                property: "exitFireRadius"
+                from: 0
+                to: root.localExitFireTarget
+                duration: WFC.FIRE_DURATION_MS
+                easing.type: Easing.InOutSine
+            }
+            NumberAnimation {
+                target: root
+                property: "exitFireRippleTime"
+                from: 0
+                to: WFC.FIRE_RIPPLE_TIME_TO
+                duration: WFC.FIRE_DURATION_MS
+                easing.type: Easing.Linear
+            }
+        }
+        ScriptAction {
+            script: {
+                root.exitFireDone = true;
+                Qt.callLater(() => root.exited());
+            }
+        }
+    }
+
     // A slow turn of one full circle: the hero's floating and twinkling read it.
     NumberAnimation on idle {
         from: 0
@@ -444,30 +536,6 @@ Item {
         duration: 5200
         loops: Animation.Infinite
         running: root.idleWanted
-    }
-
-    // ================= the page =================
-
-    Rectangle {
-        anchors.fill: parent
-        color: root.paper
-        opacity: root.pageIn
-    }
-
-    WelcomeGhost {
-        anchors.fill: parent
-        page: root.paper
-        shown: root.ghostIn * root.pageIn
-    }
-
-    // Anything that takes clicks sits above non-interactive slides, yielding
-    // pointer events completely while Page 2's fake X root window or interactive Defaults / Terminal is active.
-    MouseArea {
-        anchors.fill: parent
-        z: 40
-        enabled: root.showContent && !(root.isPageTwoActive && (pageTwo.interactiveActive || pageTwo.inFakeXRoot))
-        visible: enabled
-        onClicked: root.go(1)
     }
 
     // ---- corner labels (hidden on Page 1 for unobstructed cinematic presentation) ----
@@ -479,46 +547,6 @@ Item {
         font.letterSpacing: 0.8 * root.u
         lineHeight: 1.15
         opacity: root.chromeIn
-    }
-
-    Label {
-        visible: root.showContent && !root.hideBaseSlide
-        x: root.margin
-        y: root.margin
-        color: Theme.accentCyan
-        text: "DECKARD'S DECK // HUD.OS\nLAPD // VK-2019"
-    }
-
-    Label {
-        visible: root.showContent && !root.hideBaseSlide
-        x: root.margin
-        y: root.height - root.margin - height
-        color: Theme.accentCyan
-        text: "[ " + WM.pageLabel(root.index, root.count) + " ]"
-    }
-
-    Label {
-        visible: root.showContent && !root.hideBaseSlide
-        x: root.width - root.margin - width
-        y: root.height - root.margin - height
-        text: "BLADE RUNNER NOIR // QUICKSHELL"
-    }
-
-    // ---- the hint at the bottom: how to move on, after a pause ----
-    Label {
-        id: hint
-
-        visible: root.showContent && !root.hideBaseSlide
-        anchors.horizontalCenter: parent.horizontalCenter
-        // a line above the corner row, so on a narrow screen it can't run into
-        // the counter or the brand
-        y: root.height - root.margin - height - 22 * root.u
-        text: WM.hintFor(root.index, root.count)
-        color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.55)
-        font.pixelSize: 11 * root.u
-        opacity: root.hintShown ? root.chromeIn : 0
-
-        Behavior on opacity { NumberAnimation { duration: 400 } }
     }
 
     // The hint comes in once a slide has been still for a while, and goes as
@@ -539,81 +567,6 @@ Item {
         interval: 2600
         running: root.settled
         onTriggered: root.hintShown = true
-    }
-
-    // ---- the hero ----
-    //
-    // How a hero lands (measured on the video): it starts small, low, tilted
-    // and blurred, reaches nearly full size in about 6 frames while it sharpens
-    // and fades in, hops about 8% past its size and settles on a spring. The
-    // band and the picture open up from a thin line instead (WS.heroPose).
-    // Leaving is simpler: it stays where it is and blurs and fades as one piece
-    // (the logo is the exception: its own letters collapse into its middle).
-    Item {
-        id: heroBox
-
-        visible: root.showContent && !root.hideBaseSlide
-        anchors.fill: parent
-
-        readonly property var pose: WS.heroPose(root.slide.kind)
-        // 0 -> about 1.08 -> 1; while leaving it is not used
-        readonly property real k: root.leaving ? 1 : WM.spring(root.heroIn, heroBox.pose.rate)
-        readonly property real cx: root.width / 2
-        readonly property real cy: root.height * WS.heroCenter(root.slide.kind)
-        // The logo's letters pop in one by one, each on its own (WelcomeLogo),
-        // so the logo as a whole is not blurred, faded or scaled on the way in;
-        // every other hero comes in as one piece.
-        readonly property bool ownMotion: root.slide.kind === "logo"
-        // Sharp by a third of the way in; no layer at all once it has landed.
-        readonly property real blurAmount: heroBox.ownMotion ? 0
-                                         : (root.leaving ? WM.clamp01(1 - root.heroIn)
-                                                         : WM.clamp01(1 - root.heroIn * 3))
-
-        opacity: heroBox.ownMotion ? (root.heroIn > 0 ? 1 : 0)
-                                   : (root.leaving ? root.heroIn : Math.min(1, root.heroIn * 4))
-        layer.enabled: heroBox.blurAmount > 0.001
-        layer.effect: MultiEffect {
-            blurEnabled: true
-            blurMax: 40
-            blur: heroBox.blurAmount
-        }
-
-        transform: [
-            Scale {
-                origin.x: heroBox.cx
-                origin.y: heroBox.cy
-                xScale: (root.leaving && !heroBox.ownMotion) ? 0.97 + 0.03 * root.heroIn
-                                     : heroBox.pose.scale + (1 - heroBox.pose.scale) * heroBox.k
-                yScale: (root.leaving && !heroBox.ownMotion) ? 0.97 + 0.03 * root.heroIn
-                                     : heroBox.pose.openY + (1 - heroBox.pose.openY) * heroBox.k
-            },
-            Rotation {
-                origin.x: heroBox.cx
-                origin.y: heroBox.cy
-                angle: 0
-            },
-            Translate {
-                y: root.leaving ? 0 : heroBox.pose.rise * root.u * (1 - heroBox.k)
-            }
-        ]
-
-        Loader {
-            id: heroLoader
-
-            // No width or height of its own on purpose: a Loader that has them
-            // resizes the item it loads, and the hero sizes itself.
-            x: (root.width - (item ? item.width : 0)) / 2
-            y: root.height * WS.heroCenter(root.slide.kind) - (item ? item.height : 0) / 2
-            sourceComponent: {
-                switch (root.slide.kind) {
-                case "logo": return logoHero;
-                case "glyph": return glyphHero;
-                case "units": return unitsHero;
-                case "frame": return frameHero;
-                default: return null;
-                }
-            }
-        }
     }
 
     Component {
@@ -663,88 +616,277 @@ Item {
         }
     }
 
-    // ---- the caption ----
-    WelcomeCaption {
-        id: caption
-
-        readonly property bool isCredits: root.slide.kind === "credits"
-        readonly property real captionWidth: Math.min(root.width - 2 * root.margin, 440 * root.u)
-
-        visible: root.showContent && !root.hideBaseSlide
-        width: isCredits ? implicitWidth : captionWidth
-        x: (root.width - width) / 2
-        y: root.slide.top ? root.height * 0.2 - height / 2
-           : (isCredits ? root.height * 0.47 - height / 2 : root.height * 0.745)
-        unit: root.u
-        title: root.slide.title
-        sub: WS.subOf(root.slide)
-        reveal: root.textIn
-        together: root.leaving
-        ink: root.ink
-        align: isCredits ? Text.AlignLeft : Text.AlignHCenter
-    }
-
-    // ================= Page 2 Cyberpunk Display Layer =================
-    WelcomePageTwo {
-        id: pageTwo
+    // ================= the page =================
+    // Wrapped in `sceneRoot` so `exitSceneSource` can burn away the entire
+    // final Welcome scene via `wallpaper_fire_ring.frag.qsb` on desktop entry.
+    Item {
+        id: sceneRoot
         anchors.fill: parent
-        z: 15
-        visible: root.isPageTwoActive
-        opacity: root.pageIn
-        showContent: root.showContent
-        screenName: root.screenName
-        isFirstRun: root.isFirstRun
-        defaultsOverlayComponent: root.defaultsOverlayComponent
-        onFakeXRootEntered: (cx, cy) => root.fakeXRootEntered(cx, cy)
-        onFinishRequested: root.leaveRequested(false)
+
+        Rectangle {
+            anchors.fill: parent
+            color: root.paper
+            opacity: root.pageIn
+        }
+
+        WelcomeGhost {
+            anchors.fill: parent
+            page: root.paper
+            shown: root.ghostIn * root.pageIn
+        }
+
+        // Anything that takes clicks sits above non-interactive slides, yielding
+        // pointer events completely while Page 2's fake X root window or interactive Defaults / Terminal is active.
+        MouseArea {
+            anchors.fill: parent
+            z: 40
+            enabled: root.showContent && !root.closing && !(root.isPageTwoActive && (pageTwo.interactiveActive || pageTwo.inFakeXRoot))
+            visible: enabled
+            onClicked: root.go(1)
+        }
+
+        Label {
+            visible: root.showContent && !root.hideBaseSlide
+            x: root.margin
+            y: root.margin
+            color: Theme.accentCyan
+            text: "DECKARD'S DECK // HUD.OS\nLAPD // VK-2019"
+        }
+
+        Label {
+            visible: root.showContent && !root.hideBaseSlide
+            x: root.margin
+            y: root.height - root.margin - height
+            color: Theme.accentCyan
+            text: "[ " + WM.pageLabel(root.index, root.count) + " ]"
+        }
+
+        Label {
+            visible: root.showContent && !root.hideBaseSlide
+            x: root.width - root.margin - width
+            y: root.height - root.margin - height
+            text: "BLADE RUNNER NOIR // QUICKSHELL"
+        }
+
+        // ---- the hint at the bottom: how to move on, after a pause ----
+        Label {
+            id: hint
+
+            visible: root.showContent && !root.hideBaseSlide
+            anchors.horizontalCenter: parent.horizontalCenter
+            // a line above the corner row, so on a narrow screen it can't run into
+            // the counter or the brand
+            y: root.height - root.margin - height - 22 * root.u
+            text: WM.hintFor(root.index, root.count)
+            color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.55)
+            font.pixelSize: 11 * root.u
+            opacity: root.hintShown ? root.chromeIn : 0
+
+            Behavior on opacity { NumberAnimation { duration: 400 } }
+        }
+
+        // ---- the hero ----
+        //
+        // How a hero lands (measured on the video): it starts small, low, tilted
+        // and blurred, reaches nearly full size in about 6 frames while it sharpens
+        // and fades in, hops about 8% past its size and settles on a spring. The
+        // band and the picture open up from a thin line instead (WS.heroPose).
+        // Leaving is simpler: it stays where it is and blurs and fades as one piece
+        // (the logo is the exception: its own letters collapse into its middle).
+        Item {
+            id: heroBox
+
+            visible: root.showContent && !root.hideBaseSlide
+            anchors.fill: parent
+
+            readonly property var pose: WS.heroPose(root.slide.kind)
+            // 0 -> about 1.08 -> 1; while leaving it is not used
+            readonly property real k: root.leaving ? 1 : WM.spring(root.heroIn, heroBox.pose.rate)
+            readonly property real cx: root.width / 2
+            readonly property real cy: root.height * WS.heroCenter(root.slide.kind)
+            // The logo's letters pop in one by one, each on its own (WelcomeLogo),
+            // so the logo as a whole is not blurred, faded or scaled on the way in;
+            // every other hero comes in as one piece.
+            readonly property bool ownMotion: root.slide.kind === "logo"
+            // Sharp by a third of the way in; no layer at all once it has landed.
+            readonly property real blurAmount: heroBox.ownMotion ? 0
+                                             : (root.leaving ? WM.clamp01(1 - root.heroIn)
+                                                             : WM.clamp01(1 - root.heroIn * 3))
+
+            opacity: heroBox.ownMotion ? (root.heroIn > 0 ? 1 : 0)
+                                       : (root.leaving ? root.heroIn : Math.min(1, root.heroIn * 4))
+            layer.enabled: heroBox.blurAmount > 0.001
+            layer.effect: MultiEffect {
+                blurEnabled: true
+                blurMax: 40
+                blur: heroBox.blurAmount
+            }
+
+            transform: [
+                Scale {
+                    origin.x: heroBox.cx
+                    origin.y: heroBox.cy
+                    xScale: (root.leaving && !heroBox.ownMotion) ? 0.97 + 0.03 * root.heroIn
+                                         : heroBox.pose.scale + (1 - heroBox.pose.scale) * heroBox.k
+                    yScale: (root.leaving && !heroBox.ownMotion) ? 0.97 + 0.03 * root.heroIn
+                                         : heroBox.pose.openY + (1 - heroBox.pose.openY) * heroBox.k
+                },
+                Rotation {
+                    origin.x: heroBox.cx
+                    origin.y: heroBox.cy
+                    angle: 0
+                },
+                Translate {
+                    y: root.leaving ? 0 : heroBox.pose.rise * root.u * (1 - heroBox.k)
+                }
+            ]
+
+            Loader {
+                id: heroLoader
+
+                // No width or height of its own on purpose: a Loader that has them
+                // resizes the item it loads, and the hero sizes itself.
+                x: (root.width - (item ? item.width : 0)) / 2
+                y: root.height * WS.heroCenter(root.slide.kind) - (item ? item.height : 0) / 2
+                sourceComponent: {
+                    switch (root.slide.kind) {
+                    case "logo": return logoHero;
+                    case "glyph": return glyphHero;
+                    case "units": return unitsHero;
+                    case "frame": return frameHero;
+                    default: return null;
+                    }
+                }
+            }
+        }
+
+        // ---- the caption ----
+        WelcomeCaption {
+            id: caption
+
+            readonly property bool isCredits: root.slide.kind === "credits"
+            readonly property real captionWidth: Math.min(root.width - 2 * root.margin, 440 * root.u)
+
+            visible: root.showContent && !root.hideBaseSlide
+            width: isCredits ? implicitWidth : captionWidth
+            x: (root.width - width) / 2
+            y: root.slide.top ? root.height * 0.2 - height / 2
+               : (isCredits ? root.height * 0.47 - height / 2 : root.height * 0.745)
+            unit: root.u
+            title: root.slide.title
+            sub: WS.subOf(root.slide)
+            reveal: root.textIn
+            together: root.leaving
+            ink: root.ink
+            align: isCredits ? Text.AlignLeft : Text.AlignHCenter
+        }
+
+        // ================= Page 2 Cyberpunk Display Layer =================
+        WelcomePageTwo {
+            id: pageTwo
+            anchors.fill: parent
+            z: 15
+            visible: root.isPageTwoActive
+            opacity: root.pageIn
+            showContent: root.showContent
+            screenName: root.screenName
+            isFirstRun: root.isFirstRun
+            defaultsOverlayComponent: root.defaultsOverlayComponent
+            onFakeXRootEntered: (cx, cy) => root.fakeXRootEntered(cx, cy)
+            onFinishRequested: root.leaveRequested(false)
+        }
+
+        // ================= Page 1 Cinematic Layer & Fire-Ring Transitions =================
+        WelcomePageOne {
+            id: pageOne
+            anchors.fill: parent
+            z: 20
+            visible: root.isPageOneActive
+            opacity: root.pageIn
+            showContent: root.showContent
+            uiScale: root.uiScale
+            screenSeed: root.screenSeed
+            onReadyForNextPage: root.beginPageOneIncineration()
+        }
+
+        // Live capture of Page 1 while the larger-flame-front incinerating circle burns it away.
+        // Kept hooked to `pageOne` at all times; `hideSource` toggles only during incineration.
+        ShaderEffectSource {
+            id: pageOneSource
+            sourceItem: pageOne
+            hideSource: root.incineratingPageOne
+            live: root.incineratingPageOne
+            smooth: true
+        }
+
+        // Unified GPU fire-ring & ripple overlay:
+        //   ringMode === 1: pure black opening veil -> expanding fire ring revealing Page 1
+        //   ringMode === 2: live Page 1 capture -> slower larger-flame-front incineration revealing Page 2
+        ShaderEffect {
+            id: fireRingOverlay
+            anchors.fill: parent
+            z: 30
+            visible: root.ringMode !== 0 && root.width > 0 && root.height > 0
+            opacity: root.pageIn
+
+            property variant source: pageOneSource
+            property vector2d resolution: Qt.vector2d(Math.max(1, width), Math.max(1, height))
+            property vector2d center: (root.externalOpenFire && root.ringMode === 1)
+                ? root.openFireCenter
+                : Qt.vector2d(width * 0.5, height * 0.5)
+            property real uiScale: root.uiScale
+            property real screenSeed: root.screenSeed
+            property real hasSource: root.ringHasSource
+            property real radius: (root.externalOpenFire && root.ringMode === 1)
+                ? root.openFireRadius
+                : root.ringRadius
+            property real ringActive: (root.externalOpenFire && root.ringMode === 1)
+                ? (root.openFireActive ? 1.0 : 0.0)
+                : (root.ringMode !== 0 ? 1.0 : 0.0)
+            property real flameScale: root.ringFlameScale
+            property real rippleTime: (root.externalOpenFire && root.ringMode === 1)
+                ? root.openFireRippleTime
+                : root.ringRippleTime
+            property real rippleStrength: root.ringRippleStrength
+
+            vertexShader: Directories.shader("welcome_fire_ring.vert.qsb")
+            fragmentShader: Directories.shader("welcome_fire_ring.frag.qsb")
+        }
     }
 
-    // ================= Page 1 Cinematic Layer & Fire-Ring Transitions =================
-    WelcomePageOne {
-        id: pageOne
-        anchors.fill: parent
-        z: 20
-        visible: root.isPageOneActive
-        opacity: root.pageIn
-        showContent: root.showContent
-        uiScale: root.uiScale
-        screenSeed: root.screenSeed
-        onReadyForNextPage: root.beginPageOneIncineration()
-    }
-
-    // Live capture of Page 1 while the larger-flame-front incinerating circle burns it away.
-    // Kept hooked to `pageOne` at all times; `hideSource` toggles only during incineration.
+    // Live capture of the full Welcome scene while the palette-colored firefront
+    // burns away the finished tour to transparently reveal the live desktop.
     ShaderEffectSource {
-        id: pageOneSource
-        sourceItem: pageOne
-        hideSource: root.incineratingPageOne
-        live: root.incineratingPageOne
+        id: exitSceneSource
+        sourceItem: sceneRoot
+        hideSource: root.exitingWithFire
+        live: root.exitingWithFire
         smooth: true
     }
 
-    // Unified GPU fire-ring & ripple overlay:
-    //   ringMode === 1: pure black opening veil -> expanding fire ring revealing Page 1
-    //   ringMode === 2: live Page 1 capture -> slower larger-flame-front incineration revealing Page 2
+    // Palette-colored wide fire-front exit overlay (reuses wallpaper_fire_ring.frag.qsb).
     ShaderEffect {
-        id: fireRingOverlay
+        id: exitFireOverlay
         anchors.fill: parent
-        z: 30
-        visible: root.ringMode !== 0 && root.width > 0 && root.height > 0
-        opacity: root.pageIn
+        z: 50
+        visible: root.exitingWithFire && !root.exitFireDone && root.width > 0 && root.height > 0
 
-        property variant source: pageOneSource
+        property variant source: exitSceneSource
         property vector2d resolution: Qt.vector2d(Math.max(1, width), Math.max(1, height))
-        property vector2d center: Qt.vector2d(width * 0.5, height * 0.5)
+        property vector2d center: root.exitFireCenter
         property real uiScale: root.uiScale
         property real screenSeed: root.screenSeed
-        property real hasSource: root.ringHasSource
-        property real radius: root.ringRadius
-        property real ringActive: root.ringMode !== 0 ? 1.0 : 0.0
-        property real flameScale: root.ringFlameScale
-        property real rippleTime: root.ringRippleTime
-        property real rippleStrength: root.ringRippleStrength
+        property real radius: root.exitFireRadius
+        property real ringActive: root.exitFireActive ? 1.0 : 0.0
+        property real flameScale: WFC.FIRE_FLAME_SCALE
+        property real rippleTime: root.exitFireRippleTime
+        property real rippleStrength: WFC.FIRE_RIPPLE_STRENGTH
+        property color colDeep: root.exitFireDeep
+        property color colCool: root.exitFireCool
+        property color colMid: root.exitFireMid
+        property color colHot: root.exitFireHot
 
-        vertexShader: Directories.shader("welcome_fire_ring.vert.qsb")
-        fragmentShader: Directories.shader("welcome_fire_ring.frag.qsb")
+        vertexShader: Directories.shader("wallpaper_fire_ring.vert.qsb")
+        fragmentShader: Directories.shader("wallpaper_fire_ring.frag.qsb")
     }
 }

@@ -439,6 +439,7 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
     ok(!/import Quickshell/.test(p2) && !/import qs\.services/.test(p2), "WelcomePageTwo knows nothing about Quickshell or services")
     ok(/import QtMultimedia/.test(p2) && /MediaPlayer/.test(p2) && /VideoOutput/.test(p2) && /AudioOutput/.test(p2), "WelcomePageTwo uses QtMultimedia MediaPlayer, VideoOutput, and AudioOutput")
     ok(/tyrell-boot-sequence\.mp4/.test(p2Raw) && /default-wallpaper\.png/.test(p2Raw) && /id: desktopOverlayLayer/.test(p2), "WelcomePageTwo plays tyrell-boot-sequence.mp4, fills with default-wallpaper.png, and reserves desktopOverlayLayer")
+    ok(/cutTR:\s*24/.test(p2) && /cutBL:\s*24/.test(p2) && !/cutSmall/.test(p2) && /id:\s*chassisShadow/.test(p2), "WelcomePageTwo CRT bezel uses standard cyberpunk TR/BL-only cuts with matching chamfered shadow")
     ok(/WelcomePageTwo/.test(page) && /pageTwo\.startSequence\(\)/.test(page) && /pageTwo\.stopAll\(\)/.test(page), "WelcomePage mounts WelcomePageTwo and manages its startSequence/stopAll lifecycle")
 
     // ---- Page 2 interactive Defaults cyberpad, confirm popup & black/green Baseline terminal ----
@@ -490,6 +491,8 @@ ok(/timed: true/.test(codeOf("modules/sekai/welcome/WelcomeCaption.qml")) && /WM
     ok(/id: wallpaperTriggerArea[\s\S]{0,360}acceptedButtons: Qt\.AllButtons[\s\S]{0,360}onPressed:[\s\S]{0,420}root\.openDefaultsPanel\(\)/.test(p2), "WelcomePageTwo interrupts fake-X-root or opens Defaults on mouse press after grace/arm")
     ok(/cursorShape:\s*root\.inFakeXRoot \? Qt\.BlankCursor : Qt\.ArrowCursor/.test(p2) && /id: xRootCursor/.test(p2) && /signal fakeXRootEntered/.test(p2), "WelcomePageTwo hides OS cursor, renders live XC_X_cursor, and emits fakeXRootEntered on Fake X11 Root")
     ok(/signal fakeXRootEntered/.test(page) && /onFakeXRootEntered:/.test(scrRaw) && /warpCursorToScreenLocal/.test(scrRaw), "WelcomePage and WelcomeScreen warp the real cursor to Fake X11 center on entry")
+    ok(/property bool closingWithFire: false/.test(svc) && /function beginClose\(withFire\)/.test(svc) && /WelcomeService\.beginClose\(!skipped\)/.test(scrRaw), "WelcomeService & WelcomeScreen trigger palette firefront exit on normal completion only (not Esc/IPC)")
+    ok(/WFC\.globalBlastGeometry/.test(scrRaw) && /WFC\.fromThemePalette\(Theme\.pal\)/.test(scrRaw) && /id: openFireAnim/.test(scrRaw) && /id: exitFireAnim/.test(scrRaw) && /externalOpenFire:\s*true/.test(scrRaw) && /wallpaper_fire_ring\.frag\.qsb/.test(page) && /id: exitSceneSource/.test(page) && /id: exitFireOverlay/.test(page), "WelcomeScreen & WelcomePage sweep unified multi-monitor opening and palette-colored exit firefronts from the active monitor")
 
     // Demo mode wiring across WelcomeService, RegionService, region-action.sh, RecordingIndicator, and KeyBinds
     ok(/function demo\(\)/.test(svc) && /function startDemo\(\)/.test(svc) && /function stopDemo\(\)/.test(svc) && /function toggleDemo\(\)/.test(svc), "WelcomeService exposes demo IPC and startDemo/stopDemo/toggleDemo")

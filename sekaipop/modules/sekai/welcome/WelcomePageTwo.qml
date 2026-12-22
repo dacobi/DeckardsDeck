@@ -276,18 +276,33 @@ Item {
         scale: root.layout.scale
         transformOrigin: Item.Center
 
-        readonly property real cutBig: 24
-        readonly property real cutSmall: 8
+        readonly property real cutTR: 24
+        readonly property real cutBL: 24
 
-        // Soft ambient obsidian shadow + subtle cyan/magenta rim bleed behind bezel
-        Rectangle {
+        // Matching chamfered obsidian drop shadow behind bezel (TR & BL cut, TL & BR sharp 90°)
+        Shape {
+            id: chassisShadow
             anchors.fill: parent
             anchors.margins: -14
-            color: Qt.rgba(0, 0, 0, 0.58)
-            radius: 4
+            preferredRendererType: Shape.CurveRenderer
+            antialiasing: true
+
+            ShapePath {
+                strokeWidth: 0
+                strokeColor: "transparent"
+                fillColor: Qt.rgba(0, 0, 0, 0.58)
+                startX: 0
+                startY: 0
+                PathLine { x: chassisShadow.width - (displayRig.cutTR + 6); y: 0 }
+                PathLine { x: chassisShadow.width; y: displayRig.cutTR + 6 }
+                PathLine { x: chassisShadow.width; y: chassisShadow.height }
+                PathLine { x: displayRig.cutBL + 6; y: chassisShadow.height }
+                PathLine { x: 0; y: chassisShadow.height - (displayRig.cutBL + 6) }
+                PathLine { x: 0; y: 0 }
+            }
         }
 
-        // Main chamfered cyberpunk chassis shell (asymmetric cut corners: TR & BL 24px, TL & BR 8px)
+        // Main cyberpunk cut-corner chassis shell (sharp 90° TL & BR, 45° 24px cuts on TR & BL only)
         Shape {
             id: chassisShape
             anchors.fill: parent
@@ -305,22 +320,20 @@ Item {
                     GradientStop { position: 1.0; color: "#080b12" }
                 }
 
-                startX: displayRig.cutSmall
+                startX: 0
                 startY: 0
-                PathLine { x: displayRig.width - displayRig.cutBig; y: 0 }
-                PathLine { x: displayRig.width; y: displayRig.cutBig }
-                PathLine { x: displayRig.width; y: displayRig.height - displayRig.cutSmall }
-                PathLine { x: displayRig.width - displayRig.cutSmall; y: displayRig.height }
-                PathLine { x: displayRig.cutBig; y: displayRig.height }
-                PathLine { x: 0; y: displayRig.height - displayRig.cutBig }
-                PathLine { x: 0; y: displayRig.cutSmall }
-                PathLine { x: displayRig.cutSmall; y: 0 }
+                PathLine { x: displayRig.width - displayRig.cutTR; y: 0 }
+                PathLine { x: displayRig.width; y: displayRig.cutTR }
+                PathLine { x: displayRig.width; y: displayRig.height }
+                PathLine { x: displayRig.cutBL; y: displayRig.height }
+                PathLine { x: 0; y: displayRig.height - displayRig.cutBL }
+                PathLine { x: 0; y: 0 }
             }
         }
 
         // Top glowing cyan telemetry bar
         Rectangle {
-            x: displayRig.cutSmall + 26
+            x: 26
             y: 7
             width: 240
             height: 3
@@ -330,7 +343,7 @@ Item {
 
         // Top-right dark magenta trim segment
         Rectangle {
-            x: displayRig.width - displayRig.cutBig - 170
+            x: displayRig.width - displayRig.cutTR - 170
             y: 7
             width: 148
             height: 3

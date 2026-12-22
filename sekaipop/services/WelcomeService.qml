@@ -49,6 +49,8 @@ Singleton {
     property bool active: false
     // The page is on its way out (it tells us when it is done: finish()).
     property bool closing: false
+    // Whether the current close should burn away via the palette-colored firefront.
+    property bool closingWithFire: false
     // This showing is the automatic one, so ending it writes the "seen" flag.
     property bool automatic: false
     // Demo mode: records the focused monitor with system audio, starts playback,
@@ -67,6 +69,7 @@ Singleton {
     function open() {
         if (root.active || GameModeService.enabled)
             return;
+        root.closingWithFire = false;
         root.closing = false;
         root.active = true;
     }
@@ -74,10 +77,12 @@ Singleton {
     // Start the leaving animation. The page calls finish() when it is done;
     // the timer is only a safety net so a page that never reports can't
     // leave a full-screen window behind.
-    function beginClose() {
+    function beginClose(withFire) {
         if (!root.active || root.closing)
             return;
+        root.closingWithFire = (withFire === true);
         root.closing = true;
+        giveUp.interval = root.closingWithFire ? 4000 : 3000;
         giveUp.restart();
     }
 
@@ -87,6 +92,7 @@ Singleton {
             return;
         root.active = false;
         root.closing = false;
+        root.closingWithFire = false;
         if (root.automatic) {
             root.automatic = false;
             root.markSeen();
