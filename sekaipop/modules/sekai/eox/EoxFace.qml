@@ -286,7 +286,9 @@ Item {
             text: EoxService.lastError !== ""
                 ? ("ERR: " + EoxService.lastError.toUpperCase())
                 : (EoxService.ytdlpStatus !== "" ? EoxService.ytdlpStatus : EoxService.marqueeTitle)
-            color: EoxService.lastError !== "" ? "#ff5c7a" : mt.accentCyan
+            color: EoxService.lastError !== ""
+                ? "#ff5c7a"
+                : (EoxService.ytdlpRetrying ? "#ff9f43" : mt.accentCyan)
             font.family: mt.monoFontFamily
             font.pixelSize: 10
             font.weight: Font.Bold
@@ -596,7 +598,9 @@ Item {
                     x: marqueeClip.overflow > 4 ? -marqueeClip.scrollOffset : 0
                     anchors.verticalCenter: parent.verticalCenter
                     text: marqueeClip.shownText
-                    color: EoxService.lastError !== "" ? "#ff5c7a" : mt.accentCyan
+                    color: EoxService.lastError !== ""
+                        ? "#ff5c7a"
+                        : (EoxService.ytdlpRetrying ? "#ff9f43" : mt.accentCyan)
                     font.family: mt.monoFontFamily
                     font.pixelSize: 11
                     font.weight: Font.Bold

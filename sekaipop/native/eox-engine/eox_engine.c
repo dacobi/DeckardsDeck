@@ -824,11 +824,23 @@ static bool decoder_open(Decoder *d, const LoadSpec *spec) {
         open_rc = avformat_open_input(&d->fmt, path, NULL, NULL);
     }
     if (open_rc < 0) {
-        emit_error(is_http ? "Could not open audio stream" : "Could not open audio file");
+        char avbuf[128] = {0};
+        av_strerror(open_rc, avbuf, sizeof(avbuf));
+        char msg[256];
+        snprintf(msg, sizeof(msg), "%s: %s",
+                 is_http ? "Stream open failed" : "Could not open audio file",
+                 avbuf[0] ? avbuf : "unknown error");
+        emit_error(msg);
         return false;
     }
-    if (avformat_find_stream_info(d->fmt, NULL) < 0) {
-        emit_error("Could not read stream info");
+    int info_rc = avformat_find_stream_info(d->fmt, NULL);
+    if (info_rc < 0) {
+        char avbuf[128] = {0};
+        av_strerror(info_rc, avbuf, sizeof(avbuf));
+        char msg[256];
+        snprintf(msg, sizeof(msg), "Could not read stream info: %s",
+                 avbuf[0] ? avbuf : "unknown error");
+        emit_error(msg);
         decoder_close(d);
         return false;
     }

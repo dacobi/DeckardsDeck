@@ -259,6 +259,8 @@ Singleton {
         "eox.snapAlignment": 50,         // minimum opposite-axis overlap % required before snapping (10..90)
         "eox.ytdlpEnabled": false,       // opt-in yt-dlp remote audio/playlist streaming (+ADD -> +URL)
         "eox.ytdlpRetries": 5,           // max automatic stream retries on yt-dlp/FFmpeg open failure (0..15)
+        "eox.ytdlpRetryDelay": 2.0,      // base delay in seconds before retrying a failed yt-dlp stream (0.5..30.0)
+        "eox.ytdlpRetryJitter": 2.0,     // max random float jitter in seconds added to retry delay (0.0..15.0)
         "eox.inhibitSleep": true,        // hold systemd-inhibit --what=sleep while playing (screensaver/blanking still run)
         "wallpaper.enabled": true,       // Show or hide the desktop wallpaper
       

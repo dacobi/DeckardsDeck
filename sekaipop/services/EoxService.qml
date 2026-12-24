@@ -25,6 +25,16 @@ Singleton {
         const v = Number(raw)
         return Math.round(EM.clamp(isFinite(v) ? v : 5, 0, 15))
     }
+    readonly property real ytdlpRetryDelay: {
+        const raw = SettingsService.get("eox.ytdlpRetryDelay")
+        const v = Number(raw)
+        return Math.round(EM.clamp(isFinite(v) ? v : 2.0, 0.5, 30.0) * 10) / 10
+    }
+    readonly property real ytdlpRetryJitter: {
+        const raw = SettingsService.get("eox.ytdlpRetryJitter")
+        const v = Number(raw)
+        return Math.round(EM.clamp(isFinite(v) ? v : 2.0, 0.0, 15.0) * 10) / 10
+    }
     readonly property string openMode: String(SettingsService.get("eox.openMode") || "append_play")
     readonly property int snapDistance: Math.round(EM.clamp(Number(SettingsService.get("eox.snapDistance")) || 20, 6, 60))
     readonly property int snapAlignment: Math.round(EM.clamp(Number(SettingsService.get("eox.snapAlignment")) || 50, 10, 90))
@@ -88,6 +98,7 @@ Singleton {
     property string ytdlpVersion: ""
     property bool ytdlpInstalling: false
     property bool ytdlpBusy: false
+    property bool ytdlpRetrying: false
     property string ytdlpStatus: ""
     property int urlBarFocusSeq: 0
     property var _streamCache: ({})
@@ -180,6 +191,18 @@ Singleton {
         SettingsService.set("eox.ytdlpRetries", Math.round(EM.clamp(count, 0, 15)))
     }
 
+    function setYtdlpRetryDelay(sec) {
+        const v = Number(sec)
+        const clamped = EM.clamp(isFinite(v) ? v : 2.0, 0.5, 30.0)
+        SettingsService.set("eox.ytdlpRetryDelay", Math.round(clamped * 10) / 10)
+    }
+
+    function setYtdlpRetryJitter(sec) {
+        const v = Number(sec)
+        const clamped = EM.clamp(isFinite(v) ? v : 2.0, 0.0, 15.0)
+        SettingsService.set("eox.ytdlpRetryJitter", Math.round(clamped * 10) / 10)
+    }
+
     function setInhibitSleep(value) {
         SettingsService.set("eox.inhibitSleep", value === true)
     }
@@ -240,7 +263,10 @@ Singleton {
             return
         if (!root._findNextPrefetchCandidate())
             return
-        prefetchTimer.interval = Math.max(250, Number(delayMs) || 1500)
+        const ms = (delayMs !== undefined && delayMs !== null && Number(delayMs) > 0)
+            ? Math.max(250, Math.round(Number(delayMs)))
+            : EM.ytdlpPrefetchDelayMs(4.0, 8.0)
+        prefetchTimer.interval = ms
         prefetchTimer.restart()
     }
 
@@ -274,6 +300,7 @@ Singleton {
             root._activeStreamLoad = null
             root.ytdlpInstalling = false
             root.ytdlpBusy = false
+            root.ytdlpRetrying = false
             root.ytdlpStatus = ""
             UpdateService.checkYtdlp(false)
         }
@@ -330,32 +357,91 @@ Singleton {
         ytdlpResolveProc.running = true
     }
 
-    function _handleStreamLoadFailure(serial, errMsg) {
+    function _openResolvedStream(job, entry, statusLabel) {
+        if (!job || !entry || !entry.streamUrl)
+            return
+        job.resolvedEntry = entry
+        job.resolvedAt = Number(entry.resolvedAt) || Date.now()
+        if (entry.artUrl)
+            root.artUrl = entry.artUrl
+        const waitMs = Math.max(0, (Number(entry.readyAt) || 0) - Date.now())
+        if (waitMs > 100) {
+            job.retryMode = "ready"
+            root.ytdlpBusy = true
+            root.ytdlpRetrying = false
+            root.ytdlpStatus = EM.formatAdGateStatus(waitMs)
+            streamRetryTimer.interval = Math.round(waitMs)
+            streamRetryTimer.restart()
+            return
+        }
+        job.retryMode = ""
+        root.ytdlpBusy = true
+        root.ytdlpStatus = (statusLabel && statusLabel !== "") ? statusLabel : "OPENING STREAM..."
+        const tr = job.track || ({})
+        root.sendCmd({
+            cmd: "load",
+            path: entry.streamUrl,
+            sourcePath: job.url,
+            headers: entry.headers || "",
+            title: entry.title || tr.title || "",
+            artist: entry.artist || tr.artist || "",
+            album: entry.album || tr.album || "",
+            artUrl: entry.artUrl || tr.artUrl || "",
+            autoplay: true
+        })
+    }
+
+    function _handleStreamLoadFailure(serial, errMsg, isResolveError) {
         const job = root._activeStreamLoad
         if (!job || job.serial !== serial)
             return false
-        root._evictStreamEntry(job.url)
+        const cleanErr = String(errMsg || "Could not play audio stream").trim()
+        job.lastError = cleanErr
+
+        const canRetrySameUrl = (isResolveError !== true)
+            && (job.direct !== true)
+            && job.resolvedEntry
+            && job.resolvedEntry.streamUrl
+            && EM.shouldRetrySameStreamUrl(job.resolvedAt, job.sameUrlAttempts, Date.now())
+
+        if (!canRetrySameUrl) {
+            root._evictStreamEntry(job.url)
+            job.resolvedEntry = null
+            job.resolvedAt = 0
+            job.sameUrlAttempts = 0
+        }
+
         if (job.attempt < job.maxRetries) {
             job.attempt += 1
+            if (canRetrySameUrl) {
+                job.sameUrlAttempts = (job.sameUrlAttempts || 0) + 1
+                job.retryMode = "same_url"
+            } else {
+                job.retryMode = job.direct === true ? "direct" : "resolve"
+            }
+            const delayMs = EM.ytdlpRetryDelayMs(root.ytdlpRetryDelay, root.ytdlpRetryJitter)
             root.lastError = ""
             root.ytdlpBusy = true
-            root.ytdlpStatus = "RETRY " + job.attempt + "/" + job.maxRetries + "..."
-            streamRetryTimer.interval = Math.min(2500, 500 + job.attempt * 350)
+            root.ytdlpRetrying = true
+            root.ytdlpStatus = EM.formatRetryStatus(job.attempt, job.maxRetries, delayMs, cleanErr)
+            streamRetryTimer.interval = delayMs
             streamRetryTimer.restart()
             return true
         }
+        root._evictStreamEntry(job.url)
         root._activeStreamLoad = null
+        root.ytdlpRetrying = false
         if (!ytdlpInspectProc.running) {
             root.ytdlpBusy = false
             root.ytdlpStatus = ""
         }
         const suffix = job.maxRetries > 0 ? (" (after " + job.maxRetries + " retries)") : ""
-        root.lastError = String(errMsg || "Could not play audio stream") + suffix
+        root.lastError = cleanErr + suffix
         if (job.autoAdvance && root.playlist.length > 1 && root._autoSkipStreak + 1 < root.playlist.length) {
             root._autoSkipStreak += 1
             const nextIdx = EM.nextTrackIndex(job.index, root.playlist.length, root.shuffle, root.repeatMode, false)
             if (nextIdx >= 0 && nextIdx !== job.index)
-                root.playIndex(nextIdx, true)
+                root.playIndex(nextIdx, true, true)
         }
         return true
     }
@@ -513,22 +599,33 @@ Singleton {
                 root.ytdlpBusy = false
                 root.ytdlpStatus = ""
                 if (root.playbackState === "playing")
-                    root._scheduleNextPrefetch(1500)
+                    root._scheduleNextPrefetch()
             }
         }
     }
 
     Timer {
         id: streamRetryTimer
-        interval: 800
+        interval: 2000
         repeat: false
         onTriggered: {
             const job = root._activeStreamLoad
             if (!job || job.serial !== root._resolveSerial)
                 return
+            if (job.retryMode === "ready" && job.resolvedEntry) {
+                root._openResolvedStream(job, job.resolvedEntry, "OPENING STREAM...")
+                return
+            }
+            const retryLabel = EM.formatRetryStatus(job.attempt, job.maxRetries, 0, job.lastError)
+            if (job.retryMode === "same_url" && job.resolvedEntry) {
+                root.ytdlpRetrying = true
+                root._openResolvedStream(job, job.resolvedEntry, retryLabel)
+                return
+            }
             if (job.direct === true) {
                 root.ytdlpBusy = true
-                root.ytdlpStatus = "RETRY " + job.attempt + "/" + job.maxRetries + "..."
+                root.ytdlpRetrying = true
+                root.ytdlpStatus = retryLabel
                 const tr = job.track || ({})
                 root.sendCmd({
                     cmd: "load",
@@ -543,7 +640,8 @@ Singleton {
                 })
                 return
             }
-            root._startStreamResolve(job.serial, job.url, job.track, "RETRY " + job.attempt + "/" + job.maxRetries + "...")
+            root.ytdlpRetrying = true
+            root._startStreamResolve(job.serial, job.url, job.track, retryLabel)
         }
     }
 
@@ -582,6 +680,8 @@ Singleton {
                     return
                 }
                 const tr = root._prefetchActiveTrack || ({})
+                const nowMs = Date.now()
+                const adWaitMs = Math.max(0, Math.round((Number(res.adWaitSec) || 0) * 1000))
                 const entry = {
                     streamUrl: String(res.streamUrl || ""),
                     headers: String(res.headers || ""),
@@ -590,7 +690,9 @@ Singleton {
                     album: String(res.album || tr.album || ""),
                     duration: Number(res.duration) > 0 ? Number(res.duration) : Number(tr.duration || 0),
                     artUrl: String(res.artUrl || ""),
-                    expiresAt: Date.now() + 7200 * 1000
+                    resolvedAt: nowMs,
+                    readyAt: adWaitMs > 0 ? (nowMs + adWaitMs) : 0,
+                    expiresAt: nowMs + 7200 * 1000
                 }
                 root._cacheStreamEntry(srcUrl, entry)
                 root.patchTrackMeta({
@@ -606,7 +708,7 @@ Singleton {
         onExited: {
             root._prefetchActiveUrl = ""
             root._prefetchActiveTrack = null
-            root._scheduleNextPrefetch(1500)
+            root._scheduleNextPrefetch()
         }
     }
 
@@ -621,7 +723,7 @@ Singleton {
                 try { res = JSON.parse(String(text || "").trim()) } catch (e) {}
                 if (!res || res.ok !== true || !res.streamUrl) {
                     const err = (res && res.error) ? String(res.error) : "Could not resolve audio stream"
-                    if (!root._handleStreamLoadFailure(root._resolveActiveSerial, err))
+                    if (!root._handleStreamLoadFailure(root._resolveActiveSerial, err, true))
                         root.lastError = err
                     return
                 }
@@ -629,6 +731,8 @@ Singleton {
                 const tr = root._resolveActiveTrack || ({})
                 const isDirect = res.directStream === true
                 const isLive = res.isLive === true
+                const nowMs = Date.now()
+                const adWaitMs = Math.max(0, Math.round((Number(res.adWaitSec) || 0) * 1000))
                 const entry = {
                     streamUrl: String(res.streamUrl || ""),
                     headers: String(res.headers || ""),
@@ -639,7 +743,9 @@ Singleton {
                     artUrl: String(res.artUrl || ""),
                     directStream: isDirect,
                     isLive: isLive,
-                    expiresAt: Date.now() + 7200 * 1000
+                    resolvedAt: nowMs,
+                    readyAt: adWaitMs > 0 ? (nowMs + adWaitMs) : 0,
+                    expiresAt: nowMs + 7200 * 1000
                 }
                 if (!isDirect)
                     root._cacheStreamEntry(srcUrl, entry)
@@ -654,21 +760,28 @@ Singleton {
                     directStream: isDirect,
                     isLive: isLive
                 })
-                root.lastError = ""
-                if (entry.artUrl !== "")
-                    root.artUrl = entry.artUrl
-                root.ytdlpStatus = "OPENING STREAM..."
-                root.sendCmd({
-                    cmd: "load",
-                    path: entry.streamUrl,
-                    sourcePath: srcUrl,
-                    headers: entry.headers,
-                    title: entry.title,
-                    artist: entry.artist,
-                    album: entry.album,
-                    artUrl: entry.artUrl,
-                    autoplay: true
-                })
+                if (!root._activeStreamLoad || root._activeStreamLoad.preserveError !== true)
+                    root.lastError = ""
+                root.ytdlpRetrying = false
+                if (root._activeStreamLoad && root._activeStreamLoad.serial === root._resolveActiveSerial) {
+                    root._activeStreamLoad.sameUrlAttempts = 0
+                    root._openResolvedStream(root._activeStreamLoad, entry, "OPENING STREAM...")
+                } else {
+                    if (entry.artUrl !== "")
+                        root.artUrl = entry.artUrl
+                    root.ytdlpStatus = "OPENING STREAM..."
+                    root.sendCmd({
+                        cmd: "load",
+                        path: entry.streamUrl,
+                        sourcePath: srcUrl,
+                        headers: entry.headers,
+                        title: entry.title,
+                        artist: entry.artist,
+                        album: entry.album,
+                        artUrl: entry.artUrl,
+                        autoplay: true
+                    })
+                }
             }
         }
         onExited: {
@@ -681,11 +794,12 @@ Singleton {
                 }
             }
             if (!root._resolveGotOutput && root._resolveActiveSerial === root._resolveSerial && root._activeStreamLoad) {
-                root._handleStreamLoadFailure(root._resolveActiveSerial, "yt-dlp failed to resolve stream")
+                root._handleStreamLoadFailure(root._resolveActiveSerial, "yt-dlp failed to resolve stream", true)
                 return
             }
             if (!ytdlpInspectProc.running && !streamRetryTimer.running && !root._activeStreamLoad) {
                 root.ytdlpBusy = false
+                root.ytdlpRetrying = false
                 root.ytdlpStatus = ""
             }
         }
@@ -850,6 +964,7 @@ Singleton {
             const trackPath = String(msg.path || "")
             if (root._activeStreamLoad && trackPath === root._activeStreamLoad.url) {
                 root._activeStreamLoad = null
+                root.ytdlpRetrying = false
                 if (!ytdlpInspectProc.running && !ytdlpResolveProc.running && !streamRetryTimer.running) {
                     root.ytdlpBusy = false
                     root.ytdlpStatus = ""
@@ -857,7 +972,7 @@ Singleton {
             }
             root.patchTrackMeta(msg)
             if (EM.isStreamUrl(trackPath))
-                root._scheduleNextPrefetch(1500)
+                root._scheduleNextPrefetch()
         } else if (msg.type === "icy_meta") {
             const p = String(msg.path || "")
             if (root.currentTrack && p === root.currentTrack.path) {
@@ -900,7 +1015,7 @@ Singleton {
             root.handleMprisCmd(msg)
         } else if (msg.type === "error") {
             const errText = String(msg.message || "Playback error")
-            if (!root._activeStreamLoad || !root._handleStreamLoadFailure(root._activeStreamLoad.serial, errText))
+            if (!root._activeStreamLoad || !root._handleStreamLoadFailure(root._activeStreamLoad.serial, errText, false))
                 root.lastError = errText
         }
     }
@@ -988,7 +1103,7 @@ Singleton {
     }
 
     // ===== Playback controls =====
-    function playIndex(index, isAutoAdvance) {
+    function playIndex(index, isAutoAdvance, preserveError) {
         const idx = Math.round(Number(index))
         if (idx < 0 || idx >= root.playlist.length)
             return
@@ -998,6 +1113,7 @@ Singleton {
         if (isAutoAdvance !== true)
             root._autoSkipStreak = 0
         streamRetryTimer.stop()
+        root.ytdlpRetrying = false
         root._resolveSerial += 1
         const serial = root._resolveSerial
         root.currentIndex = idx
@@ -1009,7 +1125,8 @@ Singleton {
         root.liveStreamTitle = ""
         root.liveStreamArtist = ""
         root.liveStationName = tr.isLive === true ? String(tr.title || "") : ""
-        root.lastError = ""
+        if (preserveError !== true)
+            root.lastError = ""
 
         if (EM.isStreamUrl(tr.path)) {
             if (root._prefetchFailed[tr.path]) {
@@ -1030,7 +1147,9 @@ Singleton {
                     attempt: 0,
                     maxRetries: root.ytdlpRetries,
                     autoAdvance: isAutoAdvance === true,
-                    direct: true
+                    preserveError: preserveError === true,
+                    direct: true,
+                    lastError: ""
                 }
                 root.artUrl = tr.artUrl || ""
                 root.ytdlpBusy = true
@@ -1057,23 +1176,17 @@ Singleton {
                 attempt: 0,
                 maxRetries: root.ytdlpRetries,
                 autoAdvance: isAutoAdvance === true,
-                direct: false
+                preserveError: preserveError === true,
+                direct: false,
+                lastError: "",
+                resolvedEntry: null,
+                resolvedAt: 0,
+                sameUrlAttempts: 0,
+                retryMode: ""
             }
             const cached = root._streamCache[tr.path]
             if (cached && cached.streamUrl && cached.expiresAt > Date.now()) {
-                if (cached.artUrl)
-                    root.artUrl = cached.artUrl
-                root.sendCmd({
-                    cmd: "load",
-                    path: cached.streamUrl,
-                    sourcePath: tr.path,
-                    headers: cached.headers || "",
-                    title: cached.title || tr.title || "",
-                    artist: cached.artist || tr.artist || "",
-                    album: cached.album || tr.album || "",
-                    artUrl: cached.artUrl || "",
-                    autoplay: true
-                })
+                root._openResolvedStream(root._activeStreamLoad, cached, "OPENING STREAM...")
                 root.persist()
                 return
             }
@@ -1131,6 +1244,7 @@ Singleton {
         streamRetryTimer.stop()
         root._activeStreamLoad = null
         root._autoSkipStreak = 0
+        root.ytdlpRetrying = false
         root._resolveSerial += 1
         root._resolveQueuedJob = null
         if (ytdlpResolveProc.running)

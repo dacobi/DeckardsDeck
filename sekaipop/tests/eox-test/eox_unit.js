@@ -768,4 +768,114 @@ try {
         "EoxPlaylistFace always enables +ADD/+URL and renders LIVE duration for live radio streams");
 }
 
+// ===== 13. yt-dlp retry delay/jitter, error visibility & prefetch pacing =====
+{
+    // Flat continuous-float delay: base + rng() * jitter (ms resolution)
+    eq(EM.ytdlpRetryDelayMs(2.0, 2.0, () => 0.0), 2000, "retry delay at rng=0 equals base (2000ms)");
+    eq(EM.ytdlpRetryDelayMs(2.0, 2.0, () => 1.0), 4000, "retry delay at rng=1 equals base+jitter (4000ms)");
+    eq(EM.ytdlpRetryDelayMs(2.0, 2.0, () => 0.3715), 2743, "retry delay supports continuous float ms precision");
+    eq(EM.ytdlpRetryDelayMs(2.0, 0.0, () => 0.9), 2000, "zero jitter yields exact base delay");
+    eq(EM.ytdlpRetryDelayMs(0.1, 20.0, () => 1.0), 15500, "retry delay clamps base>=0.5s and jitter<=15.0s");
+    eq(EM.ytdlpRetryDelayMs(99, 0.0, () => 0.0), 30000, "retry delay clamps base<=30.0s");
+    eq(EM.ytdlpRetryDelayMs(undefined, undefined, () => 0.5), 3000, "undefined base/jitter defaults to 2.0s + 0.5*2.0s");
+
+    // Jittered background prefetch delay (4.0..8.0s)
+    eq(EM.ytdlpPrefetchDelayMs(4.0, 8.0, () => 0.0), 4000, "prefetch delay min bound is 4000ms");
+    eq(EM.ytdlpPrefetchDelayMs(4.0, 8.0, () => 1.0), 8000, "prefetch delay max bound is 8000ms");
+    eq(EM.ytdlpPrefetchDelayMs(4.0, 8.0, () => 0.25), 5000, "prefetch delay interpolates continuously");
+
+    // Retry status formatting includes countdown + request error
+    eq(EM.formatRetryStatus(1, 5, 3420, "ERROR: HTTP Error 429: Too Many Requests"),
+        "RETRY 1/5 (3.4s) \u00b7 HTTP ERROR 429: TOO MANY REQUESTS",
+        "formatRetryStatus strips ERROR: prefix and shows delay + error");
+    eq(EM.formatRetryStatus(2, 5, 0, "HTTP Error 403: Forbidden"),
+        "RETRY 2/5 \u00b7 HTTP ERROR 403: FORBIDDEN",
+        "formatRetryStatus omits delay while request is in flight");
+    eq(EM.formatRetryStatus(1, 5, 2500, ""),
+        "RETRY 1/5 (2.5s)...",
+        "formatRetryStatus falls back cleanly when errMsg is empty");
+
+    // eox-ytdlp.sh: --retries 0 and ERROR: line prioritization over trailing hint lines
+    const ytTmp2 = fs.mkdtempSync(path.join(os.tmpdir(), "eox-ytdlp-err-"));
+    const fakeBin2 = path.join(ytTmp2, "yt-dlp");
+    fs.writeFileSync(fakeBin2,
+        "#!/usr/bin/env bash\n" +
+        "printf 'WARNING: some warning\\n' >&2\n" +
+        "printf 'ERROR: [youtube] xyz: HTTP Error 429: Too Many Requests\\n' >&2\n" +
+        "printf 'Use --cookies-from-browser for authentication\\n' >&2\n" +
+        "exit 1\n"
+    );
+    fs.chmodSync(fakeBin2, 0o755);
+    const ytHelper = path.join(top, "scripts/audio/eox-ytdlp.sh");
+    const errRes = JSON.parse(cp.execFileSync(
+        "bash", [ytHelper, "resolve", "http://127.0.0.1:1/video", "1"],
+        { env: Object.assign({}, process.env, { YTDLP_BIN: fakeBin2 }), encoding: "utf8" }
+    ));
+    eq(errRes.ok, false, "resolve fails cleanly when fake yt-dlp exits 1");
+    ok(errRes.error.includes("HTTP Error 429: Too Many Requests") && !errRes.error.includes("cookies-from-browser"),
+        "eox-ytdlp.sh surfaces ERROR: line instead of trailing hint line");
+    fs.rmSync(ytTmp2, { recursive: true, force: true });
+
+    // Wiring across SettingsService, eox-ytdlp.sh, EoxService, EditEoxBoard, EoxFace, EoxPlaylistFace
+    const sSrc2 = read("services/SettingsService.qml");
+    ok(sSrc2.includes('"eox.ytdlpRetryDelay": 2.0') && sSrc2.includes('"eox.ytdlpRetryJitter": 2.0'),
+        "SettingsService defaults eox.ytdlpRetryDelay=2.0 and eox.ytdlpRetryJitter=2.0");
+
+    const ytSh2 = read("scripts/audio/eox-ytdlp.sh");
+    ok(ytSh2.includes('"--retries", "0"'), "eox-ytdlp.sh disables internal retries so EoxService controls backoff");
+
+    const esSrc2 = read("services/EoxService.qml");
+    ok(esSrc2.includes("setYtdlpRetryDelay") && esSrc2.includes("setYtdlpRetryJitter")
+        && esSrc2.includes("ytdlpRetrying") && esSrc2.includes("EM.ytdlpRetryDelayMs(")
+        && esSrc2.includes("EM.ytdlpPrefetchDelayMs(") && esSrc2.includes("EM.formatRetryStatus(")
+        && esSrc2.includes("playIndex(nextIdx, true, true)"),
+        "EoxService wires configurable retry delay/jitter, retry error formatting, jittered prefetch, and error preservation on auto-advance");
+
+    const ebSrc2 = read("modules/sekai/editMode/EditEoxBoard.qml");
+    ok(ebSrc2.includes('title: "RETRY DELAY"') && ebSrc2.includes("EoxService.setYtdlpRetryDelay")
+        && ebSrc2.includes('title: "RETRY JITTER"') && ebSrc2.includes("EoxService.setYtdlpRetryJitter"),
+        "EditEoxBoard exposes RETRY DELAY and RETRY JITTER steppers");
+
+    const efSrc2 = read("modules/sekai/eox/EoxFace.qml");
+    ok(efSrc2.includes("EoxService.ytdlpRetrying"), "EoxFace highlights active yt-dlp retries in marquee & shade bar");
+
+    const epfSrc2 = read("modules/sekai/eox/EoxPlaylistFace.qml");
+    ok(epfSrc2.includes("EoxService.ytdlpRetrying") && epfSrc2.includes("EoxService.lastError"),
+        "EoxPlaylistFace reflects yt-dlp retry status and lastError in URL bar");
+
+    // Same-URL retry eligibility (fresh <60s & <3 attempts vs stale >=60s)
+    const t0 = 1_700_000_000_000;
+    eq(EM.shouldRetrySameStreamUrl(t0, 0, t0 + 1000), true, "fresh URL attempt 0 retries same URL");
+    eq(EM.shouldRetrySameStreamUrl(t0, 2, t0 + 10000), true, "fresh URL attempt 2 retries same URL");
+    eq(EM.shouldRetrySameStreamUrl(t0, 3, t0 + 10000), false, "fresh URL at attempt 3 falls back to re-resolve");
+    eq(EM.shouldRetrySameStreamUrl(t0, 0, t0 + 60000), false, "cached URL >=60s old evicts & re-resolves immediately");
+    eq(EM.shouldRetrySameStreamUrl(0, 0, t0), false, "missing resolvedAt does not retry same URL");
+    eq(EM.formatAdGateStatus(5800), "AD GATE \u00b7 READY IN 5.8s...", "formatAdGateStatus formats countdown cleanly");
+
+    // eox-ytdlp.sh: parses tv_samsung ad-gate wait hint from --verbose stderr
+    const ytTmp3 = fs.mkdtempSync(path.join(os.tmpdir(), "eox-ytdlp-adgate-"));
+    const fakeBin3 = path.join(ytTmp3, "yt-dlp");
+    fs.writeFileSync(fakeBin3,
+        "#!/usr/bin/env bash\n" +
+        "printf '[debug] [youtube] abc: Detected a 10s ad skippable after 5s for tv_samsung\\n' >&2\n" +
+        "printf '{\"url\":\"https://example.invalid/audio.webm\",\"title\":\"Ad Track\",\"duration\":120}\\n'\n"
+    );
+    fs.chmodSync(fakeBin3, 0o755);
+    const adRes = JSON.parse(cp.execFileSync(
+        "bash", [ytHelper, "resolve", "http://127.0.0.1:1/adtrack", "1"],
+        { env: Object.assign({}, process.env, { YTDLP_BIN: fakeBin3 }), encoding: "utf8" }
+    ));
+    eq(adRes.ok, true, "ad-gate resolve succeeds");
+    eq(adRes.adWaitSec, 5.8, "eox-ytdlp.sh reports skippable adWaitSec = 5 + 0.8s");
+    fs.rmSync(ytTmp3, { recursive: true, force: true });
+
+    // Wiring checks for ad-gate readyAt, same-URL retry, and eox_engine.c av_strerror
+    ok(esSrc2.includes("function _openResolvedStream(") && esSrc2.includes("EM.shouldRetrySameStreamUrl(")
+        && esSrc2.includes("EM.formatAdGateStatus(") && esSrc2.includes("readyAt:") && esSrc2.includes('retryMode === "same_url"'),
+        "EoxService wires ad-gate readyAt wait and same-URL retry before evicting");
+    const engSrc2 = read("native/eox-engine/eox_engine.c");
+    ok(engSrc2.includes("av_strerror(open_rc") && engSrc2.includes("av_strerror(info_rc"),
+        "eox_engine.c surfaces FFmpeg av_strerror details on open/info failures");
+}
+
 console.log("eox_unit: all " + n + " checks passed");

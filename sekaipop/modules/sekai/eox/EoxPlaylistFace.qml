@@ -677,7 +677,11 @@ Item {
         cutBL: 5
         fillColor: Qt.rgba(0.02, 0.04, 0.08, 0.98)
         borderWidth: urlInput.activeFocus ? 1.5 : 1.2
-        borderColor: EoxService.ytdlpBusy ? mt.accentMint : mt.accentCyan
+        borderColor: EoxService.lastError !== ""
+            ? "#ff5c7a"
+            : (EoxService.ytdlpRetrying
+                ? "#ff9f43"
+                : (EoxService.ytdlpBusy ? mt.accentMint : mt.accentCyan))
 
         Rectangle {
             id: urlTag
@@ -714,10 +718,14 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
                 elide: Text.ElideRight
-                text: EoxService.ytdlpBusy
-                    ? (EoxService.ytdlpStatus || "RESOLVING STREAM...")
-                    : "PASTE STREAM / PLAYLIST URL..."
-                color: Qt.alpha(mt.accentCyan, 0.48)
+                text: EoxService.lastError !== ""
+                    ? ("ERR: " + EoxService.lastError.toUpperCase())
+                    : (EoxService.ytdlpBusy
+                        ? (EoxService.ytdlpStatus || "RESOLVING STREAM...")
+                        : "PASTE STREAM / PLAYLIST URL...")
+                color: EoxService.lastError !== ""
+                    ? "#ff5c7a"
+                    : (EoxService.ytdlpRetrying ? "#ff9f43" : Qt.alpha(mt.accentCyan, 0.48))
                 font.family: mt.monoFontFamily
                 font.pixelSize: 10
                 font.weight: Font.Bold

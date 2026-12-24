@@ -623,3 +623,77 @@ function detectTopEdgeSnap(rect, monTopY, barBottomY, snapDist) {
 
     return best ? { target: best.target, x: best.x, y: best.y } : null
 }
+
+// Compute flat continuous-float retry delay in milliseconds:
+//   delay = clamp(baseSec, 0.5, 30.0) + rng() * clamp(jitterSec, 0.0, 15.0)
+// Optional `rng` (0..1) allows deterministic unit testing.
+function ytdlpRetryDelayMs(baseSec, jitterSec, rng) {
+    var b = Number(baseSec)
+    if (!isFinite(b)) b = 2.0
+    b = clamp(b, 0.5, 30.0)
+    var j = Number(jitterSec)
+    if (!isFinite(j)) j = 2.0
+    j = clamp(j, 0.0, 15.0)
+    var r = (typeof rng === "function") ? Number(rng()) : Math.random()
+    if (!isFinite(r)) r = 0.0
+    r = clamp(r, 0.0, 1.0)
+    return Math.max(50, Math.round((b + r * j) * 1000))
+}
+
+// Compute jittered background prefetch interval in milliseconds (default 4.0..8.0s).
+function ytdlpPrefetchDelayMs(minSec, maxSec, rng) {
+    var lo = Number(minSec)
+    if (!isFinite(lo)) lo = 4.0
+    lo = Math.max(0.25, lo)
+    var hi = Number(maxSec)
+    if (!isFinite(hi)) hi = 8.0
+    if (hi < lo) hi = lo
+    var r = (typeof rng === "function") ? Number(rng()) : Math.random()
+    if (!isFinite(r)) r = 0.0
+    r = clamp(r, 0.0, 1.0)
+    return Math.max(250, Math.round((lo + r * (hi - lo)) * 1000))
+}
+
+// Format EOX display status for yt-dlp stream retries, including the request error.
+function formatRetryStatus(attempt, maxRetries, delayMs, errMsg) {
+    var a = Math.max(1, Math.round(num(attempt, 1)))
+    var m = Math.max(a, Math.round(num(maxRetries, a)))
+    var cleanErr = String(errMsg || "")
+        .replace(/^ERROR:\s*/i, "")
+        .replace(/[\r\n\t]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+    if (cleanErr.length > 160)
+        cleanErr = cleanErr.slice(0, 157) + "..."
+    var head = "RETRY " + a + "/" + m
+    var d = Number(delayMs)
+    if (isFinite(d) && d > 0)
+        head += " (" + (d / 1000).toFixed(1) + "s)"
+    if (cleanErr !== "")
+        return head + " \u00b7 " + cleanErr.toUpperCase()
+    return head + "..."
+}
+
+// Decide whether a failed FFmpeg stream open should retry the SAME resolved streamUrl
+// (e.g. while a freshly resolved YouTube tv_samsung ad gate unlocks) instead of
+// immediately evicting and re-resolving via yt-dlp.
+// Fresh URLs (<60s old) retry up to 3 times; older cached URLs re-resolve immediately.
+function shouldRetrySameStreamUrl(resolvedAtMs, sameUrlAttempts, nowMs) {
+    var rAt = Number(resolvedAtMs)
+    if (!isFinite(rAt) || rAt <= 0)
+        return false
+    var now = Number(nowMs)
+    if (!isFinite(now))
+        now = Date.now()
+    var ageMs = now - rAt
+    if (ageMs < 0 || ageMs >= 60000)
+        return false
+    var tries = Math.max(0, Math.round(num(sameUrlAttempts, 0)))
+    return tries < 3
+}
+
+// Format EOX display status while waiting for a YouTube ad-gate unlock window.
+function formatAdGateStatus(waitMs) {
+    var ms = Math.max(0, Number(waitMs) || 0)
+    return "AD GATE \u00b7 READY IN " + (ms / 1000).toFixed(1) + "s..."
+}

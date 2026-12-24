@@ -15,6 +15,8 @@ import qs.modules.common.widgets
 //   SNAP ALIGNMENT  Opposite-axis overlap (10%..90%)   SettingsService "eox.snapAlignment"
 //   YT-DLP          Opt-in URL streaming via yt-dlp    SettingsService "eox.ytdlpEnabled"
 //   YT-DLP RETRIES  Max stream open retries (0..15)    SettingsService "eox.ytdlpRetries"
+//   RETRY DELAY     Base delay between retries (s)     SettingsService "eox.ytdlpRetryDelay"
+//   RETRY JITTER    Max random float jitter (s)        SettingsService "eox.ytdlpRetryJitter"
 //   PREVENT SLEEP   Inhibit suspend while playing      SettingsService "eox.inhibitSleep"
 Item {
     id: root
@@ -34,6 +36,8 @@ Item {
     property bool snapAlignHover: false
     property bool ytdlpHover: false
     property bool ytdlpRetriesHover: false
+    property bool ytdlpRetryDelayHover: false
+    property bool ytdlpRetryJitterHover: false
     property bool sleepInhibitHover: false
 
     function labelFor(options, id) {
@@ -360,6 +364,66 @@ Item {
                     icon: "add"
                     onPicked: EoxService.setYtdlpRetries(EoxService.ytdlpRetries + 1)
                     onHoveredChanged: root.ytdlpRetriesHover = hovered
+                }
+            }
+        }
+
+        // 7b. Base retry delay (0.5..30.0s, default 2.0s; visible when YT-DLP is enabled)
+        Column {
+            visible: EoxService.enabled && EoxService.ytdlpEnabled
+            spacing: 9
+
+            EditPickHead {
+                title: "RETRY DELAY"
+                value: root.ytdlpRetryDelayHover
+                    ? ("Wait " + EoxService.ytdlpRetryDelay.toFixed(1) + "s base before each retry")
+                    : (EoxService.ytdlpRetryDelay.toFixed(1) + "s")
+            }
+
+            Row {
+                spacing: 8
+
+                EditPickKey {
+                    icon: "remove"
+                    onPicked: EoxService.setYtdlpRetryDelay(EoxService.ytdlpRetryDelay - 0.5)
+                    onHoveredChanged: root.ytdlpRetryDelayHover = hovered
+                }
+
+                EditPickKey {
+                    icon: "add"
+                    onPicked: EoxService.setYtdlpRetryDelay(EoxService.ytdlpRetryDelay + 0.5)
+                    onHoveredChanged: root.ytdlpRetryDelayHover = hovered
+                }
+            }
+        }
+
+        // 7c. Random retry jitter (0.0..15.0s, default 2.0s; visible when YT-DLP is enabled)
+        Column {
+            visible: EoxService.enabled && EoxService.ytdlpEnabled
+            spacing: 9
+
+            EditPickHead {
+                title: "RETRY JITTER"
+                value: root.ytdlpRetryJitterHover
+                    ? (EoxService.ytdlpRetryJitter <= 0
+                        ? "No random jitter"
+                        : ("Add random 0.0\u2013" + EoxService.ytdlpRetryJitter.toFixed(1) + "s float delay"))
+                    : ("+0\u2013" + EoxService.ytdlpRetryJitter.toFixed(1) + "s")
+            }
+
+            Row {
+                spacing: 8
+
+                EditPickKey {
+                    icon: "remove"
+                    onPicked: EoxService.setYtdlpRetryJitter(EoxService.ytdlpRetryJitter - 0.5)
+                    onHoveredChanged: root.ytdlpRetryJitterHover = hovered
+                }
+
+                EditPickKey {
+                    icon: "add"
+                    onPicked: EoxService.setYtdlpRetryJitter(EoxService.ytdlpRetryJitter + 0.5)
+                    onHoveredChanged: root.ytdlpRetryJitterHover = hovered
                 }
             }
         }

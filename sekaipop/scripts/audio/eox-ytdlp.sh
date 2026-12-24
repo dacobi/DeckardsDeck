@@ -405,11 +405,15 @@ except Exception as exc:
 
 if proc.returncode != 0 or not proc.stdout.strip():
     err = ""
+    fallback = ""
     for line in (proc.stderr or "").splitlines():
         line = line.strip()
-        if line:
-            err = line
-    err = err.replace("ERROR:", "").strip() or "yt-dlp could not read URL"
+        if not line:
+            continue
+        fallback = line
+        if "ERROR:" in line:
+            err = line.split("ERROR:", 1)[1].strip()
+    err = (err or fallback.replace("ERROR:", "").strip() or "yt-dlp could not read URL")
     print(json.dumps({"ok": False, "error": err[:220]}))
     sys.exit(0)
 
@@ -683,10 +687,10 @@ try:
             ytdlp,
             "-f", "bestaudio[protocol^=http][protocol!=m3u8_native][protocol!=m3u8][acodec!=none]/bestaudio[acodec!=none]/bestaudio/best",
             "--no-playlist",
-            "--retries", "2",
+            "--retries", "0",
             "--socket-timeout", "15",
             "--dump-single-json",
-            "--no-warnings",
+            "--verbose",
             "--",
             url,
         ],
@@ -703,13 +707,34 @@ except Exception as exc:
 
 if proc.returncode != 0 or not proc.stdout.strip():
     err = ""
+    fallback = ""
     for line in (proc.stderr or "").splitlines():
         line = line.strip()
-        if line:
-            err = line
-    err = err.replace("ERROR:", "").strip() or "yt-dlp could not resolve audio stream"
+        if not line:
+            continue
+        if "ERROR:" in line:
+            err = line.split("ERROR:", 1)[1].strip()
+        elif not line.startswith("[debug]"):
+            fallback = line
+    err = (err or fallback.replace("ERROR:", "").strip() or "yt-dlp could not resolve audio stream")
     print(json.dumps({"ok": False, "error": err[:220]}))
     sys.exit(0)
+
+ad_wait_sec = 0.0
+for line in (proc.stderr or "").splitlines():
+    m_skip = re.search(r"Detected a\s+(\d+(?:\.\d+)?)s\s+ad\s+skippable\s+after\s+(\d+(?:\.\d+)?)s", line, re.I)
+    if m_skip:
+        try:
+            ad_wait_sec = max(ad_wait_sec, min(20.0, float(m_skip.group(2)) + 0.8))
+        except Exception:
+            pass
+        continue
+    m_ad = re.search(r"Detected a\s+(\d+(?:\.\d+)?)s\s+ad\b", line, re.I)
+    if m_ad:
+        try:
+            ad_wait_sec = max(ad_wait_sec, min(20.0, float(m_ad.group(1)) + 0.8))
+        except Exception:
+            pass
 
 try:
     data = json.loads(proc.stdout)
@@ -764,6 +789,7 @@ print(json.dumps({
     "album": clean_str(data.get("album")),
     "duration": dur,
     "artUrl": art_url,
+    "adWaitSec": round(ad_wait_sec, 2),
 }))
 PY
         ;;
