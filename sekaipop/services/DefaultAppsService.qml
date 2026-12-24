@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import qs.modules.common
 import "../modules/common/functions/BrowserLaunch.js" as BL
+import "../modules/common/functions/TerminalLaunch.js" as TL
 
 // Unified Default Applications manager (Settings -> General -> Default apps).
 // Detects installed terminals, browsers, file managers, code editors, and text
@@ -16,12 +17,28 @@ Singleton {
     readonly property string script: Directories.script("system/default-apps.sh")
     readonly property string browserLauncherScript: Directories.script("system/launch-browser.sh")
 
-    // Launches a Quickshell DesktopEntry, routing single-instance browsers through
+    // Launches a Quickshell DesktopEntry, wrapping Terminal=true apps in the
+    // configured terminal emulator (Quickshell's DesktopEntry.execute() ignores
+    // runInTerminal) and routing single-instance browsers through
     // launch-browser.sh so they open a new window (and last_used profile for Chromium).
     function launchDesktopEntry(entry) {
         if (!entry)
             return
         const argv = BL.cleanCommand(entry)
+        if (TL.shouldRunInTerminal(entry) && argv.length > 0) {
+            const spec = TL.buildTerminalLaunch(root.effectiveTerminal, argv, {
+                title: TL.cleanTitle(entry),
+                appClass: TL.cleanAppClass(entry),
+                workingDirectory: TL.cleanWorkingDirectory(entry)
+            })
+            if (spec && spec.command.length > 0) {
+                if (spec.workingDirectory !== "")
+                    Quickshell.execDetached({ command: spec.command, workingDirectory: spec.workingDirectory })
+                else
+                    Quickshell.execDetached(spec.command)
+                return
+            }
+        }
         if (argv.length > 0 && BL.managedBrowserKind(argv) !== "") {
             Quickshell.execDetached(["bash", root.browserLauncherScript].concat(argv))
             return
