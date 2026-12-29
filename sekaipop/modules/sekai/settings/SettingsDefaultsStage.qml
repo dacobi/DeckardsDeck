@@ -11,7 +11,7 @@ import "../../common/functions/WelcomeTypewriter.js" as WT
 // embedded inside Page 2's 1920x1080 FullHD display viewport:
 //   - No Search pill and no Menu button (single "Defaults" page only)
 //   - Uses the selected Theme color scheme live (re-colors in realtime!)
-//   - Pure 2D flat cyberpunk framing with crisp 2D flip-turn entrance & exit
+//   - Pure 2D flat cyberpunk framing with crisp zoom + fade entrance & exit
 //   - Esc or Close (X) pops up an Apply (default) / Cancel confirmation dialog
 //   - Apply / Enter commits all defaults, flips the panel out cleanly,
 //     and opens the black/green CRT Baseline Complete terminal with `qs` IPC
@@ -36,11 +36,11 @@ Item {
             event.accepted = true
     }
 
-    // ---- Flat 2D cyberpunk panel dimensions & 2D flip-turn animation state ----
+    // ---- Flat 2D cyberpunk panel dimensions & zoom + fade animation state ----
     property real faceWidth: 1440
     property real faceHeight: 760
     property real cornerRadius: mt.settingsCornerRadius
-    property real popFrom: 0.62
+    property real popFrom: 0.90
 
     // Fit cleanly inside the 1920x1080 FullHD interior with comfortable bezel breathing room
     readonly property real fit: Math.min(width / 1600, height / 880)
@@ -49,8 +49,6 @@ Item {
 
     property real pop: 0
     property real alpha: 0
-    property real flipAngle: -24
-    property real wob: 0
 
     // Live clock chip strings reacting immediately to the 24-hour toggle
     property string clockText: ""
@@ -85,8 +83,6 @@ Item {
         root.updateClock()
         root.pop = 0
         root.alpha = 0
-        root.flipAngle = -24
-        root.wob = 0
         root.stage = "defaults"
         root.forceActiveFocus()
         enterAnim.restart()
@@ -101,8 +97,6 @@ Item {
         root.stage = "hidden"
         root.pop = 0
         root.alpha = 0
-        root.flipAngle = -24
-        root.wob = 0
     }
 
     Component.onDestruction: defaultsPage.revertUnapplied()
@@ -170,27 +164,17 @@ Item {
         return false
     }
 
-    // ---- Pure 2D Flip-Turn Entrance / Exit Animations ----
+    // ---- Crisp Pure-2D Zoom + Fade Entrance / Exit Animations ----
     ParallelAnimation {
         id: enterAnim
 
         NumberAnimation {
             target: root; property: "alpha"
-            from: 0; to: 1; duration: 220; easing.type: Easing.OutQuad
+            from: 0; to: 1; duration: 180; easing.type: Easing.OutQuad
         }
         NumberAnimation {
             target: root; property: "pop"
-            from: 0; to: 1; duration: 400; easing.type: Easing.OutBack; easing.overshoot: 1.12
-        }
-        NumberAnimation {
-            target: root; property: "flipAngle"
-            from: -24; to: 0; duration: 440; easing.type: Easing.OutCubic
-        }
-        SequentialAnimation {
-            PauseAnimation { duration: 160 }
-            NumberAnimation { target: root; property: "wob"; from: 0; to: -1.8; duration: 120; easing.type: Easing.OutQuad }
-            NumberAnimation { target: root; property: "wob"; to: 0.7; duration: 120; easing.type: Easing.InOutQuad }
-            NumberAnimation { target: root; property: "wob"; to: 0; duration: 130; easing.type: Easing.OutQuad }
+            from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic
         }
     }
 
@@ -200,15 +184,11 @@ Item {
         ParallelAnimation {
             NumberAnimation {
                 target: root; property: "alpha"
-                to: 0; duration: 240; easing.type: Easing.InQuad
+                to: 0; duration: 150; easing.type: Easing.InQuad
             }
             NumberAnimation {
                 target: root; property: "pop"
-                to: 0; duration: 280; easing.type: Easing.InBack; easing.overshoot: 0.85
-            }
-            NumberAnimation {
-                target: root; property: "flipAngle"
-                to: 20; duration: 280; easing.type: Easing.InCubic
+                to: 0; duration: 160; easing.type: Easing.InCubic
             }
         }
         ScriptAction {
@@ -228,17 +208,30 @@ Item {
         x: Math.round(root.centerX)
         y: Math.round(root.centerY)
         scale: (root.popFrom + (1 - root.popFrom) * root.pop) * root.fit
-        rotation: root.flipAngle + root.wob
         opacity: root.alpha
         visible: (root.stage === "defaults" || root.stage === "confirm" || root.stage === "rotatingOut") && opacity > 0.001
 
         Item {
-            id: defaultsFrame
+            id: defaultsLayer
+            readonly property real pad: 16
+            x: -(root.faceWidth * 0.5 + pad)
+            y: -(root.faceHeight * 0.5 + pad)
+            width: root.faceWidth + pad * 2
+            height: root.faceHeight + pad * 2
+            layer.enabled: enterAnim.running || exitAnim.running
+            layer.smooth: true
+            layer.textureSize: Qt.size(
+                Math.max(1, Math.ceil(width * root.fit)),
+                Math.max(1, Math.ceil(height * root.fit))
+            )
 
-            x: -root.faceWidth * 0.5
-            y: -root.faceHeight * 0.5
-            width: root.faceWidth
-            height: root.faceHeight
+            Item {
+                id: defaultsFrame
+
+                x: defaultsLayer.pad
+                y: defaultsLayer.pad
+                width: root.faceWidth
+                height: root.faceHeight
 
             CyberBox {
                 anchors.fill: parent
@@ -283,7 +276,10 @@ Item {
                 height: root.faceHeight
                 enabled: root.stage === "defaults"
 
-                // Masked theme-colored SekaiBackdrop inside the phone glass
+                readonly property real innerMaskRadius: Math.max(0, defaultsFace.cornerRadius - defaultsFace.screenInset)
+                readonly property bool needsRoundMask: defaultsFace.innerMaskRadius > 0.5
+
+                // Theme-colored SekaiBackdrop inside the panel (zero MultiEffect FBO when corner radius is 0)
                 Item {
                     id: screenArea
                     x: defaultsFace.screenInset
@@ -291,11 +287,12 @@ Item {
                     width: defaultsFace.width - 2 * defaultsFace.screenInset
                     height: defaultsFace.height - 2 * defaultsFace.screenInset
                     z: -10
+                    clip: !defaultsFace.needsRoundMask
 
-                    layer.enabled: true
+                    layer.enabled: defaultsFace.needsRoundMask
                     layer.smooth: true
                     layer.effect: MultiEffect {
-                        maskEnabled: true
+                        maskEnabled: defaultsFace.needsRoundMask
                         maskSource: screenMask
                     }
 
@@ -314,13 +311,13 @@ Item {
                     width: screenArea.width
                     height: screenArea.height
                     visible: false
-                    layer.enabled: true
+                    layer.enabled: defaultsFace.needsRoundMask
                     layer.smooth: true
 
                     Rectangle {
                         anchors.fill: parent
                         color: "black"
-                        radius: Math.max(0, defaultsFace.cornerRadius - defaultsFace.screenInset)
+                        radius: defaultsFace.innerMaskRadius
                         antialiasing: true
                     }
                 }
@@ -476,6 +473,7 @@ Item {
                     isFirstRun: root.isFirstRun
                     onUse24hChanged: root.updateClock()
                 }
+            }
             }
         }
     }

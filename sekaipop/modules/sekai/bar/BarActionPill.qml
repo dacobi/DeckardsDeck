@@ -23,6 +23,11 @@ Item {
     readonly property color activeFill: root.dangerTint ? mt.accentFrame : mt.accentCyan
     readonly property color activeRing: root.dangerTint ? mt.accentYellow : mt.accentCyan
     readonly property color activeInk: root.dangerTint ? Qt.color("#ffffff") : Qt.color("#07080e")
+    readonly property var barWin: QsWindow.window
+    readonly property bool probeHovered: root.barWin !== null
+        && typeof root.barWin.hoverProbeContains === "function"
+        && root.barWin.hoverProbeContains(root)
+    readonly property bool hovered: hover.hovered || area.containsMouse || root.probeHovered
 
     implicitWidth: root.vertical ? pill.barVWidth : mt.pillHeight
     implicitHeight: mt.pillHeight + mt.shadowOffset
@@ -34,7 +39,7 @@ Item {
         ringWidth: 6
         capKeepsFill: root.active
         ringColorTop: root.active ? root.activeRing
-            : (area.containsMouse ? mt.accentCyan : mt.hudBorder)
+            : (root.hovered ? mt.accentCyan : mt.hudBorder)
         ringColorBottom: ringColorTop
         fillColor: root.active ? root.activeFill : mt.chipFill
         pressed: area.pressed
@@ -52,6 +57,10 @@ Item {
         }
     }
 
+    HoverHandler {
+        id: hover
+    }
+
     MouseArea {
         id: area
         anchors.fill: parent
@@ -61,7 +70,7 @@ Item {
     }
 
     BarTip {
-        shown: area.containsMouse && root.tipText !== ""
+        shown: root.hovered && root.tipText !== ""
         pressed: area.pressed
         text: root.tipText
         barPosition: root.barPosition

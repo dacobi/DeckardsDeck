@@ -8,8 +8,7 @@ import qs.modules.common
 
 // Standalone flat 2D cyberpunk overlay hosting Settings and the Wallpaper
 // gallery. Completely decoupled from the Bar Control Center / Notifications
-// popouts, with zero 2.5D perspective or PhoneBody chassis, while keeping the
-// crisp 2D flip-turn entrance/exit animation on Settings.
+// popouts, with a crisp pure-2D zoom + fade entrance and exit.
 Scope {
     id: root
 
@@ -21,6 +20,7 @@ Scope {
 
     property bool open: false
     property bool shown: false
+    property bool warm: false
     property string content: "settings"      // "settings" | "wallpapers"
     property string initialTarget: "desktop" // "desktop" | "lock"
     property var targetScreen: null
@@ -28,13 +28,27 @@ Scope {
     // Animation state driven on SettingsStage
     property real pop: 0
     property real alpha: 0
-    property real flipAngle: -24
-    property real wob: 0
 
     readonly property bool settingsOpen: root.open && root.content === "settings"
     readonly property bool wallpapersOpen: root.open && root.content === "wallpapers"
     readonly property bool up: root.open
     readonly property bool onScreen: root.shown
+    readonly property bool moving: openAnim.running || closeAnim.running
+    readonly property bool settled: root.open && !openAnim.running
+
+    // Silently pre-warm the resident Wayland surface 2s after shell startup so
+    // even the very first Settings/Wallpapers click has zero EGL cold-start delay.
+    Timer {
+        id: prewarmTimer
+        interval: 2000
+        repeat: false
+        running: !root.warm && !WelcomeService.active && LockState.phase === "idle" && !GameModeService.enabled
+        onTriggered: {
+            if (!root.targetScreen)
+                root.targetScreen = root.focusedScreen()
+            root.warm = true
+        }
+    }
 
     function focusedScreen() {
         const screens = Quickshell.screens
@@ -60,7 +74,7 @@ Scope {
         const wasOpen = root.open
         root.content = "settings"
         if (!wasOpen) {
-            root._show(true)
+            root._show()
         }
     }
 
@@ -102,7 +116,7 @@ Scope {
         if (stage)
             stage.setTarget(root.initialTarget)
         if (!wasOpen) {
-            root._show(false)
+            root._show()
         } else if (stage) {
             Qt.callLater(() => stage.focusWallpapers())
         }
@@ -121,14 +135,14 @@ Scope {
         root.openWallpapers(screen, "desktop")
     }
 
-    function _show(useFlipTurn) {
+    function _show() {
         closeAnim.stop()
+        openAnim.stop()
+        root.warm = true
         root.open = true
         root.shown = true
         root.pop = 0
-        root.alpha = 0
-        root.wob = 0
-        root.flipAngle = useFlipTurn ? -24 : 0
+        root.alpha = 0.12
         openAnim.restart()
     }
 
@@ -183,27 +197,17 @@ Scope {
     }
     readonly property string dateText: Qt.formatDate(clock.date, "ddd, dd  MMM")
 
-    // Pure 2D flip-turn + pop-in animation (Settings flips in flat 2D; Wallpapers pops cleanly).
+    // Crisp pure-2D zoom + fade animation (no rotation, wobble, or bounce).
     ParallelAnimation {
         id: openAnim
 
         NumberAnimation {
             target: root; property: "alpha"
-            to: 1; duration: 200; easing.type: Easing.OutQuad
+            to: 1; duration: 120; easing.type: Easing.OutQuad
         }
         NumberAnimation {
             target: root; property: "pop"
-            to: 1; duration: 380; easing.type: Easing.OutBack; easing.overshoot: 1.12
-        }
-        NumberAnimation {
-            target: root; property: "flipAngle"
-            to: 0; duration: 420; easing.type: Easing.OutCubic
-        }
-        SequentialAnimation {
-            PauseAnimation { duration: 150 }
-            NumberAnimation { target: root; property: "wob"; from: 0; to: -1.8; duration: 110; easing.type: Easing.OutQuad }
-            NumberAnimation { target: root; property: "wob"; to: 0.7; duration: 110; easing.type: Easing.InOutQuad }
-            NumberAnimation { target: root; property: "wob"; to: 0; duration: 120; easing.type: Easing.OutQuad }
+            to: 1; duration: 140; easing.type: Easing.OutQuart
         }
     }
 
@@ -213,22 +217,16 @@ Scope {
         ParallelAnimation {
             NumberAnimation {
                 target: root; property: "alpha"
-                to: 0; duration: 200; easing.type: Easing.InQuad
+                to: 0; duration: 120; easing.type: Easing.InQuad
             }
             NumberAnimation {
                 target: root; property: "pop"
-                to: 0; duration: 240; easing.type: Easing.InBack; easing.overshoot: 0.85
-            }
-            NumberAnimation {
-                target: root; property: "flipAngle"
-                to: root.content === "settings" ? 18 : 0
-                duration: 240; easing.type: Easing.InCubic
+                to: 0; duration: 130; easing.type: Easing.InCubic
             }
         }
         ScriptAction {
             script: {
                 root.shown = false
-                root.wob = 0
             }
         }
     }
@@ -237,7 +235,10 @@ Scope {
         id: win
 
         screen: root.targetScreen || (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null)
-        visible: root.shown && !WelcomeService.active
+        // Stay resident once warmed so EGL swapchain & GPU textures survive across closes,
+        // avoiding Wayland surface teardown/re-upload latency on open. Unmaps during
+        // Welcome, Lockscreen, and Game Mode.
+        visible: (root.shown || root.warm) && !WelcomeService.active && LockState.phase === "idle" && !GameModeService.enabled
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
 
@@ -246,6 +247,13 @@ Scope {
             bottom: true
             left: true
             right: true
+        }
+
+        // 0x0 click-through mask while closed; full screen capture only while shown.
+        Item { id: emptyMask; width: 0; height: 0 }
+        Item { id: fullMask; anchors.fill: parent }
+        mask: Region {
+            item: root.shown ? fullMask : emptyMask
         }
 
         WlrLayershell.namespace: "sekaipop-settings"
@@ -257,10 +265,12 @@ Scope {
         // Scrim & click-away behind the centered panel
         Rectangle {
             anchors.fill: parent
+            visible: root.shown
             color: Qt.rgba(0, 0, 0, 0.34 * root.alpha)
 
             MouseArea {
                 anchors.fill: parent
+                enabled: root.shown
                 onClicked: root.close()
             }
         }
@@ -268,6 +278,10 @@ Scope {
         Item {
             id: keyHost
             anchors.fill: parent
+            // Keep mounted at visible: true (with opacity 0 inside pivot when closed)
+            // so QtQuick keeps QSGNode trees warm and avoids frame-0 rebuild lag on open.
+            visible: true
+            enabled: root.open
             focus: root.open
             Keys.onEscapePressed: root.close()
 
@@ -289,7 +303,7 @@ Scope {
                 screenName: win.screen ? String(win.screen.name || "") : ""
                 clockText: root.clockText
                 dateText: root.dateText
-                active: root.shown
+                active: root.settled
 
                 fit: keyHost.fit
                 centerX: width * 0.5
@@ -298,9 +312,7 @@ Scope {
 
                 pop: root.pop
                 alpha: root.alpha
-                flipAngle: root.flipAngle
-                wob: root.wob
-                moving: openAnim.running || closeAnim.running
+                moving: root.moving
 
                 onCloseRequested: root.close()
                 onWallpapersCloseRequested: root.close()

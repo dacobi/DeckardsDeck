@@ -49,7 +49,13 @@ ok(/center:\s*\[[^\]]*"power"[^\]]*"settings"[^\]]*"dock"[^\]]*\]/.test(bls), "B
 
 ok(/key:\s*"bar\.power"/.test(spb) && /key:\s*"bar\.settings"/.test(spb) && /key:\s*"bar\.dock"/.test(spb), "SettingsPageBar exposes switches for bar.power, bar.settings, bar.dock");
 
-ok(/property bool dangerTint: false/.test(bap) && /signal clicked\(\)/.test(bap) && /BarTip\s*\{/.test(bap), "BarActionPill implements compact Bar pill with active/danger tint and hover BarTip");
+ok(/property bool dangerTint: false/.test(bap) && /signal clicked\(\)/.test(bap) && /BarTip\s*\{/.test(bap) && /HoverHandler\s*\{/.test(bap), "BarActionPill implements compact Bar pill with HoverHandler recovery, active/danger tint, and hover BarTip");
+const bt = read("modules/sekai/bar/BarTip.qml");
+const ph = read("services/PopupHandoff.qml");
+ok(/root\.barPosition !== "top"/.test(bt) && /root\.barPosition !== "left"/.test(bt), "BarTip does not shift Top/Left Bar window coordinates by BarPositionService.reserved");
+ok(/id:\s*lingerTimer[\s\S]{0,60}interval:\s*350/.test(bt) && /effectiveShown/.test(bt), "BarTip lingers 350ms on leave and recovers Bar hover via HoverHandler");
+ok(/function claimTip\(/.test(ph) && /PopupHandoff\.claimTip\(root\)/.test(bt) && /enabled:\s*!root\.snapOut/.test(bt), "BarTip snaps away immediately (0ms) via PopupHandoff when another pill is hovered");
+ok(/function probeStationaryHover\(/.test(bar) && /function hoverProbeContains\(/.test(bar) && /hoverProbeContains\(root\)/.test(bap), "Bar probes stationary cursor after overlay/popup close so BarActionPill and BarTip recover hover immediately");
 
 ok(/signal powerClicked\(\)/.test(sb) && /signal settingsClicked\(\)/.test(sb) && /signal dockClicked\(\)/.test(sb), "Status_Bar declares powerClicked, settingsClicked, dockClicked signals");
 ok(/readonly property Item powerToggle: powerPill/.test(sb) && /readonly property Item settingsToggle: settingsPill/.test(sb) && /readonly property Item dockToggle: dockPill/.test(sb), "Status_Bar exposes powerToggle, settingsToggle, dockToggle anchors");

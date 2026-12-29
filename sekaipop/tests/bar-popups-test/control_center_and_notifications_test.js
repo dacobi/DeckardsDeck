@@ -32,12 +32,22 @@ for (const key of ["quick.flat", "settings.flat", "quick.phoneShadow", "notify.s
 }
 ok(/"appTheme\.launcher": true/.test(ss), "SettingsService enables appTheme.launcher by default for Cyberpunk Rofi");
 
-// 2. Flat 2D Settings & Welcome Defaults with 2D flip-turn
+// 2. Flat 2D Settings & Welcome Defaults with crisp pure-2D zoom + fade (zero rotation/wobble)
 const stStage = read("modules/sekai/settings/SettingsStage.qml");
 const stOverlay = read("modules/sekai/settings/SettingsOverlay.qml");
 const defStage = read("modules/sekai/settings/SettingsDefaultsStage.qml");
 ok(!/PhoneBody\s*\{/.test(stStage) && !/PhoneBody\s*\{/.test(defStage), "SettingsStage & SettingsDefaultsStage do not use PhoneBody");
-ok(/rotation: root\.flipAngle \+ root\.wob/.test(stStage) && /rotation: root\.flipAngle \+ root\.wob/.test(defStage), "Settings and Welcome Defaults retain pure-2D flip-turn animation");
+const stripComments = s => s.replace(/\/\/[^\n]*/g, "");
+ok(!/flipAngle|wob|rotation:/.test(stripComments(stStage)) && !/flipAngle|wob|rotation:/.test(stripComments(defStage)) && !/flipAngle|wob/.test(stripComments(stOverlay)), "Settings, Wallpapers, and Welcome Defaults use pure zoom + fade with zero rotation or wobble");
+ok(/popFrom:\s*0\.9/.test(stStage) && /popFrom:\s*0\.9/.test(defStage), "SettingsStage & SettingsDefaultsStage zoom cleanly from 0.90 scale");
+ok(/id:\s*panelLayer[\s\S]{0,420}layer\.enabled:\s*root\.moving/.test(stStage), "SettingsStage caches panelLayer into a single GPU quad only while moving");
+ok(/id:\s*prewarmTimer/.test(stOverlay) && /item:\s*root\.shown \? fullMask : emptyMask/.test(stOverlay) && /readonly property bool settled:/.test(stOverlay) && /active:\s*root\.settled/.test(stOverlay), "SettingsOverlay stays resident with 0x0 click-through mask, pre-warms silently after startup, and gates stage.active on settled");
+ok(!/visible:\s*opacity > 0\.001/.test(stStage.slice(0, stStage.indexOf("SettingsFace"))), "SettingsStage keeps pivot visible:true at opacity 0 so QSGNode trees stay warm across opens");
+const stFace = read("modules/sekai/settings/SettingsFace.qml");
+const wpFace = read("modules/sekai/wallpaperSelector/WallpaperFace.qml");
+const cs = read("modules/common/widgets/CyberStripe.qml");
+ok(/needsRoundMask/.test(stFace) && /needsRoundMask/.test(wpFace) && /needsRoundMask/.test(defStage), "SettingsFace, WallpaperFace, and SettingsDefaultsStage bypass MultiEffect FBOs when corner radius <= screenInset");
+ok(!/onVisibleChanged:\s*if\s*\(visible\)\s*requestPaint\(\)/.test(cs), "CyberStripe does not force redundant CPU Canvas repaints on every show");
 ok(/target: "settings"/.test(stOverlay) && /target: "wallpaperpicker"/.test(stOverlay), "SettingsOverlay handles settings and wallpaperpicker IPC");
 
 // 3. Notifications Popout: standard SekaiPopup frame, error-only auto-popout, 3s auto-hide, zero shake

@@ -8,7 +8,8 @@ SettingsPage {
     id: page
 
     readonly property var src: host ? host.source : null
-    onVisibleChanged: if (visible) AppThemeService.refreshStatus()
+    readonly property bool live: page.visible && (!page.host || page.host.active)
+    onLiveChanged: if (live) AppThemeService.refreshStatus()
 
     // The lockscreen wallpaper's name (no folder, no extension), for its tile.
     readonly property string lockName: {

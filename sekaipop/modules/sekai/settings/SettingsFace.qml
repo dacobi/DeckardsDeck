@@ -287,9 +287,13 @@ Item {
     // What the cards sit on (SettingsPage uses it for its fades).
     readonly property color backdropColor: backdrop.color
 
-    // The backdrop lives inside a screen-shaped window. It is laid out in the
-    // face's own coordinates (so the stars and bands sit where they were
-    // drawn) and then cropped to the glass with a rounded mask.
+    // The backdrop lives inside a screen-shaped window. Only allocate a rounded
+    // MultiEffect mask FBO when the inner corner radius is actually > 0; in the
+    // flat 2D theme (cornerRadius <= screenInset) plain clip: true avoids two
+    // giant offscreen FBOs and a full-screen shader pass.
+    readonly property real innerMaskRadius: Math.max(0, face.cornerRadius - face.screenInset)
+    readonly property bool needsRoundMask: face.innerMaskRadius > 0.5
+
     Item {
         id: screenArea
 
@@ -298,16 +302,14 @@ Item {
         width: face.width - 2 * face.screenInset
         height: face.height - 2 * face.screenInset
         z: -10
+        clip: !face.needsRoundMask
 
-        layer.enabled: true
+        layer.enabled: face.needsRoundMask
         layer.smooth: true
-        // At the density the face itself is drawn at (twice the screen's, like
-        // screenMask below). Left at its default the backdrop is one texel per
-        // design unit and gets blown up soft when it lands on the phone.
-        layer.textureSize: Qt.size(Math.ceil(width * face.renderScale * 2),
-                                   Math.ceil(height * face.renderScale * 2))
+        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * face.renderScale)),
+                                   Math.max(1, Math.ceil(height * face.renderScale)))
         layer.effect: MultiEffect {
-            maskEnabled: true
+            maskEnabled: face.needsRoundMask
             maskSource: screenMask
         }
 
@@ -326,15 +328,15 @@ Item {
         width: screenArea.width
         height: screenArea.height
         visible: false
-        layer.enabled: true
+        layer.enabled: face.needsRoundMask
         layer.smooth: true
-        layer.textureSize: Qt.size(Math.ceil(width * face.renderScale * 2),
-                                   Math.ceil(height * face.renderScale * 2))
+        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * face.renderScale)),
+                                   Math.max(1, Math.ceil(height * face.renderScale)))
 
         Rectangle {
             anchors.fill: parent
             color: "black"
-            radius: Math.max(0, face.cornerRadius - face.screenInset)
+            radius: face.innerMaskRadius
             antialiasing: true
         }
     }

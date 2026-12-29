@@ -12,8 +12,15 @@ Singleton {
     id: root
 
     property int serial: 0
+    property var activeTip: null
+    property int tipSerial: 0
 
     function opening() {
         root.serial++
+    }
+
+    function claimTip(tip) {
+        root.activeTip = tip
+        root.tipSerial++
     }
 }

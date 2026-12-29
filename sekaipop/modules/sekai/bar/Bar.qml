@@ -1,4 +1,5 @@
 import Quickshell
+import Quickshell.Io
 import Quickshell.Hyprland
 import Quickshell.Wayland
 import QtQuick
@@ -258,8 +259,84 @@ PanelWindow {
             hideGrace.restart()
     }
     onPopupOpenChanged: {
-        if (!win.popupOpen && win.autoHide)
-            hideGrace.restart()
+        if (win.popupOpen) {
+            win.clearHoverProbe()
+        } else {
+            if (win.autoHide)
+                hideGrace.restart()
+            win.probeStationaryHover()
+        }
+    }
+
+    // Stationary-cursor hover recovery after an overlay (SettingsOverlay) or Bar popup
+    // closes: Qt6 Wayland does not send HoverMove to MouseArea/HoverHandler on a bare
+    // wl_pointer.enter without motion, so a single one-shot `hyprctl -j cursorpos` lets
+    // the pill under the stationary cursor regain hover highlight + BarTip immediately.
+    property point hoverProbePt: Qt.point(-1, -1)
+    property int hoverProbeRev: 0
+
+    function clearHoverProbe() {
+        if (win.hoverProbePt.x >= 0 || win.hoverProbePt.y >= 0) {
+            win.hoverProbePt = Qt.point(-1, -1)
+            win.hoverProbeRev += 1
+        }
+    }
+
+    function probeStationaryHover() {
+        if (!win.visible || win.passive || win.popupOpen || (win.settingsOverlay && win.settingsOverlay.shown))
+            return
+        if (!stationaryCursorProbe.running)
+            stationaryCursorProbe.running = true
+    }
+
+    function hoverProbeContains(item) {
+        const _rev = win.hoverProbeRev
+        if (!item || !item.visible || win.hoverProbePt.x < 0 || win.hoverProbePt.y < 0)
+            return false
+        const a = item.mapToItem(null, 0, 0)
+        const b = item.mapToItem(null, item.width, item.height)
+        const m = 2
+        return win.hoverProbePt.x >= a.x - m && win.hoverProbePt.x <= b.x + m
+            && win.hoverProbePt.y >= a.y - m && win.hoverProbePt.y <= b.y + m
+    }
+
+    Process {
+        id: stationaryCursorProbe
+        command: ["hyprctl", "-j", "cursorpos"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (!win.visible || win.passive || win.popupOpen || (win.settingsOverlay && win.settingsOverlay.shown)) {
+                    win.clearHoverProbe()
+                    return
+                }
+                let p
+                try { p = JSON.parse(text) } catch (e) { return }
+                const scr = win.screen
+                if (!scr || p.x === undefined || p.y === undefined)
+                    return
+                const ox = scr.x + (win.barPosition === "right" ? Math.max(0, scr.width - win.width) : 0)
+                const oy = scr.y + (win.barPosition === "bottom" ? Math.max(0, scr.height - win.height) : 0)
+                const lx = p.x - ox
+                const ly = p.y - oy
+                if (lx >= 0 && lx <= win.width && ly >= 0 && ly <= win.height) {
+                    win.hoverProbePt = Qt.point(lx, ly)
+                    win.hoverProbeRev += 1
+                } else {
+                    win.clearHoverProbe()
+                }
+            }
+        }
+    }
+
+    Connections {
+        target: win.settingsOverlay
+        ignoreUnknownSignals: true
+        function onShownChanged() {
+            if (win.settingsOverlay && win.settingsOverlay.shown)
+                win.clearHoverProbe()
+            else
+                win.probeStationaryHover()
+        }
     }
     Timer {
         id: peekHold
@@ -1278,6 +1355,28 @@ PanelWindow {
     // (an ancestor of EditStage, NOT a sibling Item stacked above it) so Qt Quick still
     // delivers hover events to every MouseArea and HoverHandler inside Status_Bar.
     HoverHandler {
-        onHoveredChanged: win.hoverWin = hovered
+        property real lastRealX: -99999
+        property real lastRealY: -99999
+        onHoveredChanged: {
+            win.hoverWin = hovered
+            if (!hovered) {
+                lastRealX = -99999
+                lastRealY = -99999
+            }
+        }
+        onPointChanged: {
+            const px = point.position.x
+            const py = point.position.y
+            if (lastRealX < -99990) {
+                lastRealX = px
+                lastRealY = py
+                return
+            }
+            if (Math.abs(px - lastRealX) >= 1 || Math.abs(py - lastRealY) >= 1) {
+                lastRealX = px
+                lastRealY = py
+                win.clearHoverProbe()
+            }
+        }
     }
 }

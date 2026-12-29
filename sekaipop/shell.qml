@@ -271,7 +271,7 @@ ShellRoot {
 
     QuickSource {
         id: quickState
-        active: shellRoot.anyControlCenterOpen || settingsEntry.shown
+        active: shellRoot.anyControlCenterOpen || settingsEntry.settled
         targetScreen: settingsEntry.targetScreen
     }
 

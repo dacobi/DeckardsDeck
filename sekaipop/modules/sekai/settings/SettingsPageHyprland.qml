@@ -107,7 +107,7 @@ SettingsPage {
     Timer {
         interval: 3000
         repeat: true
-        running: page.visible
+        running: page.visible && (!page.host || page.host.active)
         triggeredOnStart: true
         onTriggered: DisplayService.refresh()
     }

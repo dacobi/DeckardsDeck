@@ -36,7 +36,6 @@ Canvas {
     onReverseChanged: requestPaint()
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
-    onVisibleChanged: if (visible) requestPaint()
 
     onPaint: {
         const ctx = getContext("2d")
@@ -49,18 +48,18 @@ Canvas {
             ctx.lineWidth = 1
             const step = Math.max(12, root.gridStep)
             const arm = root.crossSize
+            ctx.beginPath()
             for (let gx = step * 0.5; gx < width; gx += step) {
                 for (let gy = step * 0.5; gy < height; gy += step) {
                     const cx = Math.round(gx) + 0.5
                     const cy = Math.round(gy) + 0.5
-                    ctx.beginPath()
                     ctx.moveTo(cx - arm, cy)
                     ctx.lineTo(cx + arm, cy)
                     ctx.moveTo(cx, cy - arm)
                     ctx.lineTo(cx, cy + arm)
-                    ctx.stroke()
                 }
             }
+            ctx.stroke()
             return
         }
 

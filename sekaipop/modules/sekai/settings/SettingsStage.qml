@@ -6,8 +6,8 @@ import qs.modules.common.widgets
 import qs.modules.sekai.wallpaperSelector
 
 // Flat 2D cyberpunk stage hosting SettingsFace.qml and WallpaperFace.qml.
-// Zero 2.5D perspective or 3D PhoneBody extrusion; Settings retains a clean
-// pure-2D flip-turn animation (`flipAngle` + `pop` + `wob` + `alpha`).
+// Zero 2.5D perspective, rotation, or wobble; uses a crisp pure-2D zoom + fade
+// entrance and exit (`pop` + `alpha`).
 Item {
     id: root
 
@@ -26,18 +26,16 @@ Item {
     property real faceWidth: 1440
     property real faceHeight: 760
     property real cornerRadius: mt.settingsCornerRadius
-    property real popFrom: 0.62
+    property real popFrom: 0.90
 
     property real fit: 1
     property real centerX: width * 0.5
     property real centerY: height * 0.5
     property real pixelRatio: 1
 
-    // Pure 2D animation properties driven by SettingsOverlay
+    // Pure 2D zoom + fade animation properties driven by SettingsOverlay
     property real pop: 1
     property real alpha: 1
-    property real flipAngle: 0
-    property real wob: 0
     property bool moving: false
 
     readonly property alias face: face
@@ -79,7 +77,9 @@ Item {
         }
     }
 
-    // Centered pivot with pure 2D scale & flip-turn rotation (zero 3D matrix)
+    // Centered pivot with crisp pure-2D zoom + fade (zero rotation/wobble/3D).
+    // Kept visible: true so QtQuick retains QSGNode trees while closed at opacity 0
+    // (0 GPU draw calls when opacity == 0, instant frame-0 open).
     Item {
         id: pivot
 
@@ -87,16 +87,30 @@ Item {
         y: Math.round(root.centerY)
         opacity: root.alpha
         scale: (root.popFrom + (1 - root.popFrom) * root.pop) * root.fit
-        rotation: root.flipAngle + root.wob
-        visible: opacity > 0.001
 
         Item {
-            id: panelFrame
+            id: panelLayer
+            readonly property real pad: 16
+            x: -(root.faceWidth * 0.5 + pad)
+            y: -(root.faceHeight * 0.5 + pad)
+            width: root.faceWidth + pad * 2
+            height: root.faceHeight + pad * 2
+            // Snapshot the entire 600-node panel to one 1x GPU texture only while
+            // zooming/fading so it composites as a single quad at full refresh rate.
+            layer.enabled: root.moving
+            layer.smooth: true
+            layer.textureSize: Qt.size(
+                Math.max(1, Math.ceil(width * root.fit * root.pixelRatio)),
+                Math.max(1, Math.ceil(height * root.fit * root.pixelRatio))
+            )
 
-            x: -root.faceWidth * 0.5
-            y: -root.faceHeight * 0.5
-            width: root.faceWidth
-            height: root.faceHeight
+            Item {
+                id: panelFrame
+
+                x: panelLayer.pad
+                y: panelLayer.pad
+                width: root.faceWidth
+                height: root.faceHeight
 
             // Consume clicks inside the panel so they don't hit the background click-away scrim.
             MouseArea {
@@ -162,7 +176,7 @@ Item {
                 id: wallLoader
 
                 anchors.fill: parent
-                active: root.active && (root.wallpapersUp || root.contentK > 0.001)
+                active: (root.active || root.moving) && (root.wallpapersUp || root.contentK > 0.001)
                 asynchronous: true
 
                 readonly property real ready: wallLoader.status === Loader.Ready ? 1 : 0
@@ -195,6 +209,7 @@ Item {
                         onCloseRequested: root.wallpapersCloseRequested()
                     }
                 }
+            }
             }
         }
     }

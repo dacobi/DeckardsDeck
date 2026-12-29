@@ -664,6 +664,9 @@ Item {
     }
 
     // ===== backdrop, inside the glass =====
+    readonly property real innerMaskRadius: Math.max(0, face.cornerRadius - face.screenInset)
+    readonly property bool needsRoundMask: face.innerMaskRadius > 0.5
+
     Item {
         id: screenArea
 
@@ -672,13 +675,14 @@ Item {
         width: face.width - 2 * face.screenInset
         height: face.height - 2 * face.screenInset
         z: -10
+        clip: !face.needsRoundMask
 
-        layer.enabled: true
+        layer.enabled: face.needsRoundMask
         layer.smooth: true
-        layer.textureSize: Qt.size(Math.ceil(width * face.renderScale * 2),
-                                   Math.ceil(height * face.renderScale * 2))
+        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * face.renderScale)),
+                                   Math.max(1, Math.ceil(height * face.renderScale)))
         layer.effect: MultiEffect {
-            maskEnabled: true
+            maskEnabled: face.needsRoundMask
             maskSource: screenMask
         }
 
@@ -695,15 +699,15 @@ Item {
         width: screenArea.width
         height: screenArea.height
         visible: false
-        layer.enabled: true
+        layer.enabled: face.needsRoundMask
         layer.smooth: true
-        layer.textureSize: Qt.size(Math.ceil(width * face.renderScale * 2),
-                                   Math.ceil(height * face.renderScale * 2))
+        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * face.renderScale)),
+                                   Math.max(1, Math.ceil(height * face.renderScale)))
 
         Rectangle {
             anchors.fill: parent
             color: "black"
-            radius: Math.max(0, face.cornerRadius - face.screenInset)
+            radius: face.innerMaskRadius
             antialiasing: true
         }
     }

@@ -58,13 +58,61 @@ Item {
     // (If hyprctl is unavailable the answer is never read and `shown` rules, as before.)
     property bool pointerOver: true
     property bool dismissed: false
-    readonly property bool pointerActive: root.shown && root.pointerOver
+    readonly property bool isBarWin: root.barWindow !== null && root.barWindow.barPosition !== undefined
+    readonly property bool probeHovered: root.isBarWin && root.host !== null
+        && typeof root.barWindow.hoverProbeContains === "function"
+        && root.barWindow.hoverProbeContains(root.host)
+    readonly property bool effectiveShown: root.shown || (root.isBarWin && (moveTracker.hovered || root.probeHovered))
+    readonly property bool pointerActive: root.effectiveShown && root.pointerOver
+    readonly property bool wantVisible: root.effectiveShown && root.pointerOver && !root.dismissed && root.text !== ""
+    property bool lingering: false
+    property bool snapOut: false
 
-    onShownChanged: {
-        if (shown) {
+    Timer {
+        id: lingerTimer
+        interval: 350
+        repeat: false
+        onTriggered: root.lingering = false
+    }
+
+    onProbeHoveredChanged: {
+        if (root.probeHovered) {
+            root.dismissed = false
+            root.pointerOver = true
+        }
+    }
+
+    onWantVisibleChanged: {
+        if (root.wantVisible) {
+            root.snapOut = false
+            lingerTimer.stop()
+            root.lingering = true
+            PopupHandoff.claimTip(root)
+        } else if (root.dismissed || root.text === "") {
+            lingerTimer.stop()
+            root.lingering = false
+        } else if (root.lingering) {
+            lingerTimer.restart()
+        }
+    }
+
+    Connections {
+        target: PopupHandoff
+        function onTipSerialChanged() {
+            if (PopupHandoff.activeTip !== root && (root.lingering || root.fade > 0)) {
+                root.snapOut = true
+                lingerTimer.stop()
+                root.lingering = false
+                Qt.callLater(() => root.snapOut = false)
+            }
+        }
+    }
+
+    onEffectiveShownChanged: {
+        if (effectiveShown) {
             root.pointerOver = true   // a fresh hover: the pointer is on the module
         } else {
-            root.dismissed = false    // a real leave: the next hover may show it again
+            root.dismissed = false    // a real leave (or overlay opened): next hover shows it again
             root.lastMoveX = -99999
             root.lastMoveY = -99999
         }
@@ -78,12 +126,15 @@ Item {
     // Once the cursor has been seen outside the module, a press-dismissal is over too:
     // coming back is a new hover (this is what lets a stale `shown` recover).
     onPointerOverChanged: {
-        if (!pointerOver)
+        if (!pointerOver) {
             root.dismissed = false
+            if (root.probeHovered && root.barWindow && typeof root.barWindow.clearHoverProbe === "function")
+                root.barWindow.clearHoverProbe()
+        }
     }
 
     function checkPointer(raw) {
-        if (!root.shown || !root.host)
+        if (!root.effectiveShown || !root.host)
             return
         let p
         try {
@@ -98,7 +149,7 @@ Item {
         // Hyprland gives the cursor in layout coordinates. Account for both
         // edge-anchored windows (bottom/right) and compositor-applied exclusive
         // zone offsets (e.g. a top Bar shifting a left/right ExclusionMode.Normal
-        // PanelWindow down by `windowOffsetY`).
+        // PanelWindow down by `windowOffsetY`), WITHOUT shifting the Top/Left Bar itself.
         let ox = scr.x
         let oy = scr.y
         if (win.windowOffsetX !== undefined && win.windowOffsetY !== undefined) {
@@ -107,12 +158,12 @@ Item {
         } else {
             if (root.barPosition === "right")
                 ox += Math.max(0, scr.width - win.width)
-            else if (win.width < scr.width && BarPositionService.position === "left")
+            else if (root.barPosition !== "left" && win.width < scr.width && BarPositionService.position === "left")
                 ox += Math.min(scr.width - win.width, Math.round(BarPositionService.reserved * root.uiScale))
 
             if (root.barPosition === "bottom")
                 oy += Math.max(0, scr.height - win.height)
-            else if (win.height < scr.height && BarPositionService.position === "top")
+            else if (root.barPosition !== "top" && win.height < scr.height && BarPositionService.position === "top")
                 oy += Math.min(scr.height - win.height, Math.round(BarPositionService.reserved * root.uiScale))
         }
         const a = root.host.mapToItem(null, 0, 0)
@@ -139,6 +190,10 @@ Item {
     HoverHandler {
         id: moveTracker
         parent: root.host
+        onHoveredChanged: {
+            if (!hovered)
+                root.dismissed = false
+        }
         onPointChanged: {
             const px = point.position.x
             const py = point.position.y
@@ -153,7 +208,7 @@ Item {
     Timer {
         interval: root.pointerOver ? 70 : 220
         repeat: true
-        running: root.shown && root.text !== ""
+        running: root.effectiveShown && root.text !== ""
         onTriggered: {
             if (!cursorProbe.running)
                 cursorProbe.running = true
@@ -168,18 +223,20 @@ Item {
         }
     }
 
-    // Fades in and out like before; the window is only mapped while it is visible.
-    property real fade: shown && pointerOver && !dismissed && text !== "" ? 1 : 0
+    // Fades in and out cleanly; lingers 350ms after hover leaves unless another pill
+    // claims the active tooltip (which snaps this one away in 0ms with zero overlap).
+    property real fade: (root.wantVisible || root.lingering) && !root.dismissed && root.text !== "" ? 1 : 0
     Behavior on fade {
+        enabled: !root.snapOut
         NumberAnimation { duration: 120 }
     }
 
     // The module's box in the bar window's real pixels (mapToItem folds in the
     // ScaleHost scale). The tag is centred on the middle of the side that faces the
-    // inside of the screen. `void root.shown` re-reads it each time the tag is about
+    // inside of the screen. `void root.effectiveShown` re-reads it each time the tag is about
     // to show, because the module can have moved since the last time.
     readonly property rect hostRect: {
-        void root.shown
+        void root.effectiveShown
         void root.text
         if (!root.host)
             return Qt.rect(0, 0, 0, 0)
