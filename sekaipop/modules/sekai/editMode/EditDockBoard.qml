@@ -9,9 +9,10 @@ import qs.modules.common.widgets
 // the BAR tab's Style / Position (EditPickKey.qml), laid out loose on the shelf
 // with open space between them: no card, border or lane round any of it.
 //
-//   STYLE          float / transparent / capsule    SettingsService "dock.style"
-//   POSITION       bottom / top / left / right      SettingsService "dock.position"
-//   HIDING         always shown / auto-hide / smart SettingsService "dock.hideMode"
+//   STYLE          float / transparent / capsule        SettingsService "dock.style"
+//   POSITION       top / bottom / left / right / decked SettingsService "dock.position"
+//   ALIGN          left/center/right or up/center/down  SettingsService "dock.align"
+//   HIDING         always shown / auto-hide / smart     SettingsService "dock.hideMode"
 //   ABOVE WINDOWS  keep it pinned above windows     PinnedAppsService.dockPinned
 //   TOOLS          Search / Files / Clipboard /     PinnedAppsService.hasTool / toggleTool
 //                  Shelf / Timer on or off the dock
@@ -33,11 +34,33 @@ Item {
     ]
 
     readonly property var positionOptions: [
-        { id: "bottom", label: "Bottom" },
         { id: "top", label: "Top" },
+        { id: "bottom", label: "Bottom" },
         { id: "left", label: "Left" },
-        { id: "right", label: "Right" }
+        { id: "right", label: "Right" },
+        { id: "decked", label: "Decked" }
     ]
+
+    readonly property string curPos: String(SettingsService.get("dock.position") || "bottom")
+    readonly property bool isDecked: root.curPos === "decked"
+    readonly property bool isVerticalEdge: root.curPos === "left" || root.curPos === "right"
+    readonly property string curAlign: {
+        const v = String(SettingsService.get("dock.align") || "center").toLowerCase()
+        if (v === "start" || v === "left" || v === "up") return "start"
+        if (v === "end" || v === "right" || v === "down") return "end"
+        return "center"
+    }
+    readonly property var alignOptions: root.isVerticalEdge
+        ? [
+            { id: "start",  label: "Up" },
+            { id: "center", label: "Center" },
+            { id: "end",    label: "Down" }
+        ]
+        : [
+            { id: "start",  label: "Left" },
+            { id: "center", label: "Center" },
+            { id: "end",    label: "Right" }
+        ]
 
     readonly property var hideOptions: [
         { id: "off", label: "Always shown", icon: "visibility" },
@@ -79,6 +102,7 @@ Item {
     property string toolHover: ""
     property string styleHover: ""
     property string positionHover: ""
+    property string alignHover: ""
     property string hideHover: ""
     property bool pinHover: false
 
@@ -119,7 +143,8 @@ Item {
                         required property var modelData
 
                         // Drawn on the edge the dock is on now, so the picture matches the dock.
-                        edge: SettingsService.get("dock.position")
+                        edge: root.isDecked ? "bottom" : root.curPos
+                        align: root.isDecked ? "center" : root.curAlign
                         variant: modelData.id
                         on: SettingsService.get("dock.style") === modelData.id
                         onPicked: SettingsService.set("dock.style", modelData.id)
@@ -139,8 +164,13 @@ Item {
 
             EditPickHead {
                 title: "POSITION"
-                value: root.labelFor(root.positionOptions,
-                    root.positionHover !== "" ? root.positionHover : SettingsService.get("dock.position"))
+                value: {
+                    const p = root.positionHover !== "" ? root.positionHover : root.curPos
+                    const lbl = root.labelFor(root.positionOptions, p)
+                    if (p === "decked")
+                        return lbl + " · Cyberdeck"
+                    return lbl
+                }
             }
 
             Row {
@@ -153,7 +183,8 @@ Item {
                         required property var modelData
 
                         edge: modelData.id
-                        on: SettingsService.get("dock.position") === modelData.id
+                        align: modelData.id === root.curPos && !root.isDecked ? root.curAlign : "center"
+                        on: root.curPos === modelData.id
                         onPicked: SettingsService.set("dock.position", modelData.id)
                         onHoveredChanged: {
                             if (hovered)
@@ -167,12 +198,48 @@ Item {
         }
 
         Column {
+            visible: !root.isDecked
+            spacing: 9
+
+            EditPickHead {
+                title: "ALIGN"
+                value: root.labelFor(root.positionOptions, root.curPos)
+                    + " " + root.labelFor(root.alignOptions,
+                        root.alignHover !== "" ? root.alignHover : root.curAlign)
+            }
+
+            Row {
+                spacing: 8
+
+                Repeater {
+                    model: root.alignOptions
+
+                    EditPickKey {
+                        required property var modelData
+
+                        edge: root.curPos
+                        align: modelData.id
+                        on: root.curAlign === modelData.id
+                        onPicked: SettingsService.set("dock.align", modelData.id)
+                        onHoveredChanged: {
+                            if (hovered)
+                                root.alignHover = modelData.id
+                            else if (root.alignHover === modelData.id)
+                                root.alignHover = ""
+                        }
+                    }
+                }
+            }
+        }
+
+        Column {
             spacing: 9
 
             EditPickHead {
                 title: "HIDING"
-                value: PinnedAppsService.dockPinned && root.hideHover === "" ? "Off while pinned"
-                    : root.labelFor(root.hideOptions, root.hideHover !== "" ? root.hideHover : root.hideNow)
+                value: root.isDecked ? "Inside Cyberdeck"
+                    : (PinnedAppsService.dockPinned && root.hideHover === "" ? "Off while pinned"
+                        : root.labelFor(root.hideOptions, root.hideHover !== "" ? root.hideHover : root.hideNow))
             }
 
             Row {
@@ -206,7 +273,8 @@ Item {
 
             EditPickHead {
                 title: "ABOVE WINDOWS"
-                value: PinnedAppsService.dockPinned ? "Pinned" : "Under windows"
+                value: root.isDecked ? "Inside Cyberdeck"
+                    : (PinnedAppsService.dockPinned ? "Pinned" : "Under windows")
             }
 
             Row {

@@ -689,6 +689,7 @@ ShellRoot {
             notificationSource: notificationState
             settingsOverlay: settingsEntry
             picker: wallpaperEntry
+            launcher: cyberLauncher
         }
     }
 
@@ -726,6 +727,10 @@ ShellRoot {
                 return list
             const every = SettingsService.flag("dock.perMonitor")
             const saved = SettingsService.get("dock.position")
+            // Decked mode: the dock lives inside the Cyberdeck (ControlCenterPopup)
+            // as a pinned-only drawer and does not spawn a standalone edge window.
+            if (saved === "decked")
+                return list
             const pos = (saved === "left" || saved === "right" || saved === "top") ? saved : "bottom"
             // With one dock, dock.screen (a monitor name, e.g. "HDMI-A-1") picks its monitor;
             // empty or not connected = Main screen (displays.main), else the first one.
@@ -1008,8 +1013,18 @@ ShellRoot {
         }
 
         function position(edge: string): void {
-            if (edge === "bottom" || edge === "top" || edge === "left" || edge === "right")
+            if (edge === "bottom" || edge === "top" || edge === "left" || edge === "right" || edge === "decked")
                 SettingsService.set("dock.position", edge)
+        }
+
+        function align(dir: string): void {
+            const d = String(dir || "").toLowerCase()
+            if (d === "start" || d === "left" || d === "up")
+                SettingsService.set("dock.align", "start")
+            else if (d === "end" || d === "right" || d === "down")
+                SettingsService.set("dock.align", "end")
+            else if (d === "center")
+                SettingsService.set("dock.align", "center")
         }
 
         function style(name: string): void {

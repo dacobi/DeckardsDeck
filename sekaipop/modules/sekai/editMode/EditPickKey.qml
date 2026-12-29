@@ -19,8 +19,9 @@ Item {
     // This monitor's theme: Theme.of() gives the shell's own unless the monitor has one.
     readonly property var mt: Theme.of(QsWindow.window)
 
-    // A screen drawing: which edge, and (optionally) which bar look.
+    // A screen drawing: which edge, alignment along that edge, and (optionally) which bar look.
     property string edge: "top"
+    property string align: "center"
     property string variant: ""
     // Or an icon instead of the drawing.
     property string icon: ""
@@ -54,6 +55,7 @@ Item {
             width: 30
             height: 20
             edge: pk.edge
+            align: pk.align
             variant: pk.variant
             color: pk.on ? mt.colBorder : mt.pInk
         }

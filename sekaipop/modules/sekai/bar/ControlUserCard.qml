@@ -22,12 +22,15 @@ Item {
     property real uploadBps: 0
     property bool editing: false
     property bool powerOpen: false
+    property bool dockDecked: false
+    property bool dockOpen: false
     property string screenName: ""
 
     signal settingsRequested()
     signal refreshRequested()
     signal editToggled()
     signal powerToggled()
+    signal dockToggled()
 
     width: 340
     height: 360
@@ -437,77 +440,148 @@ Item {
         }
     }
 
-    // ===== Dedicated Cyberpunk Power / Session Toggle Button =====
-    Item {
-        id: powerBtn
+    // ===== Dedicated Cyberpunk Power / Session (+ shared Deck button when Dock is Decked) =====
+    Row {
+        id: bottomActionRow
         x: 16
         y: 300
         width: card.width - 32
         height: 46
+        spacing: card.dockDecked ? 8 : 0
 
-        CyberBox {
-            anchors.fill: parent
-            cutTR: 12
-            cutBL: 10
-            fillColor: card.powerOpen
-                ? card.mt.accentFrame
-                : (pwrMa.containsMouse
-                    ? Qt.rgba(card.mt.accentFrame.r, card.mt.accentFrame.g, card.mt.accentFrame.b, 0.32)
-                    : Qt.rgba(card.mt.accentFrame.r, card.mt.accentFrame.g, card.mt.accentFrame.b, 0.14))
-            borderColor: card.powerOpen
-                ? card.mt.accentYellow
-                : (pwrMa.containsMouse ? card.mt.accentCyan : card.mt.accentFrame)
-            borderWidth: card.powerOpen ? 2 : 1.5
-        }
+        Item {
+            id: powerBtn
+            width: card.dockDecked ? 174 : bottomActionRow.width
+            height: 46
 
-        // Left glowing LED accent bar
-        Rectangle {
-            x: 2
-            y: 6
-            width: 4
-            height: parent.height - 16
-            color: card.powerOpen ? card.mt.accentYellow : card.mt.accentCyan
-        }
+            CyberBox {
+                anchors.fill: parent
+                cutTR: 12
+                cutBL: 10
+                fillColor: card.powerOpen
+                    ? card.mt.accentFrame
+                    : (pwrMa.containsMouse
+                        ? Qt.rgba(card.mt.accentFrame.r, card.mt.accentFrame.g, card.mt.accentFrame.b, 0.32)
+                        : Qt.rgba(card.mt.accentFrame.r, card.mt.accentFrame.g, card.mt.accentFrame.b, 0.14))
+                borderColor: card.powerOpen
+                    ? card.mt.accentYellow
+                    : (pwrMa.containsMouse ? card.mt.accentCyan : card.mt.accentFrame)
+                borderWidth: card.powerOpen ? 2 : 1.5
+            }
 
-        Row {
-            anchors.left: parent.left
-            anchors.leftMargin: 16
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 10
-
-            MaterialIcon {
-                anchors.verticalCenter: parent.verticalCenter
-                name: "power_settings_new"
-                size: 20
+            // Left glowing LED accent bar
+            Rectangle {
+                x: 2
+                y: 6
+                width: 4
+                height: parent.height - 16
                 color: card.powerOpen ? card.mt.accentYellow : card.mt.accentCyan
             }
 
-            Text {
+            Row {
+                anchors.left: parent.left
+                anchors.leftMargin: card.dockDecked ? 12 : 16
                 anchors.verticalCenter: parent.verticalCenter
-                text: card.powerOpen ? "SESSION // POWER [ACTIVE]" : "SESSION // POWER CONTROLS"
-                color: card.powerOpen ? "#ffffff" : card.mt.pInk
-                font.family: card.mt.monoFontFamily
-                font.pixelSize: 11
-                font.weight: Font.Black
-                font.letterSpacing: 1.0
+                spacing: card.dockDecked ? 7 : 10
+
+                MaterialIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "power_settings_new"
+                    size: card.dockDecked ? 18 : 20
+                    color: card.powerOpen ? card.mt.accentYellow : card.mt.accentCyan
+                }
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: card.dockDecked
+                        ? (card.powerOpen ? "POWER [ON]" : "SESSION // POWER")
+                        : (card.powerOpen ? "SESSION // POWER [ACTIVE]" : "SESSION // POWER CONTROLS")
+                    color: card.powerOpen ? "#ffffff" : card.mt.pInk
+                    font.family: card.mt.monoFontFamily
+                    font.pixelSize: card.dockDecked ? 10 : 11
+                    font.weight: Font.Black
+                    font.letterSpacing: card.dockDecked ? 0.6 : 1.0
+                }
+            }
+
+            MaterialIcon {
+                visible: !card.dockDecked
+                anchors.right: parent.right
+                anchors.rightMargin: 14
+                anchors.verticalCenter: parent.verticalCenter
+                name: card.powerOpen ? "expand_less" : "bolt"
+                size: 18
+                color: card.powerOpen ? card.mt.accentYellow : card.mt.accentCyan
+            }
+
+            MouseArea {
+                id: pwrMa
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: card.powerToggled()
             }
         }
 
-        MaterialIcon {
-            anchors.right: parent.right
-            anchors.rightMargin: 14
-            anchors.verticalCenter: parent.verticalCenter
-            name: card.powerOpen ? "expand_less" : "bolt"
-            size: 18
-            color: card.powerOpen ? card.mt.accentYellow : card.mt.accentCyan
-        }
+        // Decked Dock toggle button (shares the bottom row when dock.position === "decked")
+        Item {
+            id: deckBtn
+            visible: card.dockDecked
+            width: bottomActionRow.width - powerBtn.width - bottomActionRow.spacing
+            height: 46
 
-        MouseArea {
-            id: pwrMa
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: card.powerToggled()
+            CyberBox {
+                anchors.fill: parent
+                cutTR: 12
+                cutBL: 10
+                fillColor: card.dockOpen
+                    ? card.mt.accentCyan
+                    : (deckMa.containsMouse
+                        ? Qt.rgba(card.mt.accentCyan.r, card.mt.accentCyan.g, card.mt.accentCyan.b, 0.28)
+                        : Qt.rgba(card.mt.accentCyan.r, card.mt.accentCyan.g, card.mt.accentCyan.b, 0.12))
+                borderColor: card.dockOpen
+                    ? card.mt.accentYellow
+                    : (deckMa.containsMouse ? card.mt.accentYellow : card.mt.accentCyan)
+                borderWidth: card.dockOpen ? 2 : 1.5
+            }
+
+            Rectangle {
+                x: 2
+                y: 6
+                width: 4
+                height: parent.height - 16
+                color: card.dockOpen ? card.mt.accentYellow : card.mt.accentMint
+            }
+
+            Row {
+                anchors.centerIn: parent
+                spacing: 6
+
+                MaterialIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "dock_to_bottom"
+                    size: 18
+                    color: card.dockOpen ? "#050a10" : card.mt.accentCyan
+                }
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: card.dockOpen ? "DECK [ON]" : "DECK"
+                    color: card.dockOpen ? "#050a10" : card.mt.pInk
+                    font.family: card.mt.monoFontFamily
+                    font.pixelSize: 10
+                    font.weight: Font.Black
+                    font.letterSpacing: 0.8
+                }
+            }
+
+            MouseArea {
+                id: deckMa
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: card.dockToggled()
+            }
         }
     }
 }

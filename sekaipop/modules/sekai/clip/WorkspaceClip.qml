@@ -5,6 +5,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Widgets
 import Quickshell.Hyprland
+import Quickshell.Services.Mpris
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -393,6 +394,7 @@ PanelWindow {
         || anchorHover.hovered
         || (clipWin.anchorMenuOpen && anchorMenu.hovered)
         || (clipWin.appMenuOpen && appMenu.hovered)
+        || (mediaCard.visible && (clipWin.mediaCardHovered || mediaCard.hovered))
     readonly property bool shrinkHoverCharging: clipWin.autoShrink && clipWin.shrinkHoverOpen
         && clipWin.collapsed && clipWin.anchorHovered && !clipWin.editing && clipWin.shrinkHoverDelayMs > 0
     readonly property bool iconsHidden: clipWin.collapsed && !clipWin.editing
@@ -502,7 +504,77 @@ PanelWindow {
         clipWin.anchorMenuOpen = false
         clipWin.appMenuOpen = false
         clipWin.appMenuClass = ""
+        clipWin.mediaCardOn = false
+        clipWin.mediaKeyHot = false
+        mediaOpenTimer.stop()
+        mediaCloseTimer.stop()
     }
+
+    // ===== Coinhabited Media Applet (Decked Dock mode) =====
+    MediaSlotAdapter {
+        id: mediaAdapter
+    }
+
+    property bool mediaKeyHot: false
+    property bool mediaCardOn: false
+    property bool mediaCardHovered: false
+    property var mediaSlotItem: null
+    property real mediaAnchorX: 0
+    property real mediaAnchorY: 0
+
+    function placeMediaCard() {
+        if (!clipWin.mediaSlotItem)
+            return
+        const pt = clipWin.mediaSlotItem.mapToItem(overlay, clipWin.mediaSlotItem.width / 2, clipWin.mediaSlotItem.height / 2)
+        clipWin.mediaAnchorX = pt.x
+        clipWin.mediaAnchorY = pt.y
+    }
+
+    function mediaSlotHover(slotItem, playerObj, on) {
+        if (on && playerObj && mediaAdapter.active) {
+            clipWin.mediaSlotItem = slotItem
+            mediaAdapter.player = playerObj
+            clipWin.mediaKeyHot = true
+            mediaCloseTimer.stop()
+            if (clipWin.mediaCardOn)
+                clipWin.placeMediaCard()
+            else
+                mediaOpenTimer.restart()
+        } else if (!on && (!slotItem || clipWin.mediaSlotItem === slotItem)) {
+            clipWin.mediaKeyHot = false
+            mediaOpenTimer.stop()
+            mediaCloseTimer.restart()
+        }
+    }
+
+    Timer {
+        id: mediaOpenTimer
+        interval: 180
+        onTriggered: {
+            if (clipWin.mediaKeyHot && mediaAdapter.player !== null && mediaAdapter.active) {
+                clipWin.placeMediaCard()
+                clipWin.mediaCardOn = true
+            }
+        }
+    }
+
+    Timer {
+        id: mediaCloseTimer
+        interval: 300
+        onTriggered: {
+            if (!clipWin.mediaCardHovered && !clipWin.mediaKeyHot)
+                clipWin.mediaCardOn = false
+        }
+    }
+
+    readonly property bool mediaCardVisible: clipWin.mediaCardOn
+        && mediaAdapter.active
+        && mediaAdapter.present
+        && !clipWin.editing
+        && !clipWin.tucked
+        && !clipWin.iconsHidden
+        && !clipWin.anchorMenuOpen
+        && !clipWin.appMenuOpen
 
     HyprlandFocusGrab {
         windows: [clipWin]
@@ -730,6 +802,7 @@ PanelWindow {
         || hideGrace.running
         || clipWin.anchorMenuOpen
         || clipWin.appMenuOpen
+        || clipWin.mediaCardVisible
 
     property bool animReady: false
     Timer {
@@ -756,6 +829,7 @@ PanelWindow {
         || clipWin.attachedLauncherHover
         || clipWin.anchorMenuOpen
         || clipWin.appMenuOpen
+        || clipWin.mediaCardVisible
         || clipWin.editing
         || clipWin.peeked
     property bool idleFaded: false
@@ -1274,6 +1348,14 @@ PanelWindow {
     }
 
     Item {
+        id: mediaCardMask
+        x: mediaCard.visible ? Math.max(0, Math.round(mediaCard.maskX * clipWin.uiScale)) : 0
+        y: mediaCard.visible ? Math.max(0, Math.round(mediaCard.maskY * clipWin.uiScale)) : 0
+        width: mediaCard.visible ? Math.max(0, Math.ceil(mediaCard.maskW * clipWin.uiScale)) : 0
+        height: mediaCard.visible ? Math.max(0, Math.ceil(mediaCard.maskH * clipWin.uiScale)) : 0
+    }
+
+    Item {
         id: alignToolbarMask
         readonly property real k: clipWin.uiScale * stage.scale
         x: alignToolbar.visible ? Math.max(0, Math.round(stage.x + alignToolbar.x * k)) : 0
@@ -1292,6 +1374,7 @@ PanelWindow {
             Region { item: hotMask },
             Region { item: anchorMenuMask },
             Region { item: appMenuMask },
+            Region { item: mediaCardMask },
             Region { item: alignToolbarMask }
         ]
     }
@@ -2028,6 +2111,19 @@ PanelWindow {
                         readonly property bool focused: keySlot.running && clipWin.workspaceRunning.focused === keySlot.modelData.class
                         readonly property bool allMin: keySlot.running && keySlot.runInfo.minCount === keySlot.runInfo.count
                         readonly property int winCount: keySlot.runInfo ? keySlot.runInfo.count : 0
+                        readonly property var mediaPlayer: mediaAdapter.playerForSlot(keySlot.runInfo, keySlot.modelData, false)
+                        readonly property bool mediaPlaying: keySlot.mediaPlayer !== null
+                            && keySlot.mediaPlayer.playbackState === MprisPlaybackState.Playing
+                        readonly property bool mediaHovering: keySlot.mediaPlayer !== null
+                            && (keyHover.hovered || mediaBadge.hovered) && !clipWin.editing
+
+                        onMediaHoveringChanged: clipWin.mediaSlotHover(keySlot, keySlot.mediaPlayer, keySlot.mediaHovering)
+                        onMediaPlayerChanged: {
+                            if (keySlot.mediaPlayer === null && clipWin.mediaSlotItem === keySlot)
+                                clipWin.mediaSlotHover(keySlot, null, false)
+                            else if (keySlot.mediaHovering)
+                                clipWin.mediaSlotHover(keySlot, keySlot.mediaPlayer, true)
+                        }
 
                         readonly property real restOffset: clipWin.liveAxisCoord(clipWin.slotOffset(keySlot.index), clipWin.keySize)
 
@@ -2092,8 +2188,10 @@ PanelWindow {
                                     ? (mt.edgy ? Qt.tint(mt.chipFill, Qt.rgba(mt.accentCyan.r, mt.accentCyan.g, mt.accentCyan.b, 0.14)) : mt.chipFill)
                                     : (mt.edgy ? mt.chipFill : mt.surface))
                             ringColorTop: keySlot.focused ? mt.accentCyan
-                                : (keyHover.hovered ? mt.accentCyan
-                                    : (keySlot.running ? mt.accentMint : (mt.edgy ? mt.hudBorder : mt.ringWhite)))
+                                : (keySlot.mediaPlaying ? mt.accentCyan
+                                    : (keyHover.hovered ? mt.accentCyan
+                                        : (keySlot.mediaPlayer !== null ? Qt.alpha(mt.accentCyan, 0.58)
+                                            : (keySlot.running ? mt.accentMint : (mt.edgy ? mt.hudBorder : mt.ringWhite)))))
                             ringColorBottom: ringColorTop
                             shadowDx: 0
                             shadowDy: mt.edgy ? 2 : 3
@@ -2147,11 +2245,22 @@ PanelWindow {
 
                         BarTip {
                             z: -1
-                            shown: keyHover.hovered && !clipWin.appMenuOpen && !clipWin.editing
+                            shown: keyHover.hovered && keySlot.mediaPlayer === null && !clipWin.appMenuOpen && !clipWin.editing
                             pressed: keyArea.pressed
                             text: (keySlot.modelData ? keySlot.modelData.name : "")
                                 + (keySlot.winCount > 1 ? " (" + keySlot.winCount + ")" : "")
                             barPosition: clipWin.position
+                        }
+
+                        MediaSlotBadge {
+                            id: mediaBadge
+                            player: keySlot.mediaPlayer
+                            capsule: clipWin.capKeys
+                            keySize: clipWin.keySize
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            anchors.rightMargin: -2
+                            anchors.bottomMargin: -2
                         }
 
                         MouseArea {
@@ -2450,6 +2559,23 @@ PanelWindow {
                     open: clipWin.appMenuOpen && !clipWin.editing
                     rows: clipWin.appMenuRows
                     onPicked: id => clipWin.appMenuPicked(id)
+                }
+
+                DockMediaCard {
+                    id: mediaCard
+                    position: clipWin.position
+                    dockPill: pillBox
+                    anchorX: clipWin.mediaAnchorX
+                    anchorY: clipWin.mediaAnchorY
+                    open: clipWin.mediaCardVisible
+                    source: mediaAdapter
+                    onHoverStateChanged: on => {
+                        clipWin.mediaCardHovered = on
+                        if (on)
+                            mediaCloseTimer.stop()
+                        else
+                            mediaCloseTimer.restart()
+                    }
                 }
             }
         }

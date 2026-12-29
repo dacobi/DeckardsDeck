@@ -43,7 +43,10 @@ SettingsPage {
         { key: "bar.utilButtons", icon: "construction", label: "Utility keys" },
         { key: "bar.privacy", icon: "shield_with_heart", label: "Privacy (mic / screen share)" },
         { key: "bar.updates", icon: "system_update_alt", label: "Package updates" },
-        { key: "bar.discord", icon: "headset_mic", label: "Discord call" }
+        { key: "bar.discord", icon: "headset_mic", label: "Discord call" },
+        { key: "bar.power", icon: "power_settings_new", label: "Power" },
+        { key: "bar.settings", icon: "settings", label: "Settings" },
+        { key: "bar.dock", icon: "dock_to_bottom", label: "Dock" }
     ]
 
     readonly property var utilKeys: [

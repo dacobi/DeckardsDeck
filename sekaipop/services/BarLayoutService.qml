@@ -60,7 +60,10 @@ Singleton {
         { id: "tray", label: "Tray", icon: "apps" },
         { id: "weather", label: "Weather", icon: "partly_cloudy_day" },
         { id: "date", label: "Date", icon: "calendar_month" },
-        { id: "clock", label: "Clock", icon: "schedule" }
+        { id: "clock", label: "Clock", icon: "schedule" },
+        { id: "power", label: "Power", icon: "power_settings_new" },
+        { id: "settings", label: "Settings", icon: "settings" },
+        { id: "dock", label: "Dock", icon: "dock_to_bottom" }
     ]
 
     readonly property var zoneNames: ["left", "center", "right"]
@@ -120,7 +123,7 @@ Singleton {
     // them takes room while it is off or has nothing to show.
     readonly property var defaults: ({
         left: ["activeWindow", "media", "tray"],
-        center: ["status", "weather", "workspaces", "clock", "date"],
+        center: ["status", "weather", "workspaces", "clock", "date", "power", "settings", "dock"],
         right: ["utilButtons", "resources", "battery", "privacy", "discord", "updates",
                 "notifications"]
     })

@@ -187,6 +187,15 @@ Item {
     // Notification & Status (Wi-Fi/BT/Sound) pills for Bar-anchored popouts.
     readonly property Item notificationToggle: notificationBell
     readonly property Item statusToggle: statusPill
+    readonly property Item powerToggle: powerPill
+    readonly property Item settingsToggle: settingsPill
+    readonly property Item dockToggle: dockPill
+
+    // Active states for Power, Settings, and Dock quick-action pills (fed by Bar.qml).
+    property bool powerActive: false
+    property bool settingsActive: false
+    property bool dockActive: false
+    property bool dockDecked: false
 
     // Plugins' entries (PluginBarItem.qml), fed by Bar.qml: [{ key: "plugin:<id>", st }],
     // one per plugin with `bar` in its manifest, its PluginState as plain data. Where each
@@ -213,7 +222,7 @@ Item {
     // (the same as BarLayoutService.defaults), until Bar.qml says otherwise.
     property var layout: ({
         left: ["activeWindow", "media", "tray"],
-        center: ["status", "weather", "workspaces", "clock", "date"],
+        center: ["status", "weather", "workspaces", "clock", "date", "power", "settings", "dock"],
         right: ["utilButtons", "resources", "battery", "keyboardLayout", "privacy", "discord", "updates",
                 "notifications"]
     })
@@ -421,6 +430,9 @@ Item {
         case "weather": return [weatherIndicator]
         case "date": return [dateIndicator]
         case "clock": return [clockButton]
+        case "power": return [powerPill]
+        case "settings": return [settingsPill]
+        case "dock": return [dockPill]
         }
         const p = status_Bar.pluginItems[id]
         return p ? [p] : []
@@ -486,6 +498,10 @@ Item {
     signal discordPanelRequested()
     // A plugin's entry was clicked (the left button): open or close its popup.
     signal pluginClicked(string key)
+    // Center bar quick-action pills: Power, Settings, Dock.
+    signal powerClicked()
+    signal settingsClicked()
+    signal dockClicked()
 
     // The pale ring between the navy outline and the white fill —
     // sampled straight from the old status_Bar_BG.png export (it's
@@ -1182,6 +1198,55 @@ Item {
             doNotDisturb: status_Bar.notificationsMuted
             barPosition: status_Bar.barPosition
             onClicked: status_Bar.notificationsToggleRequested()
+        }
+
+        BarActionPill {
+            id: powerPill
+            parent: status_Bar.zoneItem("power")
+            Layout.row: status_Bar.vertical ? status_Bar.slotOf("power") : 0
+            Layout.column: status_Bar.vertical ? 0 : status_Bar.slotOf("power")
+            visible: status_Bar.shows("power")
+            Layout.alignment: status_Bar.crossAlign
+            transform: Translate { y: status_Bar.liftY }
+            vertical: status_Bar.vertical
+            barPosition: status_Bar.barPosition
+            icon: "power_settings_new"
+            tipText: "Power & session"
+            active: status_Bar.powerActive
+            dangerTint: true
+            onClicked: status_Bar.powerClicked()
+        }
+
+        BarActionPill {
+            id: settingsPill
+            parent: status_Bar.zoneItem("settings")
+            Layout.row: status_Bar.vertical ? status_Bar.slotOf("settings") : 0
+            Layout.column: status_Bar.vertical ? 0 : status_Bar.slotOf("settings")
+            visible: status_Bar.shows("settings")
+            Layout.alignment: status_Bar.crossAlign
+            transform: Translate { y: status_Bar.liftY }
+            vertical: status_Bar.vertical
+            barPosition: status_Bar.barPosition
+            icon: "settings"
+            tipText: "Settings"
+            active: status_Bar.settingsActive
+            onClicked: status_Bar.settingsClicked()
+        }
+
+        BarActionPill {
+            id: dockPill
+            parent: status_Bar.zoneItem("dock")
+            Layout.row: status_Bar.vertical ? status_Bar.slotOf("dock") : 0
+            Layout.column: status_Bar.vertical ? 0 : status_Bar.slotOf("dock")
+            visible: status_Bar.shows("dock")
+            Layout.alignment: status_Bar.crossAlign
+            transform: Translate { y: status_Bar.liftY }
+            vertical: status_Bar.vertical
+            barPosition: status_Bar.barPosition
+            icon: "dock_to_bottom"
+            tipText: status_Bar.dockDecked ? "Decked Dock" : "Show Dock"
+            active: status_Bar.dockActive
+            onClicked: status_Bar.dockClicked()
         }
 
         // The tray pill, at the bar's 36px pill height: the pinned apps

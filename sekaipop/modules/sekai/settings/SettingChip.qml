@@ -31,6 +31,7 @@ Item {
     // Or a tiny screen drawing (see ScreenGlyph.qml): which edge the bar is
     // on, and optionally which style it has.
     property string glyphEdge: ""
+    property string glyphAlign: "center"
     property string glyphVariant: ""
     property bool selected: false
     property real minWidth: 0
@@ -112,6 +113,7 @@ Item {
                 width: 32
                 height: 22
                 edge: root.glyphEdge !== "" ? root.glyphEdge : "top"
+                align: root.glyphAlign
                 variant: root.glyphVariant
                 color: key.ink
             }

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Effects
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Services.Mpris
 import Quickshell.Widgets
 import Quickshell.Wayland
 import qs.services
@@ -169,6 +170,7 @@ PanelWindow {
     readonly property bool dragRemove: launcherWin.dragRemoveZoneOpen
     readonly property bool dragChargingRemove: launcherWin.dragging && !launcherWin.locked && launcherWin.dragOverAnchor && !launcherWin.dragRemoveReady
     readonly property bool barPointerInside: stripHover.hovered || anchorHover.hovered
+        || (mediaCard.visible && (launcherWin.mediaCardHovered || mediaCard.hovered))
     readonly property bool shrinkHoverCharging: launcherWin.iconsHidden && launcherWin.autoShrink && launcherWin.shrinkHoverOpen
         && launcherWin.shrinkHoverDelayMs > 0 && launcherWin.anchorHovered && !launcherWin.anchorMenuOpen
 
@@ -406,7 +408,79 @@ PanelWindow {
         launcherWin.anchorMenuOpen = false
         launcherWin.appMenuOpen = false
         launcherWin.appMenuIdx = -1
+        launcherWin.mediaCardOn = false
+        launcherWin.mediaKeyHot = false
+        mediaOpenTimer.stop()
+        mediaCloseTimer.stop()
     }
+
+    // ===== Coinhabited Media Applet (Decked Dock mode) =====
+    MediaSlotAdapter {
+        id: mediaAdapter
+    }
+
+    property bool mediaKeyHot: false
+    property bool mediaCardOn: false
+    property bool mediaCardHovered: false
+    property var mediaSlotItem: null
+    property real mediaAnchorX: 0
+    property real mediaAnchorY: 0
+
+    function placeMediaCard() {
+        if (!launcherWin.mediaSlotItem)
+            return
+        const pt = launcherWin.mediaSlotItem.mapToItem(overlay, launcherWin.mediaSlotItem.width / 2, launcherWin.mediaSlotItem.height / 2)
+        launcherWin.mediaAnchorX = pt.x
+        launcherWin.mediaAnchorY = pt.y
+    }
+
+    function mediaSlotHover(slotItem, playerObj, on) {
+        if (on && playerObj && mediaAdapter.active) {
+            launcherWin.mediaSlotItem = slotItem
+            mediaAdapter.player = playerObj
+            launcherWin.mediaKeyHot = true
+            mediaCloseTimer.stop()
+            if (launcherWin.mediaCardOn)
+                launcherWin.placeMediaCard()
+            else
+                mediaOpenTimer.restart()
+        } else if (!on && (!slotItem || launcherWin.mediaSlotItem === slotItem)) {
+            launcherWin.mediaKeyHot = false
+            mediaOpenTimer.stop()
+            mediaCloseTimer.restart()
+        }
+    }
+
+    Timer {
+        id: mediaOpenTimer
+        interval: 180
+        onTriggered: {
+            if (launcherWin.mediaKeyHot && mediaAdapter.player !== null && mediaAdapter.active) {
+                launcherWin.placeMediaCard()
+                launcherWin.mediaCardOn = true
+            }
+        }
+    }
+
+    Timer {
+        id: mediaCloseTimer
+        interval: 300
+        onTriggered: {
+            if (!launcherWin.mediaCardHovered && !launcherWin.mediaKeyHot)
+                launcherWin.mediaCardOn = false
+        }
+    }
+
+    readonly property bool mediaCardVisible: launcherWin.mediaCardOn
+        && mediaAdapter.active
+        && mediaAdapter.present
+        && !launcherWin.editing
+        && !launcherWin.tucked
+        && !launcherWin.iconsHidden
+        && !launcherWin.dragging
+        && !launcherWin.appPickerOpen
+        && !launcherWin.anchorMenuOpen
+        && !launcherWin.appMenuOpen
 
     HyprlandFocusGrab {
         windows: [launcherWin]
@@ -736,6 +810,7 @@ PanelWindow {
     readonly property bool attachedHoverActive: launcherWin.snappedToClip
         && (launcherWin.anyHover || launcherWin.barPointerInside
             || launcherWin.anchorMenuOpen || launcherWin.appMenuOpen
+            || launcherWin.mediaCardVisible
             || launcherWin.dragging || launcherWin.externalDragOver
             || launcherWin.pickingHere || launcherWin.editing)
 
@@ -761,6 +836,7 @@ PanelWindow {
         || hideGrace.running
         || launcherWin.anchorMenuOpen
         || launcherWin.appMenuOpen
+        || launcherWin.mediaCardVisible
 
     property bool animReady: false
     Timer {
@@ -1239,6 +1315,14 @@ PanelWindow {
     }
 
     Item {
+        id: mediaCardMask
+        x: mediaCard.visible ? Math.max(0, Math.round(mediaCard.maskX * launcherWin.uiScale)) : 0
+        y: mediaCard.visible ? Math.max(0, Math.round(mediaCard.maskY * launcherWin.uiScale)) : 0
+        width: mediaCard.visible ? Math.max(0, Math.ceil(mediaCard.maskW * launcherWin.uiScale)) : 0
+        height: mediaCard.visible ? Math.max(0, Math.ceil(mediaCard.maskH * launcherWin.uiScale)) : 0
+    }
+
+    Item {
         id: alignToolbarMask
         readonly property real k: launcherWin.uiScale * stage.scale
         x: alignToolbar.visible ? Math.max(0, Math.round(stage.x + alignToolbar.x * k)) : 0
@@ -1256,6 +1340,7 @@ PanelWindow {
             Region { item: hotMask },
             Region { item: anchorMenuMask },
             Region { item: appMenuMask },
+            Region { item: mediaCardMask },
             Region { item: alignToolbarMask }
         ]
     }
@@ -1830,6 +1915,20 @@ PanelWindow {
                         readonly property bool focused: keySlot.running && keySlot.runInfo.focused === true
                         readonly property bool allMin: keySlot.running && keySlot.runInfo.minCount === keySlot.runInfo.count
                         readonly property int winCount: keySlot.runInfo ? keySlot.runInfo.count : 0
+                        readonly property var mediaPlayer: mediaAdapter.playerForSlot(keySlot.runInfo, keySlot.modelData, true)
+                        readonly property bool mediaPlaying: keySlot.mediaPlayer !== null
+                            && keySlot.mediaPlayer.playbackState === MprisPlaybackState.Playing
+                        readonly property bool mediaHovering: keySlot.mediaPlayer !== null
+                            && (keyHover.hovered || mediaBadge.hovered)
+                            && !launcherWin.editing && !launcherWin.dragging
+
+                        onMediaHoveringChanged: launcherWin.mediaSlotHover(keySlot, keySlot.mediaPlayer, keySlot.mediaHovering)
+                        onMediaPlayerChanged: {
+                            if (keySlot.mediaPlayer === null && launcherWin.mediaSlotItem === keySlot)
+                                launcherWin.mediaSlotHover(keySlot, null, false)
+                            else if (keySlot.mediaHovering)
+                                launcherWin.mediaSlotHover(keySlot, keySlot.mediaPlayer, true)
+                        }
 
                         readonly property bool isDragged: launcherWin.dragging && launcherWin.dragIdx === keySlot.index
                         readonly property int vSlot: launcherWin.visualSlotForIndex(keySlot.index)
@@ -1907,8 +2006,10 @@ PanelWindow {
                             ringColorTop: (keySlot.isDragged && launcherWin.dragRemove)
                                 ? ScrapbookTheme.tapeCoral
                                 : (keySlot.focused ? mt.accentCyan
-                                    : (keySlot.running ? mt.accentMint
-                                        : (keyHover.hovered ? mt.accentCyan : (mt.edgy ? mt.hudBorder : mt.ringWhite))))
+                                    : (keySlot.mediaPlaying ? mt.accentCyan
+                                        : (keySlot.mediaPlayer !== null ? Qt.alpha(mt.accentCyan, 0.58)
+                                            : (keySlot.running ? mt.accentMint
+                                                : (keyHover.hovered ? mt.accentCyan : (mt.edgy ? mt.hudBorder : mt.ringWhite))))))
                             ringColorBottom: ringColorTop
                             shadowDx: 0
                             shadowDy: mt.edgy ? 2 : 3
@@ -1965,7 +2066,7 @@ PanelWindow {
 
                         BarTip {
                             z: -1
-                            shown: keyHover.hovered && (!launcherWin.dragging || keySlot.isDragged) && !launcherWin.appMenuOpen
+                            shown: keyHover.hovered && (keySlot.mediaPlayer === null || keySlot.isDragged) && (!launcherWin.dragging || keySlot.isDragged) && !launcherWin.appMenuOpen
                             pressed: keyArea.pressed && !keySlot.isDragged
                             text: (keySlot.isDragged && launcherWin.dragRemove)
                                 ? "Release on X to remove " + (keySlot.modelData ? keySlot.modelData.name : "")
@@ -1974,6 +2075,18 @@ PanelWindow {
                                     : ((keySlot.modelData ? keySlot.modelData.name : "")
                                         + (keySlot.winCount > 1 ? " (" + keySlot.winCount + ")" : "")))
                             barPosition: launcherWin.position
+                        }
+
+                        MediaSlotBadge {
+                            id: mediaBadge
+                            player: keySlot.mediaPlayer
+                            visible: keySlot.mediaPlayer !== null && !keySlot.isDragged
+                            capsule: launcherWin.capKeys
+                            keySize: launcherWin.keySize
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            anchors.rightMargin: -2
+                            anchors.bottomMargin: -2
                         }
 
                         MouseArea {
@@ -2352,6 +2465,23 @@ PanelWindow {
                     open: launcherWin.appMenuOpen && !launcherWin.editing
                     rows: launcherWin.appMenuRows
                     onPicked: id => launcherWin.appMenuPicked(id)
+                }
+
+                DockMediaCard {
+                    id: mediaCard
+                    position: launcherWin.position
+                    dockPill: pillBox
+                    anchorX: launcherWin.mediaAnchorX
+                    anchorY: launcherWin.mediaAnchorY
+                    open: launcherWin.mediaCardVisible
+                    source: mediaAdapter
+                    onHoverStateChanged: on => {
+                        launcherWin.mediaCardHovered = on
+                        if (on)
+                            mediaCloseTimer.stop()
+                        else
+                            mediaCloseTimer.restart()
+                    }
                 }
             }
         }

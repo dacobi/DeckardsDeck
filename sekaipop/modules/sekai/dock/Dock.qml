@@ -88,6 +88,22 @@ PanelWindow {
     // bottom | top | left | right
     readonly property string position: modelData.position
     readonly property bool vertical: dockWindow.position === "left" || dockWindow.position === "right"
+    // Along-edge alignment: start (left/up) | center | end (right/down).
+    readonly property string align: {
+        const v = String(SettingsService.get("dock.align") || "center").toLowerCase()
+        if (v === "start" || v === "left" || v === "up") return "start"
+        if (v === "end" || v === "right" || v === "down") return "end"
+        return "center"
+    }
+    // Perpendicular edge clearance (design px) when aligned to start/end so corner docks clear the Bar.
+    // Pinned docks already have Hyprland's exclusive zone exclude the Bar, so only unpinned docks
+    // (which ignore exclusive zones) add the visible Bar's reserved thickness.
+    readonly property real barCornerClearance: (!dockWindow.dockPinned && SettingsService.flag("bar.visible"))
+        ? BarPositionService.reserved : 0
+    readonly property real alignStartPad: 14 + (((!dockWindow.vertical && BarPositionService.position === "left")
+        || (dockWindow.vertical && BarPositionService.position === "top")) ? dockWindow.barCornerClearance : 0)
+    readonly property real alignEndPad: 14 + (((!dockWindow.vertical && BarPositionService.position === "right")
+        || (dockWindow.vertical && BarPositionService.position === "bottom")) ? dockWindow.barCornerClearance : 0)
     // How the dock is drawn (Settings -> Desktop -> Dock -> Style, Edit Desktop's DOCK tab):
     //   float        the rounded, outlined pill (what it always was)
     //   transparent  no background at all: the keys sit straight on the wallpaper
@@ -1412,8 +1428,31 @@ PanelWindow {
         if (!dragOver && autoHideOn)
             hideGrace.restart()
     }
+    property bool barRevealed: false
+    Timer {
+        id: barRevealTimer
+        interval: 4000
+        onTriggered: dockWindow.barRevealed = false
+    }
+    Connections {
+        target: DockService
+        function onBarDockToggleRequested(screenName) {
+            if (screenName !== "" && dockWindow.screen && dockWindow.screen.name !== screenName)
+                return
+            if (!dockWindow.autoHideOn)
+                return
+            if (dockWindow.barRevealed) {
+                dockWindow.barRevealed = false
+                barRevealTimer.stop()
+                hideGrace.stop()
+            } else {
+                dockWindow.barRevealed = true
+                barRevealTimer.restart()
+            }
+        }
+    }
     readonly property bool revealed: !dockWindow.autoHideOn || !dockWindow.wantsHidden || dockWindow.editing
-                                     || dockWindow.hovered || hideGrace.running || dockWindow.dragOver
+                                     || dockWindow.hovered || hideGrace.running || dockWindow.barRevealed || dockWindow.dragOver
                                      || dockWindow.menuOpen || dockWindow.folderOpen || dockWindow.toolOpen !== "" || dockWindow.dragging
     // How far the pill is pushed toward its edge, design pixels (animated).
     property real hideOffset: dockWindow.revealed ? 0 : (dockWindow.pillThickness + mt.shadowOffset
@@ -1471,6 +1510,10 @@ PanelWindow {
         interval: 450
     }
     onHoveredChanged: {
+        if (hovered && barRevealed) {
+            barRevealTimer.stop()
+            barRevealed = false
+        }
         if (!hovered && autoHideOn)
             hideGrace.restart()
     }
@@ -1744,14 +1787,24 @@ PanelWindow {
         readonly property real along: Math.min(dockWindow.vertical ? dockWindow.height : dockWindow.width,
             Math.ceil((dockWindow.rowLen + dockWindow.pillPaddingH * 2
                        + (dockWindow.vertical ? mt.shadowOffset : 0)) * dockWindow.uiScale) + slack * 2)
+        readonly property real scaledStartPad: Math.round(dockWindow.alignStartPad * dockWindow.uiScale)
+        readonly property real scaledEndPad: Math.round(dockWindow.alignEndPad * dockWindow.uiScale)
         width: on ? (dockWindow.vertical ? thick : along) : 1
         height: on ? (dockWindow.vertical ? along : thick) : 1
         x: on ? (dockWindow.vertical
                  ? (dockWindow.position === "left" ? gap : dockWindow.width - gap - thick)
-                 : Math.round((dockWindow.width - width) / 2))
+                 : (dockWindow.align === "start"
+                    ? Math.max(0, scaledStartPad - slack)
+                    : (dockWindow.align === "end"
+                        ? Math.max(0, dockWindow.width - width - Math.max(0, scaledEndPad - slack))
+                        : Math.round((dockWindow.width - width) / 2))))
               : 0
         y: on ? (dockWindow.vertical
-                 ? Math.round((dockWindow.height - height) / 2)
+                 ? (dockWindow.align === "start"
+                    ? Math.max(0, scaledStartPad - slack)
+                    : (dockWindow.align === "end"
+                        ? Math.max(0, dockWindow.height - height - Math.max(0, scaledEndPad - slack))
+                        : Math.round((dockWindow.height - height) / 2)))
                  : (dockWindow.position === "top" ? gap : dockWindow.height - gap - thick))
               : 0
 
@@ -1803,9 +1856,10 @@ PanelWindow {
 
             Pill {
                 id: dockPill
-                // On the dock's edge, centered along it.
-                anchors.horizontalCenter: dockWindow.vertical ? undefined : parent.horizontalCenter
-                anchors.verticalCenter: dockWindow.vertical ? parent.verticalCenter : undefined
+                // Anchored ONLY to the dock's single screen edge (never dynamically toggling
+                // opposite perpendicular anchors, which would stretch width/height across the
+                // whole screen edge in QtQuick). Along-edge alignment (start / center / end)
+                // is driven by the conditional x/y Bindings below in ScaleHost design pixels.
                 anchors.bottom: dockWindow.position === "bottom" ? parent.bottom : undefined
                 anchors.top: dockWindow.position === "top" ? parent.top : undefined
                 anchors.left: dockWindow.position === "left" ? parent.left : undefined
@@ -1852,8 +1906,9 @@ PanelWindow {
                 ringColorTop: mt.edgy ? mt.hudBorder : mt.surfaceRing
                 ringColorBottom: mt.edgy ? mt.accentCyan : mt.surfaceRing
                 fillColor: mt.edgy ? mt.hudSurface : mt.surface
-                // Rotate the stepped HUD outline 90° onto the monitor-facing edge for side docks.
-                hudNotchEdge: dockWindow.vertical ? dockWindow.position : "bottom"
+                // Rotate the stepped HUD outline coherently so the notch always clings
+                // to the dock's screen edge (top, bottom, left, or right — never the window side).
+                hudNotchEdge: dockWindow.position
 
                 // The row: every item placed by `rowPos` along it (this file does
                 // the layout, see the header).
@@ -1863,6 +1918,9 @@ PanelWindow {
                     anchors.horizontalCenterOffset: (dockWindow.vertical && mt.edgy
                         && dockWindow.look !== "capsule" && dockWindow.look !== "transparent")
                         ? (dockWindow.position === "right" ? -2 : 2) : 0
+                    anchors.verticalCenterOffset: (!dockWindow.vertical && mt.edgy
+                        && dockWindow.look !== "capsule" && dockWindow.look !== "transparent")
+                        ? (dockWindow.position === "top" ? 2 : -2) : 0
                     width: dockWindow.vertical ? dockWindow.iconSize : dockWindow.rowLen
                     height: dockWindow.vertical ? dockWindow.rowLen : dockWindow.iconSize + mt.shadowOffset
 
@@ -1871,6 +1929,40 @@ PanelWindow {
                         model: dockWindow.rowItems
                         delegate: slotDelegate
                     }
+                }
+            }
+
+            // Along-edge alignment (start / center / end) via conditional x/y Bindings in
+            // ScaleHost inner design pixels — prevents QtQuick opposite-anchor stretch bugs.
+            Binding {
+                target: dockPill
+                property: "x"
+                when: !dockWindow.vertical
+                restoreMode: Binding.RestoreNone
+                value: {
+                    const span = dockPill.parent ? dockPill.parent.width : 0
+                    const maxX = Math.max(0, span - dockPill.width)
+                    if (dockWindow.align === "start")
+                        return Math.min(maxX, dockWindow.alignStartPad)
+                    if (dockWindow.align === "end")
+                        return Math.max(0, span - dockPill.width - dockWindow.alignEndPad)
+                    return Math.round(maxX / 2)
+                }
+            }
+
+            Binding {
+                target: dockPill
+                property: "y"
+                when: dockWindow.vertical
+                restoreMode: Binding.RestoreNone
+                value: {
+                    const span = dockPill.parent ? dockPill.parent.height : 0
+                    const maxY = Math.max(0, span - dockPill.height)
+                    if (dockWindow.align === "start")
+                        return Math.min(maxY, dockWindow.alignStartPad)
+                    if (dockWindow.align === "end")
+                        return Math.max(0, span - dockPill.height - dockWindow.alignEndPad)
+                    return Math.round(maxY / 2)
                 }
             }
 

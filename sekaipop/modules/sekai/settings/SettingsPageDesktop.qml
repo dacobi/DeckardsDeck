@@ -736,25 +736,60 @@ SettingsPage {
             label: "Style"
             sublabel: "How the dock is drawn"
             current: SettingsService.get("dock.style")
-            options: [
-                { id: "float", label: "Float", edge: SettingsService.get("dock.position"), variant: "float" },
-                { id: "transparent", label: "Transparent", edge: SettingsService.get("dock.position"), variant: "transparent" },
-                { id: "capsule", label: "Capsule", edge: SettingsService.get("dock.position"), variant: "capsule" }
-            ]
+            options: {
+                const rawPos = String(SettingsService.get("dock.position") || "bottom")
+                const e = rawPos === "decked" ? "bottom" : rawPos
+                return [
+                    { id: "float", label: "Float", edge: e, variant: "float" },
+                    { id: "transparent", label: "Transparent", edge: e, variant: "transparent" },
+                    { id: "capsule", label: "Capsule", edge: e, variant: "capsule" }
+                ]
+            }
             onPicked: id => SettingsService.set("dock.style", id)
         }
 
         SettingChoice {
             label: "Position"
-            sublabel: "Which edge the dock sits on"
+            sublabel: SettingsService.get("dock.position") === "decked"
+                ? "Attached to the Cyberdeck (pinned launchers only; running apps stay in Clip / Launcher)"
+                : "Which edge the dock sits on (or Decked inside the Cyberdeck)"
             current: SettingsService.get("dock.position")
             options: [
-                { id: "bottom", label: "Bottom", edge: "bottom" },
                 { id: "top", label: "Top", edge: "top" },
+                { id: "bottom", label: "Bottom", edge: "bottom" },
                 { id: "left", label: "Left", edge: "left" },
-                { id: "right", label: "Right", edge: "right" }
+                { id: "right", label: "Right", edge: "right" },
+                { id: "decked", label: "Decked", edge: "decked" }
             ]
             onPicked: id => SettingsService.set("dock.position", id)
+        }
+
+        SettingChoice {
+            visible: SettingsService.get("dock.position") !== "decked"
+            label: "Align"
+            sublabel: "Where the dock sits along its screen edge"
+            current: {
+                const v = String(SettingsService.get("dock.align") || "center").toLowerCase()
+                if (v === "start" || v === "left" || v === "up") return "start"
+                if (v === "end" || v === "right" || v === "down") return "end"
+                return "center"
+            }
+            options: {
+                const pos = String(SettingsService.get("dock.position") || "bottom")
+                const vert = pos === "left" || pos === "right"
+                return vert
+                    ? [
+                        { id: "start", label: "Up", edge: pos, align: "start" },
+                        { id: "center", label: "Center", edge: pos, align: "center" },
+                        { id: "end", label: "Down", edge: pos, align: "end" }
+                    ]
+                    : [
+                        { id: "start", label: "Left", edge: pos, align: "start" },
+                        { id: "center", label: "Center", edge: pos, align: "center" },
+                        { id: "end", label: "Right", edge: pos, align: "end" }
+                    ]
+            }
+            onPicked: id => SettingsService.set("dock.align", id)
         }
 
         SettingStepper {

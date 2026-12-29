@@ -61,6 +61,10 @@ Singleton {
         "discord.leftClick": "panel",
         // Wi-Fi / Bluetooth / speaker icons in one pill.
         "bar.status": true,
+        // Quick center-bar shortcut pills: Cyberdeck power options, Settings panel, and Dock.
+        "bar.power": true,
+        "bar.settings": true,
+        "bar.dock": true,
         // The eight keys of the utility strip.
         "util.screenshot": true,
         "util.colorPicker": true,
@@ -203,7 +207,8 @@ Singleton {
         "dock.visible": true,
         "dock.perMonitor": false,       // one dock on every monitor (off = one dock, on dock.screen)
         "dock.screen": "",              // the monitor the dock is on when it is not on every monitor (name, e.g. "HDMI-A-1"; empty = the first one)
-        "dock.position": "bottom",      // the edge the dock sits on: bottom | top | left | right
+        "dock.position": "bottom",      // the edge the dock sits on: bottom | top | left | right | decked
+        "dock.align": "center",         // along-edge alignment when not decked: start (left/up) | center | end (right/down)
         "dock.style": "float",          // how the dock is drawn: float (the rounded, outlined pill) | transparent (no background: just the keys) | capsule (a fully rounded body in a thin rim)
         "dock.autoHide": false,         // (old switch, still counts as hideMode "auto")
         "dock.hideMode": "off",         // off | auto (always away until the pointer hits the edge) | smart (away only while a window is in the way)
@@ -382,7 +387,10 @@ Singleton {
             privacy: root.flag("bar.privacy"),
             updates: root.flag("bar.updates"),
             discord: root.flag("bar.discord"),
-            status: root.flag("bar.status")
+            status: root.flag("bar.status"),
+            power: root.flag("bar.power"),
+            settings: root.flag("bar.settings"),
+            dock: root.flag("bar.dock")
         }
     }
 

@@ -24,9 +24,22 @@ SekaiPopup {
 
     property var quickSource: null
     property var settingsOverlay: null
+    property var launcher: null
     property string clockText: "00:00"
     property string dateText: "Sun, 20 Sep"
     property bool powerOpen: false
+    property bool dockOpen: false
+    readonly property bool dockDecked: SettingsService.get("dock.position") === "decked"
+
+    signal powerToggleRequested()
+    signal dockToggleRequested()
+    signal powerDismissRequested()
+    signal dockDismissRequested()
+
+    onDockDeckedChanged: {
+        if (!dockDecked && root.dockOpen)
+            root.dockDismissRequested()
+    }
 
     // Right-click in-bay dialogs
     property bool networkDialogOpen: false
@@ -50,7 +63,6 @@ SekaiPopup {
     onOpenChanged: {
         if (!root.open) {
             root.closeSubPanels()
-            root.powerOpen = false
             if (root.quickSource && root.quickSource.editing)
                 root.quickSource.editing = false
         } else if (root.quickSource && root.parentWindow) {
@@ -89,7 +101,8 @@ SekaiPopup {
     readonly property real editColW: (root.editing && root.unplacedTiles.length > 0) ? 186 : 0
     readonly property real rightBayW: Math.max(270, root.sideLayout.width + 24) + (root.editColW > 0 ? root.editColW + 12 : 0)
     readonly property real mainRowW: root.userCardW + 14 + root.rightBayW
-    readonly property real stripH: root.powerOpen ? (82 + 10) : 0
+    readonly property bool anyStripOpen: root.powerOpen || (root.dockDecked && root.dockOpen)
+    readonly property real stripH: root.anyStripOpen ? (82 + 10) : 0
 
     // Keep transparent PopupWindow surface non-shrinking while open so removing
     // tiles in Edit Mode never triggers Wayland xdg_popup resize/flash glitches.
@@ -264,19 +277,19 @@ SekaiPopup {
         }
     }
 
-    // ===== Root Horizontal + Position-Aware PowerStrip Stack =====
+    // ===== Root Horizontal + Position-Aware PowerStrip / DockStrip Stack =====
     Column {
         x: root.pad
         y: root.pad
         width: root.mainRowW
-        spacing: root.powerOpen ? 10 : 0
+        spacing: root.anyStripOpen ? 10 : 0
 
         // PowerStrip at TOP for Bottom, Left, and Right Bar positions
         PowerStrip {
             id: topPowerStrip
             width: parent.width
             open: root.powerOpen && root.barEdge !== "top"
-            onDismissRequested: root.powerOpen = false
+            onDismissRequested: root.powerDismissRequested()
             onPowerOffRequested: if (root.quickSource) root.quickSource.powerOff()
             onRebootRequested: if (root.quickSource) root.quickSource.reboot()
             onLogoutRequested: if (root.quickSource) root.quickSource.logout()
@@ -300,6 +313,17 @@ SekaiPopup {
             onSystemMonitorRequested: if (root.quickSource) root.quickSource.openSystemMonitor()
         }
 
+        // Decked DockStrip at TOP for Bottom, Left, and Right Bar positions
+        DockStrip {
+            id: topDockStrip
+            width: parent.width
+            open: root.dockDecked && root.dockOpen && root.barEdge !== "top"
+            launcher: root.launcher
+            targetScreen: root.parentWindow ? root.parentWindow.screen : null
+            onDismissRequested: root.dockDismissRequested()
+            onClosePopupRequested: root.closeRequested()
+        }
+
         // Main Horizontal Row: UserCard (left) + Sideways Control Bay (right)
         Row {
             id: mainRow
@@ -318,6 +342,8 @@ SekaiPopup {
                 uploadBps: root.quickSource ? root.quickSource.uploadBps : 0
                 editing: root.editing
                 powerOpen: root.powerOpen
+                dockDecked: root.dockDecked
+                dockOpen: root.dockOpen
                 screenName: root.parentWindow && root.parentWindow.screen ? root.parentWindow.screen.name : ""
 
                 onSettingsRequested: {
@@ -338,7 +364,11 @@ SekaiPopup {
                 }
                 onPowerToggled: {
                     root.closeSubPanels()
-                    root.powerOpen = !root.powerOpen
+                    root.powerToggleRequested()
+                }
+                onDockToggled: {
+                    root.closeSubPanels()
+                    root.dockToggleRequested()
                 }
             }
 
@@ -581,7 +611,7 @@ SekaiPopup {
             id: bottomPowerStrip
             width: parent.width
             open: root.powerOpen && root.barEdge === "top"
-            onDismissRequested: root.powerOpen = false
+            onDismissRequested: root.powerDismissRequested()
             onPowerOffRequested: if (root.quickSource) root.quickSource.powerOff()
             onRebootRequested: if (root.quickSource) root.quickSource.reboot()
             onLogoutRequested: if (root.quickSource) root.quickSource.logout()
@@ -603,6 +633,17 @@ SekaiPopup {
             }
             onFirmwareRequested: if (root.quickSource) root.quickSource.firmwareReboot()
             onSystemMonitorRequested: if (root.quickSource) root.quickSource.openSystemMonitor()
+        }
+
+        // Decked DockStrip at BOTTOM when Bar is in Top Position
+        DockStrip {
+            id: bottomDockStrip
+            width: parent.width
+            open: root.dockDecked && root.dockOpen && root.barEdge === "top"
+            launcher: root.launcher
+            targetScreen: root.parentWindow ? root.parentWindow.screen : null
+            onDismissRequested: root.dockDismissRequested()
+            onClosePopupRequested: root.closeRequested()
         }
     }
 

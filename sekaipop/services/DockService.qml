@@ -37,6 +37,25 @@ Singleton {
     // floating geometry, fullscreen state, and prior focus.
     property var hiddenLayouts: ({})
 
+    // Emitted when the Bar's Dock pill is clicked while the Dock is on a screen edge
+    // (auto-hide / smart-hide): Dock.qml instances listen and toggle temporary reveal.
+    signal barDockToggleRequested(string screenName)
+
+    function triggerBarDock(screenName) {
+        if (!SettingsService.flag("dock.visible")) {
+            SettingsService.set("dock.visible", true)
+            root.barDockToggleRequested(String(screenName || ""))
+            return
+        }
+        const m = SettingsService.get("dock.hideMode")
+        const autoOn = m === "auto" || m === "smart" || SettingsService.flag("dock.autoHide")
+        if (autoOn && !PinnedAppsService.dockPinned) {
+            root.barDockToggleRequested(String(screenName || ""))
+        } else {
+            SettingsService.set("dock.visible", false)
+        }
+    }
+
     function isMinimized(t) {
         const n = t && t.workspace ? (t.workspace.name ?? "") : ""
         return n === "special:" + root.specialName

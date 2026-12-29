@@ -74,6 +74,7 @@ Item {
                 icon: modelData.icon || ""
                 swatch: modelData.swatch || []
                 glyphEdge: modelData.edge || ""
+                glyphAlign: modelData.align || "center"
                 glyphVariant: modelData.variant || ""
                 selected: root.current === modelData.id
                 onClicked: root.picked(modelData.id)

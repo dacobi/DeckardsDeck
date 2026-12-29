@@ -39,6 +39,9 @@ PanelWindow {
     // The shell-wide wallpaper picker (see shell.qml); the utility
     // buttons' Wallpapers button opens it on this monitor.
     required property var picker
+    // Optional CyberLauncher reference (see shell.qml), passed into ControlCenterPopup
+    // so the Decked Dock's Search/Clipboard tools can open it.
+    property var launcher: null
 
     // Which edge this bar is on (services/BarPositionService.qml chooses
     // it; it arrives here through modelData and is fixed for the life of
@@ -423,6 +426,7 @@ PanelWindow {
     // Bar-anchored Horizontal Control Center popout (ControlCenterPopup.qml).
     property bool controlCenterOpen: false
     property bool controlCenterPowerOpen: false
+    property bool controlCenterDockOpen: false
     // The plugin whose popup is open, as "plugin:<id>" ("" = none): one at a time, like the rest.
     property string pluginPopup: ""
 
@@ -438,6 +442,7 @@ PanelWindow {
         notificationAutoPopped = false
         controlCenterOpen = false
         controlCenterPowerOpen = false
+        controlCenterDockOpen = false
         pluginPopup = ""
     }
 
@@ -461,31 +466,48 @@ PanelWindow {
         notificationPopupOpen = true
     }
 
-    function toggleControlCenter(openPower) {
-        const wantPower = openPower === true
-        if (controlCenterOpen && (!wantPower || controlCenterPowerOpen)) {
-            controlCenterOpen = false
-            controlCenterPowerOpen = false
-            return
-        }
-        if (controlCenterOpen && wantPower && !controlCenterPowerOpen) {
-            controlCenterPowerOpen = true
+    function toggleControlCenter(mode) {
+        const wantPower = mode === true || mode === "power"
+        const wantDock = mode === "dock"
+        if (controlCenterOpen) {
+            if (wantPower) {
+                if (controlCenterPowerOpen) {
+                    closeControlCenter()
+                    return
+                }
+                controlCenterDockOpen = false
+                controlCenterPowerOpen = true
+                return
+            }
+            if (wantDock) {
+                if (controlCenterDockOpen) {
+                    closeControlCenter()
+                    return
+                }
+                controlCenterPowerOpen = false
+                controlCenterDockOpen = true
+                return
+            }
+            closeControlCenter()
             return
         }
         closeBarPopups()
         controlCenterPowerOpen = wantPower
+        controlCenterDockOpen = wantDock
         controlCenterOpen = true
     }
 
-    function openControlCenter(openPower) {
+    function openControlCenter(mode) {
         closeBarPopups()
-        controlCenterPowerOpen = openPower === true
+        controlCenterPowerOpen = mode === true || mode === "power"
+        controlCenterDockOpen = mode === "dock"
         controlCenterOpen = true
     }
 
     function closeControlCenter() {
         controlCenterOpen = false
         controlCenterPowerOpen = false
+        controlCenterDockOpen = false
     }
 
     // Close any open Bar popups when screensaver/lock or Welcome Tour activates.
@@ -673,10 +695,23 @@ PanelWindow {
             anchorItem: statusBar.statusToggle
             quickSource: win.quickSource
             settingsOverlay: win.settingsOverlay
+            launcher: win.launcher
             clockText: win.formatClock(clock.date)
             dateText: win.formatDate(clock.date)
             powerOpen: win.controlCenterPowerOpen
-            onPowerOpenChanged: win.controlCenterPowerOpen = powerOpen
+            dockOpen: win.controlCenterDockOpen
+            onPowerToggleRequested: {
+                if (!win.controlCenterPowerOpen)
+                    win.controlCenterDockOpen = false
+                win.controlCenterPowerOpen = !win.controlCenterPowerOpen
+            }
+            onDockToggleRequested: {
+                if (!win.controlCenterDockOpen)
+                    win.controlCenterPowerOpen = false
+                win.controlCenterDockOpen = !win.controlCenterDockOpen
+            }
+            onPowerDismissRequested: win.controlCenterPowerOpen = false
+            onDockDismissRequested: win.controlCenterDockOpen = false
             onCloseRequested: win.closeControlCenter()
         }
     }
@@ -1118,6 +1153,26 @@ PanelWindow {
                 statusSpeakerState: StatusIconsService.speakerState
                 statusDetail: StatusIconsService.detail
                 onStatusClicked: win.toggleControlCenter(false)
+
+                powerActive: win.controlCenterOpen && win.controlCenterPowerOpen
+                settingsActive: win.settingsOverlay ? win.settingsOverlay.open : false
+                dockDecked: SettingsService.get("dock.position") === "decked"
+                dockActive: SettingsService.get("dock.position") === "decked"
+                    ? (win.controlCenterOpen && win.controlCenterDockOpen)
+                    : SettingsService.flag("dock.visible")
+                onPowerClicked: win.toggleControlCenter("power")
+                onSettingsClicked: {
+                    win.closeBarPopups()
+                    if (win.settingsOverlay)
+                        win.settingsOverlay.toggleSettings(win.screen)
+                }
+                onDockClicked: {
+                    if (SettingsService.get("dock.position") === "decked") {
+                        win.toggleControlCenter("dock")
+                    } else {
+                        DockService.triggerBarDock(win.screen ? win.screen.name : "")
+                    }
+                }
 
                 keyboardLayoutCode: KeyboardLayoutService.code
                 onKeyboardLayoutClicked: {
